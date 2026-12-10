@@ -172,7 +172,7 @@ public final class SourceIndex {
     Node child = annotation;
     for (Node scope = annotation.getParentNode().orElse(null); scope != null; scope = scope.getParentNode().orElse(null)) {
       if (child != annotation && scope instanceof TypeDeclaration<?> type &&
-          SOURCE_CLASSES.contains(clazz(type) + "." + simpleName)) {
+          (SOURCE_CLASSES.contains(clazz(type) + "." + simpleName) || inheritedAnnotation(annotation, type))) {
         return false;
       }
       child = scope;
@@ -199,6 +199,26 @@ public final class SourceIndex {
       }
     }
     return springWildcard;
+  }
+  static boolean inheritedAnnotation(AnnotationExpr annotation, TypeDeclaration<?> owner) {
+    if (!(owner instanceof ClassOrInterfaceDeclaration declaration) ||
+        (declaration.getExtendedTypes().isEmpty() && declaration.getImplementedTypes().isEmpty())) {
+      return false;
+    }
+    try {
+      AnnotationDeclaration member = annotation.resolve().toAst(AnnotationDeclaration.class).orElse(null);
+      if (member == null || member.isPrivate() ||
+          !(member.getParentNode().orElse(null) instanceof TypeDeclaration<?> declaringType)) {
+        return false;
+      }
+      // A resolved wildcard candidate only shadows Spring here if it is actually inherited.
+      String memberOwner = clazz(declaringType);
+      return declaration.resolve().getAllAncestors().stream()
+          .anyMatch(ancestor -> ancestor.getQualifiedName().equals(memberOwner));
+    } catch (RuntimeException unavailable) {
+      // The source-only resolver may lack external dependencies. Keep the existing import checks.
+      return false;
+    }
   }
   static List<String> mappingPaths(AnnotationExpr a){if(a instanceof SingleMemberAnnotationExpr s)return values(s.getMemberValue());if(a instanceof NormalAnnotationExpr n)for(MemberValuePair p:n.getPairs())if(p.getNameAsString().equals("value")||p.getNameAsString().equals("path"))return values(p.getValue());return List.of("");}
   static Set<String> mappingVerbs(AnnotationExpr a,String s) {

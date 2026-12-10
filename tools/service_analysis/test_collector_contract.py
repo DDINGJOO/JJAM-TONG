@@ -135,6 +135,25 @@ class Conflicting {
   @GetMapping("/ambiguous") void ambiguous() {}
 }
 """,
+            "contracts/src/main/java/acme/layout/RouteTemplates.java": """package acme.layout;
+public interface RouteTemplates {
+  @interface GetMapping { String value(); }
+}
+""",
+            "worker/src/main/java/jobs/WorkerBase.java": """package jobs;
+import acme.layout.RouteTemplates;
+abstract class WorkerBase implements RouteTemplates {
+  private @interface PostMapping { String value(); }
+}
+""",
+            "worker/src/main/java/jobs/Inherited.java": """package jobs;
+import org.springframework.web.bind.annotation.*;
+class Inherited extends WorkerBase {
+  @GetMapping("/foreign-inherited") void foreign() {}
+  @PostMapping("/subclass-route") void real() {}
+  @org.springframework.web.bind.annotation.GetMapping("/qualified-inherited") void qualified() {}
+}
+""",
             "worker/src/main/java/peer/PackageScoped.java": """package peer;
 import org.springframework.web.bind.annotation.*;
 class PackageScoped {
@@ -160,7 +179,8 @@ class PackageScoped {
             self.assertEqual(data["metrics"]["failedFiles"], 0)
             self.assertCountEqual(
                 [(route["httpMethod"], route["path"]) for route in data["endpoints"]],
-                [("GET", "/wildcard"), ("GET", "/qualified"), ("POST", "/explicit")],
+                [("GET", "/wildcard"), ("GET", "/qualified"), ("POST", "/explicit"),
+                 ("POST", "/subclass-route"), ("GET", "/qualified-inherited")],
             )
             self.assertIn("ROUTE_MAPPING_UNSUPPORTED", {item["code"] for item in data["limitations"]})
 
