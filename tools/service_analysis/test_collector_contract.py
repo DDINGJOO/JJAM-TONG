@@ -154,6 +154,29 @@ class Inherited extends WorkerBase {
   @org.springframework.web.bind.annotation.GetMapping("/qualified-inherited") void qualified() {}
 }
 """,
+            "contracts/src/main/java/acme/layout/InternalRoutes.java": """package acme.layout;
+public class InternalRoutes {
+  @interface DeleteMapping { String value(); }
+  protected @interface PatchMapping { String value(); }
+}
+""",
+            "worker/src/main/java/jobs/CrossPackageRoutes.java": """package jobs;
+import acme.layout.InternalRoutes;
+import org.springframework.web.bind.annotation.*;
+public class CrossPackageRoutes extends InternalRoutes {
+  @DeleteMapping("/different-package") void real() {}
+  @PatchMapping("/foreign-protected") void foreign() {}
+}
+""",
+            "worker/src/main/java/acme/layout/PackageRoutes.java": """package acme.layout;
+import org.springframework.web.bind.annotation.*;
+class PackageRoutes extends InternalRoutes {
+  @DeleteMapping("/foreign-same-package") void foreign() {}
+}
+class ReturnedRoutes extends jobs.CrossPackageRoutes {
+  @DeleteMapping("/through-different-package") void real() {}
+}
+""",
             "worker/src/main/java/peer/PackageScoped.java": """package peer;
 import org.springframework.web.bind.annotation.*;
 class PackageScoped {
@@ -180,7 +203,8 @@ class PackageScoped {
             self.assertCountEqual(
                 [(route["httpMethod"], route["path"]) for route in data["endpoints"]],
                 [("GET", "/wildcard"), ("GET", "/qualified"), ("POST", "/explicit"),
-                 ("POST", "/subclass-route"), ("GET", "/qualified-inherited")],
+                 ("POST", "/subclass-route"), ("GET", "/qualified-inherited"),
+                 ("DELETE", "/different-package"), ("DELETE", "/through-different-package")],
             )
             self.assertIn("ROUTE_MAPPING_UNSUPPORTED", {item["code"] for item in data["limitations"]})
 

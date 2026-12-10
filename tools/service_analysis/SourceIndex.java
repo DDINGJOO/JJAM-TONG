@@ -211,10 +211,28 @@ public final class SourceIndex {
           !(member.getParentNode().orElse(null) instanceof TypeDeclaration<?> declaringType)) {
         return false;
       }
-      // A resolved wildcard candidate only shadows Spring here if it is actually inherited.
       String memberOwner = clazz(declaringType);
-      return declaration.resolve().getAllAncestors().stream()
-          .anyMatch(ancestor -> ancestor.getQualifiedName().equals(memberOwner));
+      // An interface member is implicitly public. A package-private class member
+      // can be inherited only through an unbroken chain in its declaring package.
+      String requiredPackage = null;
+      if (member.getAccessSpecifier() == AccessSpecifier.NONE &&
+          declaringType instanceof ClassOrInterfaceDeclaration memberClass && !memberClass.isInterface()) {
+        requiredPackage = memberClass.resolve().getPackageName();
+      }
+      Deque<ResolvedReferenceTypeDeclaration> ancestors = new ArrayDeque<>();
+      Set<String> visited = new HashSet<>();
+      ancestors.add(declaration.resolve());
+      while (!ancestors.isEmpty()) {
+        ResolvedReferenceTypeDeclaration ancestor = ancestors.removeFirst();
+        if (requiredPackage != null && !requiredPackage.equals(ancestor.getPackageName())) continue;
+        String name = ancestor.getQualifiedName();
+        if (name.equals(memberOwner)) return true;
+        if (!visited.add(name)) continue;
+        for (var parent : ancestor.getAncestors(true)) {
+          parent.getTypeDeclaration().ifPresent(ancestors::addLast);
+        }
+      }
+      return false;
     } catch (RuntimeException unavailable) {
       // The source-only resolver may lack external dependencies. Keep the existing import checks.
       return false;
