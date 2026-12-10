@@ -21,7 +21,9 @@ MAX_ACCEPTANCE = 128
 MAX_FILES = 512
 MAX_BYTES = 4 * 1024 * 1024
 MAX_FINGERPRINT_SECONDS = 2
-STATES = {"planned", "running", "blocked", "deferred", "cancelled", "complete"}
+STATES = ("planned", "running", "blocked", "deferred", "cancelled", "complete")
+RESULT_STATES = ("complete", "partial", "unknown")
+ASSESSMENT_KINDS = ("human", "agent")
 SKIP_PARTS = {".git", ".local", ".omx", "build", "generated", "__pycache__"}
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_STATE_DIR = REPO_ROOT / ".local" / "agent-workflow"
@@ -175,6 +177,27 @@ def task_fingerprint(manifest, task):
     return fingerprint_scopes(source_root(manifest), task.get("scopes", []))
 
 
+def task_enum_error(task):
+    state, result = task.get("state"), task.get("result")
+    if state not in STATES:
+        return "invalid state"
+    if not isinstance(result, dict) or result.get("state") not in RESULT_STATES:
+        return "task requires result state"
+    if state != "complete":
+        return None
+    validation = task.get("validation", [])
+    if (not isinstance(validation, list) or any(not isinstance(item, dict)
+            or not nonblank_string(item.get("status")) for item in validation)):
+        return "invalid validation status"
+    if task.get("milestone"):
+        assessments = task.get("assessments", [])
+        if (not isinstance(assessments, list) or any(not isinstance(item, dict)
+                or item.get("kind") not in ASSESSMENT_KINDS
+                or not nonblank_string(item.get("status")) for item in assessments)):
+            return "invalid assessment kind or status"
+    return None
+
+
 def evidence_current(task, run, fingerprint):
     # These are operator-recorded facts, not cryptographic command attestation.
     evidence = task.get("validation", [])
@@ -209,7 +232,7 @@ def qa_current(task, run, fingerprint):
     if not isinstance(assessments, list):
         return False
     for item in assessments:
-        if not isinstance(item, dict) or item.get("kind") not in {"human", "agent"}:
+        if not isinstance(item, dict) or item.get("kind") not in ASSESSMENT_KINDS:
             return False
         if not all(nonblank_string(item.get(field)) for field in ("version", "revision", "fingerprint")):
             return False
@@ -242,10 +265,11 @@ def evaluate(manifest, fingerprints=None):
         if not isinstance(task, dict) or not all(nonblank_string(task.get(key)) for key in ("id", "ticket", "lane", "owner", "role")):
             errors.append("task requires id, ticket, lane, owner, and role"); continue
         if task["id"] in ids: errors.append("duplicate task id " + task["id"])
+        enum_error = task_enum_error(task)
+        if enum_error:
+            errors.append(enum_error + " for " + task["id"])
+            continue
         ids[task["id"]] = task
-        if task.get("state") not in STATES: errors.append("invalid state for " + task["id"])
-        if not isinstance(task.get("result"), dict) or task["result"].get("state") not in {"complete", "partial", "unknown"}:
-            errors.append("task requires result state " + task["id"])
         try: normalized_scopes(task.get("scopes", []))
         except ValueError: errors.append("task requires valid scopes " + task["id"])
         if task.get("state") in {"blocked", "deferred"} and (not isinstance(task.get("reason"), str) or not task["reason"].strip()):
@@ -336,6 +360,10 @@ def check(manifest_path, root):
         manifest = load_json(manifest_path)
     except ValueError:
         return fail("invalid manifest")
+    return _check_loaded_manifest(manifest, manifest_path, root)
+
+
+def _check_loaded_manifest(manifest, manifest_path, root):
     state = read_state(root)
     if state.get("state_error"): return fail(state["state_error"])
     fingerprints = {}
@@ -360,8 +388,14 @@ def bind(args):
         return fail("invalid tool or session id")
     manifest = load_json(args.manifest)
     tasks = manifest.get("tasks")
-    if not isinstance(tasks, list) or not any(isinstance(task, dict) and task.get("id") == args.task for task in tasks):
+    if not isinstance(tasks, list):
         return fail("bound task unavailable")
+    selected = next((task for task in tasks if isinstance(task, dict) and task.get("id") == args.task), None)
+    if selected is None:
+        return fail("bound task unavailable")
+    enum_error = task_enum_error(selected)
+    if enum_error:
+        return fail(enum_error)
     state = read_state(args.state_dir)
     if state.get("state_error"): return fail(state["state_error"])
     state.setdefault("sessions", {})[session_key(args.tool, args.session_id)] = {"task_id": args.task, "manifest": str(Path(args.manifest).resolve())}
@@ -395,16 +429,18 @@ def hook(args):
         return {"ok": True, "message": "workflow skill: bound validation+QA contract" if binding else "workflow skill: advisory bind task for completion contract"}
     if event_name != "Stop": return {"ok": True, "message": "workflow advisory: unsupported event"}
     if not isinstance(binding, dict): return {"ok": True, "message": "workflow advisory: no bound task"}
-    manifest = binding.get("manifest")
-    if not isinstance(manifest, str): return fail("bound task manifest unavailable")
-    result = check(manifest, args.state_dir)
+    manifest_path = binding.get("manifest")
+    if not isinstance(manifest_path, str): return fail("bound task manifest unavailable")
+    try:
+        manifest = load_json(manifest_path)
+    except ValueError:
+        return fail("bound task manifest unavailable")
+    result = _check_loaded_manifest(manifest, manifest_path, args.state_dir)
     if not result.get("ok"):
-        if result.get("message") == "invalid manifest":
-            return fail("bound task manifest unavailable")
         return fail("bound task incomplete")
-    try: task = next(item for item in load_json(manifest).get("tasks", []) if isinstance(item, dict) and item.get("id") == binding.get("task_id"))
-    except (ValueError, StopIteration): return fail("bound task unavailable")
-    if task.get("state") in {"blocked", "deferred", "cancelled"}:
+    task = next((item for item in manifest["tasks"] if item["id"] == binding.get("task_id")), None)
+    if task is None: return fail("bound task unavailable")
+    if task.get("state") in ("blocked", "deferred", "cancelled"):
         return {"ok": True, "message": "task " + task["state"] + ": " + str(task.get("reason", "unresolved"))[:200]}
     if task.get("state") != "complete": return fail("bound task incomplete")
     return {"ok": True, "message": "bound task complete"}

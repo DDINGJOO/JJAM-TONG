@@ -1,10 +1,13 @@
 import importlib.util
+import io
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).parents[1] / "tools" / "agent_workflow.py"
 SPEC = importlib.util.spec_from_file_location("agent_workflow", SCRIPT)
@@ -200,6 +203,77 @@ class WorkflowTests(unittest.TestCase):
         path = self.write({"run": self.manifest([])["run"], "tasks": {"not":"a list"}})
         result = self.run_cli("fingerprint", "--manifest", str(path), "--task", "one")
         self.assertNotEqual(0, result.returncode); self.assertEqual(False, json.loads(result.stdout)["ok"])
+
+    def test_enum_errors_neither_bind_nor_pass_stop_for_an_existing_binding(self):
+        manifest = self.complete_manifest(milestone=True)
+        item = manifest["tasks"][0]
+        identity = {"version": "v1", "revision": "r1", "fingerprint": workflow.task_fingerprint(manifest, item)}
+        item["assessments"] = [dict(identity, kind=kind, status="pass", reviewer="independent")
+                               for kind in ("human", "agent")]
+        path = self.write(manifest)
+        for tool in ("codex", "claude"):
+            bound = self.run_cli("bind", "--manifest", str(path), "--task", "one", "--session-id", "bound", "--tool", tool)
+            self.assertEqual(0, bound.returncode, bound.stderr)
+
+        for fields, value in (
+            (("state",), []),
+            (("state",), "invented"),
+            (("result", "state"), {}),
+            (("result", "state"), False),
+            (("validation", 0, "status"), []),
+            (("assessments", 0, "kind"), {}),
+            (("assessments", 0, "kind"), "api"),
+            (("assessments", 1, "status"), None),
+        ):
+            with self.subTest(fields=fields, value=value):
+                malformed = json.loads(json.dumps(manifest))
+                container = malformed["tasks"][0]
+                for field in fields[:-1]:
+                    container = container[field]
+                container[fields[-1]] = value
+                self.write(malformed)
+
+                before = (self.state / "state.json").read_bytes()
+                rejected = self.run_cli("bind", "--manifest", str(path), "--task", "one", "--session-id", "new", "--tool", "codex")
+                self.assertEqual((rejected.returncode, rejected.stderr), (1, ""))
+                self.assertFalse(json.loads(rejected.stdout)["ok"])
+                self.assertEqual((self.state / "state.json").read_bytes(), before)
+
+                checked = self.run_cli("check", "--manifest", str(path))
+                self.assertEqual((checked.returncode, checked.stderr), (1, ""))
+                self.assertFalse(json.loads(checked.stdout)["ok"])
+                for tool in ("codex", "claude"):
+                    stopped = self.run_cli("hook", "--tool", tool, stdin=json.dumps({"hook_event_name": "Stop", "session_id": "bound", "stop_hook_active": False}))
+                    self.assertEqual((stopped.returncode, stopped.stderr), (0, ""))
+                    self.assertEqual(json.loads(stopped.stdout), {"decision": "block", "reason": "bound task incomplete"})
+
+    def test_stop_checks_the_same_manifest_snapshot_it_uses_for_its_decision(self):
+        running = self.manifest([task("one")])
+        path = self.write(running)
+        bound = self.run_cli("bind", "--manifest", str(path), "--task", "one", "--session-id", "bound", "--tool", "codex")
+        self.assertEqual(0, bound.returncode, bound.stderr)
+        original_load = workflow.load_json
+        event = json.dumps({"hook_event_name": "Stop", "session_id": "bound", "stop_hook_active": False}).encode()
+
+        replacements = {"unvalidated completion": self.manifest([task("one", state="complete")]),
+                        "malformed task list": {"tasks": None}}
+        for change, replacement in replacements.items():
+            with self.subTest(change=change):
+                self.write(running)
+                manifest_reads = []
+
+                def load_then_replace(candidate, label="manifest"):
+                    value = original_load(candidate, label)
+                    if Path(candidate).resolve() == path.resolve():
+                        manifest_reads.append(candidate)
+                        path.write_text(json.dumps(replacement))
+                    return value
+
+                with io.TextIOWrapper(io.BytesIO(event)) as stdin, patch.object(workflow.sys, "stdin", stdin), \
+                        patch.object(workflow, "load_json", side_effect=load_then_replace):
+                    result = workflow.hook(SimpleNamespace(tool="codex", state_dir=self.state))
+                self.assertEqual(workflow.hook_wire("Stop", result), {"decision": "block", "reason": "bound task incomplete"})
+                self.assertEqual(len(manifest_reads), 1)
 
 
 if __name__ == "__main__": unittest.main()
