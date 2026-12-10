@@ -97,6 +97,73 @@ class Other { @FakeMapping public void notHttp() { } }
             self.assertTrue(any(c["resolution"] == "DEFERRED_LAMBDA" for c in calls))
             self.assertTrue(all("line" in c and "expression" in c for c in calls))
 
+    def test_only_spring_mapping_annotations_define_routes(self):
+        sources = {
+            "contracts/src/main/java/acme/labels/GetMapping.java": """package acme.labels;
+public @interface GetMapping { String value(); }
+""",
+            "gateway/src/main/java/gateway/Endpoints.java": """package gateway;
+import org.springframework.web.bind.annotation.*;
+class Endpoints {
+  @GetMapping("/wildcard") void wildcard() {}
+  @org.springframework.web.bind.annotation.GetMapping("/qualified") void qualified() {}
+  @acme.labels.GetMapping("/foreign-qualified") void foreign() {}
+}
+""",
+            "gateway/src/main/java/gateway/Imported.java": """package gateway;
+import org.springframework.web.bind.annotation.*;
+import acme.labels.GetMapping;
+class Imported {
+  @GetMapping("/foreign-import") void foreign() {}
+}
+""",
+            "worker/src/main/java/jobs/Commands.java": """package jobs;
+import org.springframework.web.bind.annotation.PostMapping;
+import acme.labels.*;
+class Commands {
+  @PostMapping("/explicit") void explicit() {}
+  class Local {
+    @interface PostMapping { String value(); }
+    @PostMapping("/foreign-nested") void foreign() {}
+  }
+}
+""",
+            "worker/src/main/java/jobs/Conflicting.java": """package jobs;
+import org.springframework.web.bind.annotation.*;
+import acme.labels.*;
+class Conflicting {
+  @GetMapping("/ambiguous") void ambiguous() {}
+}
+""",
+            "worker/src/main/java/peer/PackageScoped.java": """package peer;
+import org.springframework.web.bind.annotation.*;
+class PackageScoped {
+  @GetMapping("/foreign-package") void foreign() {}
+}
+""",
+            "worker/src/main/java/peer/GetMapping.java": """package peer;
+@interface GetMapping { String value(); }
+""",
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "app"
+            for relative, source in sources.items():
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(source, encoding="utf-8")
+            output = Path(temp) / "snapshot.json"
+            run = subprocess.run(["python3", "-m", "tools.service_analysis.collect", "--source", str(root),
+                                  "--output", str(output), "--java-home", str(JAVA_HOME), "--deadline", "40"],
+                                 cwd=REPO, text=True, capture_output=True, timeout=80)
+            self.assertEqual(run.returncode, 0, run.stderr[-2000:])
+            data = json.loads(output.read_text())
+            self.assertEqual(data["metrics"]["failedFiles"], 0)
+            self.assertCountEqual(
+                [(route["httpMethod"], route["path"]) for route in data["endpoints"]],
+                [("GET", "/wildcard"), ("GET", "/qualified"), ("POST", "/explicit")],
+            )
+            self.assertIn("ROUTE_MAPPING_UNSUPPORTED", {item["code"] for item in data["limitations"]})
+
     def test_parse_failure_keeps_relative_path_and_does_not_mutate_previous_output_on_failure(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "app"

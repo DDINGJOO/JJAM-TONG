@@ -158,7 +158,48 @@ public final class SourceIndex {
     return new Mapping(present,known,paths.isEmpty()?List.of(""):paths,verbs);
   }
   static boolean mappingAnnotation(AnnotationExpr a,String s){return Set.of("RequestMapping","GetMapping","PostMapping","PutMapping","DeleteMapping","PatchMapping").contains(s)&&spring(a,s);}
-  static boolean spring(AnnotationExpr a,String s){String n=a.getNameAsString();if(n.equals("org.springframework.web.bind.annotation."+s))return true;return a.findCompilationUnit().map(c->c.getImports().stream().anyMatch(x->x.getNameAsString().equals("org.springframework.web.bind.annotation."+s)||(x.isAsterisk()&&x.getNameAsString().equals("org.springframework.web.bind.annotation")))).orElse(false);}
+  static boolean spring(AnnotationExpr annotation, String simpleName) {
+    String springPackage = "org.springframework.web.bind.annotation";
+    String canonicalName = springPackage + "." + simpleName;
+    if (annotation.getName().getQualifier().isPresent()) {
+      return canonicalName.equals(annotation.getNameAsString());
+    }
+    CompilationUnit unit = annotation.findCompilationUnit().orElse(null);
+    if (unit == null || unit.getTypes().stream().anyMatch(type -> type.getNameAsString().equals(simpleName))) {
+      return false;
+    }
+    // A member type shadows imports within its owning type's body.
+    Node child = annotation;
+    for (Node scope = annotation.getParentNode().orElse(null); scope != null; scope = scope.getParentNode().orElse(null)) {
+      if (child != annotation && scope instanceof TypeDeclaration<?> type &&
+          SOURCE_CLASSES.contains(clazz(type) + "." + simpleName)) {
+        return false;
+      }
+      child = scope;
+    }
+    List<ImportDeclaration> direct = unit.getImports().stream()
+        .filter(entry -> !entry.isAsterisk() && entry.getName().getIdentifier().equals(simpleName))
+        .toList();
+    if (!direct.isEmpty()) {
+      return direct.stream().allMatch(entry -> !entry.isStatic() && canonicalName.equals(entry.getNameAsString()));
+    }
+    // The collector has source and JDK types only. Check visible source candidates before using a wildcard.
+    String packageName = unit.getPackageDeclaration().map(declaration -> declaration.getNameAsString() + ".").orElse("");
+    if (SOURCE_CLASSES.contains(packageName + simpleName)) {
+      return false;
+    }
+    boolean springWildcard = false;
+    for (ImportDeclaration entry : unit.getImports()) {
+      if (!entry.isAsterisk()) continue;
+      String imported = entry.getNameAsString();
+      if (!entry.isStatic() && imported.equals(springPackage)) {
+        springWildcard = true;
+      } else if (SOURCE_CLASSES.contains(imported + "." + simpleName)) {
+        return false;
+      }
+    }
+    return springWildcard;
+  }
   static List<String> mappingPaths(AnnotationExpr a){if(a instanceof SingleMemberAnnotationExpr s)return values(s.getMemberValue());if(a instanceof NormalAnnotationExpr n)for(MemberValuePair p:n.getPairs())if(p.getNameAsString().equals("value")||p.getNameAsString().equals("path"))return values(p.getValue());return List.of("");}
   static Set<String> mappingVerbs(AnnotationExpr a,String s) {
     Map<String,String> direct=Map.of("GetMapping","GET","PostMapping","POST","PutMapping","PUT","DeleteMapping","DELETE","PatchMapping","PATCH");if(direct.containsKey(s))return Set.of(direct.get(s));if(!s.equals("RequestMapping"))return Set.of();
