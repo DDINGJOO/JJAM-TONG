@@ -10,7 +10,8 @@ def main():
     parser.add_argument("--snapshot", required=True, type=Path)
     parser.add_argument("--port", default=28742, type=int)
     args = parser.parse_args()
-    assets = {k: v for k, v in ASSETS.items() if k in ("/demo", "/demo-entry.js", "/prototype.js", "/prototype.css")}
+    assets = {k: v for k, v in ASSETS.items()
+              if k in ("/demo", "/demo-entry.js", "/prototype.js", "/prototype.css", "/app.css")}
     assets.update({"/": ("service.html", "text/html; charset=utf-8"),
                    "/service-analysis": ("service.html", "text/html; charset=utf-8"),
                    "/service.js": ("service.js", "text/javascript; charset=utf-8"),

@@ -2,9 +2,15 @@
 import http.client
 import json
 from pathlib import Path
+import re
+from queue import Empty, Queue
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
+from urllib.parse import urlsplit
+from urllib.request import urlopen
 
 from tools.evidence_web.server import WorkspaceServer
 from .workspace import SourceWorkspace
@@ -99,7 +105,8 @@ class SourceWorkspaceTest(unittest.TestCase):
 
     def test_http_scope_origin_assets_readonly_and_invalid_query(self):
         with WorkspaceServer(self.workspace, 0,
-                             assets={"/service-analysis": ("service.html", "text/html; charset=utf-8")},
+                             assets={"/service-analysis": ("service.html", "text/html; charset=utf-8"),
+                                     "/demo": ("demo.html", "text/html; charset=utf-8")},
                              routes={"/api/service/summary": "summary", "/api/service/methods": "methods"},
                              inline_styles=("/service-analysis",)) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -115,6 +122,15 @@ class SourceWorkspaceTest(unittest.TestCase):
                 status, body, headers = request("/service-analysis")
                 self.assertEqual(status, 200)
                 self.assertIn(b"service.js", body)
+                demo_links = [urlsplit(href) for href in re.findall(r'href="(/demo[^"]*)"', body.decode("utf-8"))]
+                for link in demo_links:
+                    self.assertEqual(request(link._replace(fragment="").geturl())[0], 200, link.geturl())
+                self.assertCountEqual(
+                    [link.fragment for link in demo_links if link.fragment],
+                    ["overview", "infra", "sre"] * 2,
+                )
+                self.assertEqual(request("/demo?from=service-infrastructure")[0], 404)
+                self.assertEqual(request("/service-analysis?from=service-overview")[0], 404)
                 self.assertIn("connect-src 'self'", headers["Content-Security-Policy"])
                 self.assertIn("'unsafe-inline'", headers["Content-Security-Policy"])
                 self.assertEqual(request("/api/service/summary")[0], 200)
@@ -126,6 +142,32 @@ class SourceWorkspaceTest(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join(timeout=3)
+
+    def test_source_cli_serves_demo_notice_stylesheet(self):
+        command = [sys.executable, "-m", "tools.service_analysis",
+                   "--snapshot", str(self.path), "--port", "0"]
+        with subprocess.Popen(command, cwd=Path(__file__).resolve().parents[2],
+                              text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
+            ready = Queue()
+            reader = threading.Thread(target=lambda: ready.put(process.stdout.readline()), daemon=True)
+            reader.start()
+            try:
+                try:
+                    line = ready.get(timeout=5).strip()
+                except Empty:
+                    self.fail("Source CLI startup timed out")
+                self.assertTrue(line.startswith("Source analysis: "), line)
+                service_url = line.removeprefix("Source analysis: ")
+                origin = service_url.removesuffix("/service-analysis")
+                with urlopen(origin + "/demo", timeout=3) as response:
+                    self.assertIn(b'href="/app.css"', response.read())
+                with urlopen(origin + "/app.css", timeout=3) as response:
+                    self.assertEqual(response.headers.get_content_type(), "text/css")
+                    self.assertIn(b".demo-notice", response.read())
+            finally:
+                process.terminate()
+                process.wait(timeout=5)
+                reader.join(timeout=5)
 
 
 if __name__ == "__main__":

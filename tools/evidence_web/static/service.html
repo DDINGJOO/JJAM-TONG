@@ -16,10 +16,10 @@
     <div class="brand"><span class="brand-mark">↗</span><div>JJAM-TONG<small>CONNECTED OPERATIONS</small></div></div>
     <div class="org"><span class="org-logo">JT</span><div><strong>Local Workspace</strong><small>연결된 근거 · 읽기 전용</small></div></div>
     <nav class="nav" aria-label="주 메뉴">
-      <a href="/demo?from=service-overview"><span class="nav-icon">▦</span>전사 현황<span class="sr-only"> (제품 데모에서 설명)</span></a>
+      <a href="/demo#overview"><span class="nav-icon">▦</span>전사 현황<span class="sr-only"> (제품 데모에서 설명)</span></a>
       <button type="button" class="active" aria-current="page"><span class="nav-icon">⌁</span>서비스 분석<span class="nav-count">연결</span></button>
-      <a href="/demo?from=service-infrastructure"><span class="nav-icon">⬡</span>인프라·자산<span class="sr-only"> (제품 데모에서 설명)</span></a>
-      <a href="/demo?from=service-operations"><span class="nav-icon">◇</span>운영·보안<span class="sr-only"> (제품 데모에서 설명)</span></a>
+      <a href="/demo#infra"><span class="nav-icon">⬡</span>인프라·자산<span class="sr-only"> (제품 데모에서 설명)</span></a>
+      <a href="/demo#sre"><span class="nav-icon">◇</span>운영·보안<span class="sr-only"> (제품 데모에서 설명)</span></a>
     </nav>
     <div class="sidebar-bottom"><span class="badge local-badge">LOCAL EVIDENCE</span><p>소스 선언과<br>정적 호출 후보를 봅니다.</p><a class="sidebar-demo" href="/demo">전체 제품 데모 ↗</a></div>
   </aside>
@@ -28,7 +28,7 @@
     <main id="main" class="main">
       <div class="page-head"><div><div class="eyebrow">SERVICE INTELLIGENCE</div><h1 id="serviceName">서비스 소스 분석</h1><p id="serviceContext">소스 선언과 정적 호출 후보를 탐색합니다. 런타임 실행 기록은 수집되지 않았습니다.</p></div><button id="retryAll" class="btn primary" type="button">다시 불러오기</button></div>
       <div id="scopeBanner" class="scope-banner"><span class="connection-dot"></span><strong>소스 선언 분석</strong><span>배포 산출물·런타임·Trace는 연결되지 않았습니다.</span><time id="capturedAt">불러오는 중…</time></div>
-      <nav class="mobile-nav" aria-label="모바일 메뉴"><a href="/demo?from=service-overview">전사 현황 <span class="sr-only">(제품 데모에서 설명)</span></a><a href="/service-analysis" class="active" aria-current="page">서비스 분석</a><a href="/demo?from=service-infrastructure">인프라·자산 <span class="sr-only">(제품 데모에서 설명)</span></a><a href="/demo?from=service-operations">운영·보안 <span class="sr-only">(제품 데모에서 설명)</span></a></nav>
+      <nav class="mobile-nav" aria-label="모바일 메뉴"><a href="/demo#overview">전사 현황 <span class="sr-only">(제품 데모에서 설명)</span></a><a href="/service-analysis" class="active" aria-current="page">서비스 분석</a><a href="/demo#infra">인프라·자산 <span class="sr-only">(제품 데모에서 설명)</span></a><a href="/demo#sre">운영·보안 <span class="sr-only">(제품 데모에서 설명)</span></a></nav>
 
       <section id="pageState" class="page-state loading" aria-live="polite">서비스 분석 정보를 불러오는 중…</section>
       <section id="workspace" hidden>
