@@ -48,7 +48,7 @@ def location(value):
         path = value["source"]
         text(path)
         if (PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts or
-                not re.fullmatch(r"[\w.$/-]+\.java", path)):
+                not re.fullmatch(r"[\w.$/ -]+\.java", path)):
             raise ValueError("Expected a relative Java source path, never a source body")
 
 

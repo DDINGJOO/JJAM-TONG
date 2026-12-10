@@ -91,10 +91,40 @@ class ContractsTests(unittest.TestCase):
                 targets[place]["token"] = "SECRET"
             with self.subTest(place=place), self.assertRaises(ValueError):
                 prepare(rehash(index))
-        index = sample()
-        index["staticEvidence"]["wala"]["calls"][0]["source"] = "class Board { token = SECRET; }"
-        with self.assertRaises(ValueError):
-            prepare(rehash(index))
+
+    def test_relative_java_source_paths_are_preserved(self):
+        for source in (
+            "fixture/Board.java",
+            "generated sources/fixture/Board.java",
+            "modules/catalog sync/nested test fixtures/Catalog Entries.java",
+        ):
+            with self.subTest(source=source):
+                index = sample()
+                java = index["staticEvidence"]["javaparser"]
+                java["methods"][0].update(source=source, line=4)
+                java["calls"][0].update(source=source, line=6, kind="declared-call")
+
+                projected = prepare(rehash(index))["javaparser"]
+
+                self.assertEqual(3, projected["coverage"]["inventoryMethods"])
+                self.assertEqual(source, projected["edges"][0][3]["source"])
+
+    def test_java_source_locations_reject_invalid_paths(self):
+        for source in (
+            "/generated sources/Board.java",
+            "C:/generated sources/Board.java",
+            "generated sources/../Board.java",
+            "generated\tsources/Board.java",
+            "generated\nsources/Board.java",
+            "generated\0sources/Board.java",
+            "generated sources/Board.txt",
+            "class Board { void run() {} } // Board.java",
+        ):
+            for field in ("methods", "calls"):
+                with self.subTest(source=source, field=field), self.assertRaises(ValueError):
+                    index = sample()
+                    index["staticEvidence"]["javaparser"][field][0]["source"] = source
+                    prepare(rehash(index))
 
     def test_malformed_containers_fail_with_validation_errors(self):
         for field, value in (("staticEvidence", None), ("methods", {}), ("config", []),
