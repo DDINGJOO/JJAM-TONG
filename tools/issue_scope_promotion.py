@@ -1,7 +1,7 @@
 """Preview or explicitly apply one independently reviewed local issue scope."""
 
 import argparse
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
@@ -149,14 +149,22 @@ def _candidate_root(receipt, review, config):
     return matching[0]["root"]
 
 
-def _confirmation(config, client, review, root):
-    decision, issues, prepared = automation._check_queue(config, client)
+def _confirmation(config, client, review, root, outer):
     number = review["issue"]
+    if automation.dispatch.reservation(outer, number) is not None:
+        raise ValueError("reviewed issue already has a dispatch reservation")
+    # Test only the reviewed scope for selection. The dispatcher still receives
+    # the full queue, history and reservations to validate every prerequisite.
+    key = str(number)
+    candidate_config = dict(config, task_scopes={key: config["task_scopes"][key]})
+    decision, issues, prepared = automation._check_queue(candidate_config, client)
     if prepared is None or decision.get("issue") != number or decision["status"] != "ready":
         reasons = decision.get("pm_exclusions", {})
-        reason = reasons.get(number, decision.get("reason", "another_issue_is_next"))
+        reason = reasons.get(number, decision.get("reason", "not_selected"))
         raise ValueError("reviewed issue is not currently dispatchable: " + reason)
     issue = prepared[2]
+    if [label for label in issue["labels"] if label.startswith("kind:")] != ["kind:task"]:
+        raise ValueError("reviewed issue is not currently dispatchable: task_kind_required")
     if (issue["id"] != review["issue_id"] or issue_revision(issue) != review["issue_sha256"]
             or decision["dispatch_base"] != review["base"] or prepared[0]["scopes"] != review["paths"]):
         raise ValueError("reviewed issue content, identity, base or scope changed")
@@ -205,10 +213,7 @@ def promote_scope(config_path, review_path, approval_path, *, apply=False, clien
                 and all(_read_local(path, limit) == saved
                         for path, limit, saved in zip(reversed(inputs), reversed(limits), reversed(snapshots))))
 
-    if not apply and automation._outer_busy(config["state_dir"]):
-        raise ValueError("local coordinator is already running")
-    lock = _lock_coordinator(lock_path) if apply else nullcontext()
-    with lock as held_lock:
+    with _lock_coordinator(lock_path) as held_lock:
         if not same_inputs():
             raise ValueError("local inputs changed before scope promotion")
         if automation.dispatch.base_commit(config["source_root"], review["base_ref"]) != review["base"]:
@@ -230,16 +235,16 @@ def promote_scope(config_path, review_path, approval_path, *, apply=False, clien
             raise ValueError("scope review requires a normalized ordered path list")
 
         client = client or automation.GhClient(config["gh_account"], config["max_github_bytes"])
-        first = _confirmation(staged, client, review, root)
+        first = _confirmation(staged, client, review, root, outer)
         decision, ancestry = first
         result.update(roadmap_ancestry=ancestry, prerequisite_sha256=decision["prerequisite_sha256"],
                       dependencies=decision["dependencies"], dependency_count=decision["dependency_count"])
-        if not apply:
-            return result
-        if (first != _confirmation(staged, client, review, root)
+        if ((apply and first != _confirmation(staged, client, review, root, outer))
                 or automation.dispatch.base_commit(config["source_root"], review["base_ref"]) != review["base"]
                 or not same_inputs() or not os.path.samestat(held_lock, _lock_file(lock_path))):
             raise ValueError("scope promotion inputs changed during confirmation")
+        if not apply:
+            return result
         automation._write(profile, payload)
         automation.dispatch._sync_directory(profile.parent)
         return dict(result, status="applied")
