@@ -1,0 +1,205 @@
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const test = require('node:test');
+const { runInNewContext } = require('node:vm');
+
+const script = readFileSync(join(__dirname, 'static/service.js'), 'utf8');
+
+class Element {
+  constructor() {
+    this.children = [];
+    this.events = new Map();
+    this.classList = { toggle() {} };
+    this.value = '';
+    this.content = '';
+  }
+
+  set textContent(value) {
+    this.content = String(value);
+    this.children = [];
+  }
+
+  get textContent() {
+    return this.content + this.children.map(child => child.textContent).join('');
+  }
+
+  setAttribute() {}
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.textContent = ''; this.append(...children); }
+  after(sibling) { this.nextElementSibling = sibling; }
+  addEventListener(type, callback) { this.events.set(type, callback); }
+  emit(type) { this.events.get(type)({ target: this }); }
+}
+
+const service = {
+  revision: 'a'.repeat(40), sourceSha256: 'b'.repeat(64), capturedAt: '2026-10-15T00:00:00Z',
+  scope: 'SOURCE_DECLARATIONS', runtime: 'not-collected', artifact: 'not-linked',
+};
+const summary = { schema: 'jjamtong.service-source.v1', service: { ...service, revision: 'c'.repeat(40) } };
+const available = {
+  schema: summary.schema, service, parseStatus: 'NO_RECORDED_FAILURES', metrics: { failedFiles: 0 },
+  limitations: [], provenance: { parser: 'Synthetic parser 2' },
+};
+const empty = { items: [], total: 0, hiddenCount: 0, offset: 0, limit: 80, hasMore: false };
+const emptySearch = {
+  ...empty, matchStatus: 'NO_COLLECTED_MATCH', snapshot: available,
+  filters: { q: 'rebuild', module: 'jobs', focus: 'all', include_private: true },
+};
+
+function startView(respond) {
+  const elements = new Map();
+  const byId = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const methodsTab = byId('methodsTab');
+  methodsTab.dataset = { tab: 'methods' };
+  const allMethods = byId('allMethods');
+  allMethods.dataset = { focus: 'all' };
+  let timer;
+  runInNewContext(script, {
+    URLSearchParams, AbortController,
+    document: {
+      getElementById: byId,
+      createElement: () => new Element(),
+      createTextNode: text => ({ textContent: text }),
+      querySelectorAll: selector => selector === '.tab' ? [methodsTab] : [allMethods],
+    },
+    ResizeObserver: class { observe() {} },
+    setTimeout(callback) { timer = callback; },
+    clearTimeout() { timer = undefined; },
+    async fetch(url) {
+      const { pathname, searchParams } = new URL(url, 'http://localhost');
+      if (pathname === '/api/service/summary') return { ok: true, json: async () => summary };
+      if (pathname === '/api/service/endpoints') return { ok: true, json: async () => empty };
+      assert.equal(pathname, '/api/service/methods');
+      const body = await respond(searchParams);
+      return { ok: !body.error, json: async () => body };
+    },
+  });
+  const settle = () => new Promise(setImmediate);
+  return {
+    byId, settle,
+    async openMethods() { await settle(); methodsTab.emit('click'); await settle(); },
+    search(value) { byId('search').value = value; byId('search').emit('input'); },
+    runSearch() { timer?.(); },
+    get status() { return byId('methodState').textContent; },
+    get scope() {
+      const scope = byId('methodState').nextElementSibling;
+      return !scope || scope.hidden ? '' : scope.textContent;
+    },
+  };
+}
+
+test('an empty search shows the response snapshot and effective filters', async () => {
+  const view = startView(() => emptySearch);
+  await view.openMethods();
+
+  assert.match(view.status, /수집한 소스 선언 중 일치하는 항목이 없습니다/);
+  for (const value of [service.revision, service.sourceSha256, service.capturedAt, service.scope,
+    'rebuild', 'jobs', '전체 수집 선언', 'private 포함', '런타임 미수집', '산출물 미연결', 'Synthetic parser 2']) {
+    assert.ok(view.scope.includes(value), value);
+  }
+  assert.ok(!view.scope.includes(summary.service.revision));
+  assert.equal(view.byId('methodList').children.length, 0);
+});
+
+test('a display filter can hide a collected declaration and the all view can restore it', async () => {
+  const view = startView(params => params.get('focus') === 'connected' ? {
+    ...emptySearch, filters: { q: '', module: null, focus: 'connected', include_private: true },
+    matchStatus: 'FILTERED_OUT', hiddenCount: 1,
+  } : {
+    ...emptySearch, filters: { q: '', module: null, focus: 'all', include_private: true },
+    matchStatus: 'MATCHES', total: 1,
+    items: [{ id: 'ledger-tally', name: 'tally', className: 'archive.Ledger', path: 'other/Ledger.java' }],
+  });
+  await view.openMethods();
+  assert.match(view.status, /1개가 표시 필터에 가려졌습니다/);
+  assert.match(view.scope, /연결됨/);
+
+  view.byId('allMethods').emit('click');
+  await view.settle();
+  assert.match(view.status, /총 1개 중 1개/);
+  assert.match(view.byId('methodList').textContent, /Ledger\.tally/);
+  assert.match(view.scope, /전체 수집 선언/);
+});
+
+test('a partial snapshot keeps an empty match bounded and reports the collection limitation', async () => {
+  const view = startView(() => ({
+    ...emptySearch,
+    filters: { q: 'encode', module: null, focus: 'all', include_private: false },
+    snapshot: {
+      ...available, parseStatus: 'PARTIAL', metrics: { failedFiles: 2 },
+      limitations: [{ code: 'PARSE_FAILURE', message: 'Declarations in rejected files are unknown.' }],
+    },
+  }));
+  await view.openMethods();
+  assert.match(view.status, /부분 수집/);
+  assert.match(view.scope, /파싱 실패 파일2/);
+  assert.match(view.scope, /PARSE_FAILURE/);
+  assert.match(view.scope, /private 제외/);
+});
+
+test('missing metadata and an empty page past the end have distinct outcomes', async () => {
+  const legacyView = startView(() => empty);
+  await legacyView.openMethods();
+  assert.match(legacyView.status, /검색 결과의 상태를 확인할 수 없습니다/);
+  assert.match(legacyView.scope, /확인할 수 없음/);
+
+  const pageView = startView(() => ({ ...emptySearch, matchStatus: 'OUT_OF_RANGE', total: 4, offset: 80 }));
+  await pageView.openMethods();
+  assert.match(pageView.status, /이 페이지에 표시할 선언이 없습니다/);
+});
+
+test('paging only combines results from the same snapshot', async () => {
+  const view = startView(params => {
+    const offset = Number(params.get('offset'));
+    const suffix = ['open', 'close', 'recount'][offset];
+    return {
+      ...emptySearch, matchStatus: 'MATCHES', offset, total: 3, hasMore: offset < 2,
+      items: [{ id: suffix, name: suffix, className: 'archive.Ledger' }],
+      snapshot: offset < 2 ? available : {
+        ...available, service: { ...service, sourceSha256: 'd'.repeat(64) },
+      },
+    };
+  });
+  await view.openMethods();
+  view.byId('moreMethods').emit('click');
+  await view.settle();
+  assert.match(view.status, /총 3개 중 2개/);
+  assert.equal(view.byId('methodList').children.length, 2);
+
+  view.byId('moreMethods').emit('click');
+  await view.settle();
+  assert.match(view.status, /검색 결과의 소스 버전이 달라졌습니다/);
+  assert.equal(view.byId('methodList').children.length, 0);
+  assert.equal(view.scope, '');
+
+  view.byId('retryMethods').emit('click');
+  await view.settle();
+  assert.match(view.status, /총 3개 중 1개/);
+});
+
+test('changing the query clears stale evidence, and an older response cannot replace an error', async () => {
+  let finishOldRequest;
+  const view = startView(params => {
+    if (params.get('q') === 'older') return new Promise(resolve => { finishOldRequest = resolve; });
+    if (params.get('q') === 'newer') return { error: 'Synthetic query error' };
+    return emptySearch;
+  });
+  await view.openMethods();
+  assert.match(view.scope, /rebuild/);
+
+  view.search('older');
+  assert.equal(view.scope, '');
+  view.runSearch();
+  view.search('newer');
+  view.runSearch();
+  await view.settle();
+  finishOldRequest(emptySearch);
+  await view.settle();
+  assert.equal(view.status, 'Synthetic query error');
+  assert.equal(view.scope, '');
+  assert.equal(view.byId('retryMethods').hidden, false);
+});
