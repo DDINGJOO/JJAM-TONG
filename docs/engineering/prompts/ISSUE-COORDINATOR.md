@@ -48,6 +48,20 @@ or foreign verified context remains a reason to stop. Completed outer Orca termi
 sessions are not active implementation owners merely because their interactive CLI
 process still exists; inspect the actual task state.
 
+### Isolated dispatch
+
+When the verified context contains `dispatch`, its `workspace`, `base` and `scopes` define
+this assignment. Start only from that directory at the stated commit. The scheduler already
+checked the live issue readiness, ownership, children and dependencies twice. Use the supplied
+issue JSON for the acceptance criteria. Treat any contradictory or incomplete criteria as a hold.
+Use only the declared paths for changes. Run focused local validation and disable incidental
+build or test caches that write outside those paths. Do not request network access, edit GitHub,
+start a nested scheduler, create an issue, or write to the original checkout. Do not write the
+legacy resume checkpoint. A local reservation and process record provide the ownership evidence.
+Return the changes, exact validation command and result, and the remaining independent review
+in the final output. Use the remaining guidance for verification and evidence, skipping the
+legacy GitHub and checkpoint instructions.
+
 1. Re-fetch the selected issue and its parent, sub-issues, dependency links and relevant
    comments using the configured account. The snapshot only nominated a candidate.
    Verify scope, readiness and file ownership against current evidence. A ready label
