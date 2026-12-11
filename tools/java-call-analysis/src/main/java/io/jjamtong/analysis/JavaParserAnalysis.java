@@ -2,6 +2,7 @@ package io.jjamtong.analysis;
 
 import com.github.javaparser.JavaParser;
 import com.github.javaparser.ParserConfiguration;
+import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.CallableDeclaration;
 import com.github.javaparser.ast.body.ConstructorDeclaration;
@@ -11,8 +12,10 @@ import com.github.javaparser.ast.expr.LambdaExpr;
 import com.github.javaparser.ast.expr.MethodReferenceExpr;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
 import com.github.javaparser.resolution.types.ResolvedType;
+import com.github.javaparser.resolution.declarations.AssociableToAST;
 import com.github.javaparser.resolution.declarations.ResolvedConstructorDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedMethodLikeDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.CombinedTypeSolver;
@@ -23,8 +26,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 final class JavaParserAnalysis {
     private static final int TYPE_SOLVER_CACHE_ENTRIES = 32;
@@ -34,24 +40,27 @@ final class JavaParserAnalysis {
         return run(config, List.of());
     }
     static Map<String, Object> run(Config config, List<Path> dependencies) throws Exception {
+        Path sourceRoot = config.sourceRoot().toAbsolutePath().normalize();
         var parserConfig = new ParserConfiguration().setLanguageLevel(config.boot() ? ParserConfiguration.LanguageLevel.JAVA_21 : ParserConfiguration.LanguageLevel.JAVA_17);
         // Direct parsing keeps token-backed source positions. Cached lookup units
         // only resolve types; retaining their tokens duplicates the source graph.
         var lookupConfig = new ParserConfiguration().setLanguageLevel(parserConfig.getLanguageLevel())
                 .setStoreTokens(false).setAttributeComments(false);
-        var solver = new CombinedTypeSolver(new JavaParserTypeSolver(config.sourceRoot(), lookupConfig, TYPE_SOLVER_CACHE_ENTRIES), new ReflectionTypeSolver());
+        var solver = new CombinedTypeSolver(new JavaParserTypeSolver(sourceRoot, lookupConfig, TYPE_SOLVER_CACHE_ENTRIES), new ReflectionTypeSolver());
         for (Path dependency : dependencies) solver.add(new JarTypeSolver(dependency));
         var resolver = new JavaSymbolSolver(solver);
         parserConfig.setSymbolResolver(resolver);
         lookupConfig.setSymbolResolver(resolver);
         var parser = new JavaParser(parserConfig);
         List<Map<String, Object>> methods = new ArrayList<>(), calls = new ArrayList<>(), unresolved = new ArrayList<>(), excluded = new ArrayList<>();
-        try (var paths = Files.walk(config.sourceRoot())) {
-            for (Path source : paths.filter(Files::isRegularFile).filter(p -> p.toString().endsWith(".java")).sorted().toList()) {
+        try (var paths = Files.walk(sourceRoot)) {
+            Set<Path> sourceFiles = paths.filter(Files::isRegularFile).filter(p -> p.toString().endsWith(".java"))
+                    .sorted().collect(Collectors.toCollection(LinkedHashSet::new));
+            for (Path source : sourceFiles) {
                 var parse = parser.parse(source);
-                if (!parse.isSuccessful() || parse.getResult().isEmpty()) throw new IllegalArgumentException("JavaParser source parse failed: " + config.sourceRoot().relativize(source));
+                if (!parse.isSuccessful() || parse.getResult().isEmpty()) throw new IllegalArgumentException("JavaParser source parse failed: " + sourceRoot.relativize(source));
                 var unit = parse.getResult().orElseThrow();
-                String relative = config.sourceRoot().relativize(source).toString().replace('\\', '/');
+                String relative = sourceRoot.relativize(source).toString().replace('\\', '/');
                 Map<Node, Map<String, Object>> owners = new IdentityHashMap<>();
                 for (CallableDeclaration<?> declaration : unit.findAll(CallableDeclaration.class)) {
                     try {
@@ -71,7 +80,8 @@ final class JavaParserAnalysis {
                         var definition = new java.util.TreeMap<String, Object>(key);
                         definition.putAll(Model.obj("native", nativeMethod, "abstract", abstractMethod, "hasBody", body, "source", relative, "line", line(declaration)));
                         methods.add(definition);
-                        if (!body) unresolved.add(Model.obj("method", key, "reason", nativeMethod ? "native-body-unavailable" : "no-body-declaration"));
+                        if (!body && !abstractMethod) unresolved.add(Model.obj("method", key, "reason",
+                                nativeMethod ? "native-body-unavailable" : "no-body-declaration"));
                     } catch (RuntimeException failure) {
                         unresolved.add(Model.obj("reason", "declaration-resolution-failed", "failureType", failure.getClass().getSimpleName(), "source", relative, "line", line(declaration)));
                     }
@@ -80,11 +90,12 @@ final class JavaParserAnalysis {
                     var caller = owner(call, owners);
                     if (caller == null) continue;
                     try {
-                        var target = key(config, call.resolve());
+                        var resolved = call.resolve();
+                        var target = key(config, resolved);
                         String targetClass = (String) target.get("class");
                         if (reflection(targetClass, (String) target.get("name"))) unresolved.add(Model.obj("caller", caller, "reason", "reflection-target-not-inferred", "line", line(call), "source", relative));
-                        if (config.included(targetClass)) calls.add(Model.obj("caller", caller, "target", target, "kind", "declared-call", "source", relative, "line", line(call)));
-                        else if (config.excluded(targetClass)) unresolved.add(Model.obj("caller", caller, "target", target, "reason", "excluded-package-call", "line", line(call), "source", relative));
+                        recordCall(config, calls, excluded, Model.obj("caller", caller, "target", target,
+                                "source", relative, "line", line(call)), targetClass, "declared-call", resolved, sourceFiles);
                     } catch (RuntimeException failure) {
                         unresolved.add(Model.obj("caller", caller, "reason", "call-resolution-failed", "failureType", failure.getClass().getSimpleName(), "source", relative, "line", line(call)));
                     }
@@ -101,8 +112,11 @@ final class JavaParserAnalysis {
                     var caller = owner(creation, owners);
                     if (caller == null) continue;
                     try {
-                        var target = key(config, creation.resolve());
-                        if (config.included((String) target.get("class"))) calls.add(Model.obj("caller", caller, "target", target, "kind", "declared-constructor-call", "source", relative, "line", line(creation)));
+                        var resolved = creation.resolve();
+                        var target = key(config, resolved);
+                        recordCall(config, calls, excluded, Model.obj("caller", caller, "target", target,
+                                "source", relative, "line", line(creation)), (String) target.get("class"),
+                                "declared-constructor-call", resolved, sourceFiles);
                     } catch (RuntimeException failure) {
                         unresolved.add(Model.obj("caller", caller, "reason", "constructor-resolution-failed", "failureType", failure.getClass().getSimpleName(), "source", relative, "line", line(creation)));
                     }
@@ -111,6 +125,29 @@ final class JavaParserAnalysis {
         }
         if (methods.isEmpty() || calls.isEmpty()) throw new IllegalStateException("JavaParser produced no included methods or calls");
         return Model.obj("version", "3.28.2", "kind", "declaration-resolution", "languageLevel", config.boot() ? "JAVA_21" : "JAVA_17", "methods", Model.sorted(methods), "calls", Model.sorted(calls), "unresolved", Model.sorted(unresolved), "excluded", Model.sorted(excluded));
+    }
+
+    private static void recordCall(Config config, List<Map<String, Object>> calls, List<Map<String, Object>> excluded,
+                                   Map<String, Object> site, String targetClass, String kind,
+                                   ResolvedMethodLikeDeclaration resolved, Set<Path> sourceFiles) {
+        String reason;
+        if (!config.included(targetClass)) {
+            reason = config.excluded(targetClass) ? "excluded-package-call" : "outside-include-package-call";
+        } else if (!fromSelectedSource(resolved.declaringType(), sourceFiles) && !fromSelectedSource(resolved, sourceFiles)) {
+            reason = "non-application-call";
+        } else {
+            site.put("kind", kind);
+            calls.add(site);
+            return;
+        }
+        site.put("reason", reason);
+        excluded.add(site);
+    }
+
+    private static boolean fromSelectedSource(AssociableToAST declaration, Set<Path> sourceFiles) {
+        return declaration.toAst().flatMap(Node::findCompilationUnit).flatMap(CompilationUnit::getStorage)
+                .map(storage -> storage.getPath().toAbsolutePath().normalize())
+                .filter(sourceFiles::contains).isPresent();
     }
 
     private static Map<String, Object> key(Config config, ResolvedMethodDeclaration method) {
