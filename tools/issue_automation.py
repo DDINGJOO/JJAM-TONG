@@ -19,6 +19,7 @@ SCHEMA = "jjamtong.issue-automation.v1"
 RESUME_CHECKPOINT_SCHEMA = "jjamtong.issue-automation.resume.v1"
 MANAGED_RECEIPT_SCHEMA = "jjamtong.issue-automation.managed-receipt.v1"
 PM_REVIEW_HANDOFF_SCHEMA = "jjamtong.issue-automation.pm-review-handoff.v1"
+PM_REVIEW_REASONS = {"no_eligible_leaf", "historical_interruption_requires_review"}
 MAX_CONFIG_BYTES = 64 * 1024
 MAX_PM_HANDOFF_BYTES, MAX_PM_HANDOFF_REFS = 16 * 1024, 20
 DEFAULT_MAX_FILES, DEFAULT_MAX_BYTES, DEFAULT_MAX_GH_BYTES, DEFAULT_MAX_PAGES = 10_000, 64 * 1024 * 1024, 4 * 1024 * 1024, 100
@@ -348,20 +349,28 @@ def _interrupted_leaf(client, config, state, issues):
     priorities = {number: index for index, number in enumerate(config["priority_issue_numbers"])}
     candidates.sort(key=lambda item: (priorities.get(item[0].get("number"), len(priorities)), item[0].get("number", sys.maxsize)))
     unresolved = False
+    historical, snapshots = None, {}
+    queue_identity = _queue_digest(issues) if candidates else None
     for issue, recorded_identity in candidates:
         is_leaf = _is_leaf(client, config, issue)
         if is_leaf:
             scopes, declaration = _task_scopes(config, issue)
-            snapshot = source_snapshot(config, scopes if declaration is not None else None)
-            task, _, _, _ = _task(config, dict(issue, _queue_sha256=_queue_digest(issues)), snapshot)
+            scope_key = tuple(scopes)
+            if scope_key not in snapshots:
+                snapshots[scope_key] = source_snapshot(config, scopes if declaration is not None else None)
+            task, _, _, _ = _task(config, dict(issue, _queue_sha256=queue_identity), snapshots[scope_key])
             current_task_identity = runner.identity(task)
-            return {"issue": issue["number"], "recorded_task_identity": recorded_identity,
-                    "current_task_identity": current_task_identity,
-                    "current": recorded_identity == current_task_identity}
+            diagnostic = {"issue": issue["number"], "recorded_task_identity": recorded_identity,
+                          "current_task_identity": current_task_identity,
+                          "current": recorded_identity == current_task_identity}
+            if diagnostic["current"]:
+                return diagnostic
+            if historical is None:
+                historical = diagnostic
         unresolved |= is_leaf is None
     if unresolved:
         _fail("incomplete GitHub sub-issue data")
-    return None
+    return historical
 
 
 def _git(argv, source):
@@ -504,6 +513,8 @@ def _check_queue(config, client):
     if issue is None:
         if _blocked_recovery(state):
             return {"ok": True, "status": "skipped", "reason": "recovery_required"}, issues, None
+        if unresolved:
+            _fail("incomplete GitHub sub-issue data")
         interrupted = _interrupted_leaf(client, config, state, issues)
         if interrupted is not None:
             if interrupted["current"]:
@@ -512,8 +523,6 @@ def _check_queue(config, client):
                        "issue": interrupted["issue"], "recorded_task_identity": interrupted["recorded_task_identity"],
                        "current_task_identity": interrupted["current_task_identity"]}
             return checked, issues, None
-        if unresolved:
-            _fail("incomplete GitHub sub-issue data")
         return {"ok": True, "status": "skipped", "reason": "no_eligible_leaf"}, issues, None
     scopes, declaration = _task_scopes(config, issue)
     snapshot = source_snapshot(config, scopes if declaration is not None else None)
@@ -544,19 +553,39 @@ def _open_queue(issues):
     return [issue for issue in issues if "pull_request" not in issue and issue["state"] == "open"]
 
 
-def _pm_queue_digest(open_issues):
+def _pm_queue_digest(open_issues, review):
     canonical_queue = [dict(issue, labels=sorted(issue["labels"], key=_canonical)) for issue in open_issues]
-    return _queue_digest(canonical_queue)
+    if review["reason"] == "no_eligible_leaf":
+        return _queue_digest(canonical_queue)
+    # A comment does not change the issue scope or its ownership.
+    scope = []
+    for issue in sorted(canonical_queue, key=lambda issue: issue["number"]):
+        assignees = issue.get("assignees", [])
+        if not isinstance(assignees, list) or any(
+                not isinstance(item, dict) or not isinstance(item.get("login"), str) or not item["login"]
+                for item in assignees):
+            _fail("invalid GitHub issue assignee record")
+        scope.append({"number": issue["number"], "title": issue.get("title"), "body": issue.get("body"),
+                      "assignees": sorted({item["login"].casefold() for item in assignees})})
+    return _digest({"queue": _queue_digest([dict(issue, updated_at=None) for issue in canonical_queue]),
+                    "scope": scope})
 
 
-def _write_pm_review_handoff(config, outer_state, issues):
+def _pm_review_key(decision):
+    fields = {"reason": decision["reason"]}
+    if decision["reason"] == "historical_interruption_requires_review":
+        fields.update(interrupted_issue=decision["issue"], recorded_task_identity=decision["recorded_task_identity"])
+    return fields
+
+
+def _write_pm_review_handoff(config, outer_state, issues, review):
     """Persist a single deterministic record while the coordinator lock is held."""
     open_issues = _open_queue(issues)
     identity = {key: config[key].casefold() for key in ("repository_owner", "repository_name", "gh_account")}
-    identity["queue_sha256"] = _pm_queue_digest(open_issues)
-    handoff_id = _digest(identity)
+    identity["queue_sha256"] = _pm_queue_digest(open_issues, review)
+    handoff_id = _digest(identity if review["reason"] == "no_eligible_leaf" else {**identity, **review})
     record = {"schema": PM_REVIEW_HANDOFF_SCHEMA, "id": handoff_id, **identity,
-              "reason": "no_eligible_leaf", "review_mode": "read_only", "open_issue_count": len(open_issues)}
+              **review, "review_mode": "read_only", "open_issue_count": len(open_issues)}
     for key, status in (("ready_nonleaf", "status:ready"), ("in_review", "status:in-review")):
         numbers = sorted({issue["number"] for issue in open_issues
                           if [label for label in _labels(issue) if label.startswith("status:")] == [status]})
@@ -679,15 +708,17 @@ def run(config, dry_run=False, client=None):
         if checked["status"] == "ready":
             # Launch only with a fresh ready decision and its matching task.
             checked, issues, prepared = _check_queue(config, client)
-        if checked.get("reason") == "no_eligible_leaf":
+        if checked.get("reason") in PM_REVIEW_REASONS:
             confirmed, current, _ = _check_queue(config, client)
             if confirmed["status"] == "ready":
                 return {"ok": True, "status": "skipped", "reason": "queue_changed"}
-            if confirmed.get("reason") != "no_eligible_leaf":
+            if confirmed.get("reason") not in PM_REVIEW_REASONS:
                 return confirmed
-            if _pm_queue_digest(_open_queue(issues)) != _pm_queue_digest(_open_queue(current)):
+            review = _pm_review_key(confirmed)
+            if (_pm_review_key(checked) != review
+                    or _pm_queue_digest(_open_queue(issues), review) != _pm_queue_digest(_open_queue(current), review)):
                 return {"ok": True, "status": "skipped", "reason": "queue_changed"}
-            checked["pm_review_handoff"] = _write_pm_review_handoff(config, outer_state, current)
+            checked = dict(confirmed, pm_review_handoff=_write_pm_review_handoff(config, outer_state, current, review))
         if prepared is None:
             return checked
         task, identity, issue_input, trusted_prompt = prepared
