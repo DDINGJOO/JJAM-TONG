@@ -1,0 +1,179 @@
+{
+  "schema": "jjamtong.cmdb-counterexamples.v1",
+  "syntheticInputOnly": true,
+  "issue": "https://github.com/DDINGJOO/JJAM-TONG/issues/26",
+  "scenarioSources": {
+    "BDD-CMDB-001": "specs/features/07-cmdb.feature",
+    "BDD-CMDB-002": "specs/features/07-cmdb.feature",
+    "BDD-CMDB-003": "specs/features/07-cmdb.feature",
+    "BDD-AGT-004": "specs/features/04-agent-evidence.feature"
+  },
+  "scope": "이 합성 예시에서는 자원마다 자산 하나, 자산마다 담당 팀 하나가 연결될 수 있다고 가정한다.",
+  "displayByStatus": {
+    "MATCH": "조회 기준 시각까지 확보한 근거에서 일치하는 관계를 확인했습니다.",
+    "CONFLICT": "공급원의 주장이 서로 다릅니다. 각 주장의 출처와 유효 구간을 확인하세요.",
+    "NO_MATCH_IN_KNOWN_EVIDENCE": "조회할 수 있는 근거에서 일치하는 관계를 찾지 못했습니다.",
+    "STALE_CURRENT_UNKNOWN": "갱신에 실패해 현재 상태를 확인할 수 없습니다. 마지막 확인 시각을 확인하세요.",
+    "DELETED": "삭제 근거를 확보했습니다. 삭제 시각과 근거를 확보한 시각을 확인하세요.",
+    "AUTHORIZATION_RESTRICTED": "요청한 범위를 조회할 권한이 없습니다. 대상의 존재 여부는 표시하지 않습니다."
+  },
+  "entities": {
+    "resource": {"kind": "RESOURCE", "provider": "synthetic-runtime:north", "nativeId": "relay-12"},
+    "unregisteredResource": {"kind": "RESOURCE", "provider": "synthetic-runtime:south", "nativeId": "relay-12"},
+    "asset": {"kind": "ASSET", "provider": "synthetic-register:north", "nativeId": "unit-73"},
+    "alternateAsset": {"kind": "ASSET", "provider": "synthetic-ledger:south", "nativeId": "unit-73"},
+    "firstTeam": {"kind": "OWNER", "provider": "synthetic-directory:operations", "nativeId": "day-shift"},
+    "secondTeam": {"kind": "OWNER", "provider": "synthetic-directory:operations", "nativeId": "late-shift"}
+  },
+  "claims": {
+    "register": {
+      "subject": "resource", "relation": "RESOURCE_ASSET", "object": "asset",
+      "source": {"provider": "synthetic-register:north", "originalRef": "record:registration-45"},
+      "validFrom": "2026-11-14T09:00:00Z", "validTo": null, "knownAt": "2026-11-14T09:05:00Z"
+    },
+    "alternate": {
+      "subject": "resource", "relation": "RESOURCE_ASSET", "object": "alternateAsset",
+      "source": {"provider": "synthetic-ledger:south", "originalRef": "record:allocation-98"},
+      "validFrom": "2026-11-14T10:00:00Z", "validTo": "2026-11-14T11:00:00Z", "knownAt": "2026-11-14T10:20:00Z"
+    },
+    "first-assignment": {
+      "subject": "asset", "relation": "ASSET_OWNER", "object": "firstTeam",
+      "source": {"provider": "synthetic-register:north", "originalRef": "record:assignment-21"},
+      "validFrom": "2026-11-14T09:00:00Z", "validTo": "2026-11-14T10:00:00Z", "knownAt": "2026-11-14T09:05:00Z"
+    },
+    "second-assignment": {
+      "subject": "asset", "relation": "ASSET_OWNER", "object": "secondTeam",
+      "source": {"provider": "synthetic-register:north", "originalRef": "record:assignment-22"},
+      "validFrom": "2026-11-14T10:00:00Z", "validTo": null, "knownAt": "2026-11-14T10:06:00Z"
+    }
+  },
+  "refresh": {
+    "asset": "asset",
+    "lastConfirmedAt": "2026-11-14T11:00:00Z",
+    "failedAttemptAt": "2026-11-14T12:01:00Z",
+    "failure": "SOURCE_UNAVAILABLE",
+    "deletion": {
+      "source": {"provider": "synthetic-register:north", "originalRef": "record:removal-19"},
+      "effectiveAt": "2026-11-14T11:50:00Z", "knownAt": "2026-11-14T12:05:00Z"
+    }
+  },
+  "lookups": {
+    "before-conflict-is-known": {
+      "scenario": "BDD-CMDB-003", "subject": "resource", "relation": "RESOURCE_ASSET", "access": "ALLOWED",
+      "validAt": "2026-11-14T10:10:00Z", "knownAt": "2026-11-14T10:19:59Z",
+      "expected": {"status": "MATCH", "target": "asset", "claimIds": ["register"]}
+    },
+    "conflict": {
+      "scenario": "BDD-CMDB-003", "subject": "resource", "relation": "RESOURCE_ASSET", "access": "ALLOWED",
+      "validAt": "2026-11-14T10:10:00Z", "knownAt": "2026-11-14T10:20:00Z",
+      "expected": {"status": "CONFLICT", "target": null, "claimIds": ["register", "alternate"]}
+    },
+    "conflict-window-ended": {
+      "scenario": "BDD-CMDB-003", "subject": "resource", "relation": "RESOURCE_ASSET", "access": "ALLOWED",
+      "validAt": "2026-11-14T11:00:00Z", "knownAt": "2026-11-14T11:00:00Z",
+      "expected": {"status": "MATCH", "target": "asset", "claimIds": ["register"]}
+    },
+    "unregistered": {
+      "scenario": "BDD-CMDB-001", "subject": "unregisteredResource", "relation": "RESOURCE_ASSET", "access": "ALLOWED",
+      "validAt": "2026-11-14T10:10:00Z", "knownAt": "2026-11-14T10:20:00Z",
+      "expected": {"status": "NO_MATCH_IN_KNOWN_EVIDENCE", "target": null, "claimIds": []}
+    },
+    "owner-not-yet-known": {
+      "scenario": "BDD-CMDB-001", "subject": "asset", "relation": "ASSET_OWNER", "access": "ALLOWED",
+      "validAt": "2026-11-14T10:00:00Z", "knownAt": "2026-11-14T10:05:59Z",
+      "expected": {"status": "NO_MATCH_IN_KNOWN_EVIDENCE", "target": null, "claimIds": []}
+    },
+    "asset-query-denied": {
+      "scenario": "BDD-CMDB-003", "subject": "resource", "relation": "RESOURCE_ASSET", "access": "DENIED",
+      "validAt": "2026-11-14T10:10:00Z", "knownAt": "2026-11-14T10:20:00Z",
+      "expected": {"status": "AUTHORIZATION_RESTRICTED", "target": null, "claimIds": []}
+    },
+    "unregistered-query-denied": {
+      "scenario": "BDD-CMDB-001", "subject": "unregisteredResource", "relation": "RESOURCE_ASSET", "access": "DENIED",
+      "validAt": "2026-11-14T10:10:00Z", "knownAt": "2026-11-14T10:20:00Z",
+      "expected": {"status": "AUTHORIZATION_RESTRICTED", "target": null, "claimIds": []}
+    },
+    "owner-query-denied": {
+      "scenario": "BDD-CMDB-001", "subject": "asset", "relation": "ASSET_OWNER", "access": "DENIED",
+      "validAt": "2026-11-14T10:00:00Z", "knownAt": "2026-11-14T10:06:00Z",
+      "expected": {"status": "AUTHORIZATION_RESTRICTED", "target": null, "claimIds": []}
+    },
+    "refresh-delayed": {
+      "scenario": "BDD-CMDB-002", "subject": "resource", "relation": "RESOURCE_ASSET", "access": "ALLOWED",
+      "validAt": "2026-11-14T12:00:00Z", "knownAt": "2026-11-14T12:02:00Z",
+      "expected": {
+        "status": "STALE_CURRENT_UNKNOWN", "target": null, "claimIds": [],
+        "lastConfirmedAt": "2026-11-14T11:00:00Z", "historicalClaimIds": ["register", "second-assignment"],
+        "reason": "SOURCE_UNAVAILABLE"
+      }
+    },
+    "deletion-confirmed": {
+      "scenario": "BDD-CMDB-002", "subject": "resource", "relation": "RESOURCE_ASSET", "access": "ALLOWED",
+      "validAt": "2026-11-14T12:00:00Z", "knownAt": "2026-11-14T12:05:00Z",
+      "expected": {
+        "status": "DELETED", "target": null, "claimIds": [],
+        "lastConfirmedAt": "2026-11-14T11:00:00Z", "historicalClaimIds": ["register", "second-assignment"],
+        "deletionEvidence": {
+          "source": {"provider": "synthetic-register:north", "originalRef": "record:removal-19"},
+          "effectiveAt": "2026-11-14T11:50:00Z", "knownAt": "2026-11-14T12:05:00Z"
+        }
+      }
+    }
+  },
+  "replacement": {
+    "scenario": "BDD-AGT-004",
+    "original": {
+      "asset": "asset",
+      "ownershipClaimIds": ["first-assignment", "second-assignment"],
+      "readScopes": ["synthetic-operations:incident-read"]
+    },
+    "assetCrosswalk": {
+      "canonicalAsset": "asset",
+      "replacementId": {"kind": "ASSET", "provider": "synthetic-inventory:west", "nativeId": "cabinet-4"},
+      "source": {"provider": "synthetic-migration-ledger", "originalRef": "record:asset-crosswalk-11"}
+    },
+    "roleCrosswalk": {
+      "incident-responder": ["synthetic-operations:incident-read"],
+      "inventory-exporter": ["synthetic-operations:incident-read", "synthetic-operations:inventory-export"]
+    },
+    "replacementHistories": {
+      "with-origin-and-windows": [
+        {"team": "firstTeam", "window": ["2026-11-14T09:00:00Z", "2026-11-14T10:00:00Z"], "learnedAt": "2026-11-14T09:05:00Z", "origin": {"provider": "synthetic-register:north", "originalRef": "record:assignment-21"}},
+        {"team": "secondTeam", "window": ["2026-11-14T10:00:00Z", null], "learnedAt": "2026-11-14T10:06:00Z", "origin": {"provider": "synthetic-register:north", "originalRef": "record:assignment-22"}}
+      ],
+      "current-owner-only": [{"team": "secondTeam"}]
+    },
+    "cases": {
+      "fully-representable": {
+        "replacementId": {"kind": "ASSET", "provider": "synthetic-inventory:west", "nativeId": "cabinet-4"},
+        "history": "with-origin-and-windows", "readerRole": "incident-responder",
+        "expected": {"status": "PRESERVED", "canonicalAsset": "asset", "ownershipClaimIds": ["first-assignment", "second-assignment"], "readScopes": ["synthetic-operations:incident-read"], "reasons": []}
+      },
+      "equal-local-id-without-crosswalk": {
+        "replacementId": {"kind": "ASSET", "provider": "synthetic-inventory:west", "nativeId": "unit-73"},
+        "history": "with-origin-and-windows", "readerRole": "incident-responder",
+        "expected": {"status": "UNSUPPORTED", "canonicalAsset": null, "ownershipClaimIds": [], "readScopes": [], "reasons": ["ASSET_IDENTITY_UNMAPPED"]}
+      },
+      "history-loss": {
+        "replacementId": {"kind": "ASSET", "provider": "synthetic-inventory:west", "nativeId": "cabinet-4"},
+        "history": "current-owner-only", "readerRole": "incident-responder",
+        "expected": {"status": "UNSUPPORTED", "canonicalAsset": "asset", "ownershipClaimIds": [], "readScopes": [], "reasons": ["ORIGINAL_REFERENCE_UNAVAILABLE", "VALID_TIME_UNAVAILABLE", "RELATIONSHIP_HISTORY_UNAVAILABLE"]}
+      },
+      "permission-unmapped": {
+        "replacementId": {"kind": "ASSET", "provider": "synthetic-inventory:west", "nativeId": "cabinet-4"},
+        "history": "with-origin-and-windows", "readerRole": "operator-default",
+        "expected": {"status": "UNSUPPORTED", "canonicalAsset": null, "ownershipClaimIds": [], "readScopes": [], "reasons": ["READ_SCOPE_UNMAPPED"]}
+      },
+      "permission-expanded": {
+        "replacementId": {"kind": "ASSET", "provider": "synthetic-inventory:west", "nativeId": "cabinet-4"},
+        "history": "with-origin-and-windows", "readerRole": "inventory-exporter",
+        "expected": {"status": "UNSUPPORTED", "canonicalAsset": null, "ownershipClaimIds": [], "readScopes": [], "reasons": ["READ_SCOPE_EXPANDED"]}
+      }
+    }
+  },
+  "openDecisions": [
+    {"topic": "syncCadence", "question": "공급원과 자산 유형별로 어느 주기로 동기화하며, 얼마 동안 확인하지 못하면 갱신 지연으로 표시하는가?"},
+    {"topic": "conflictResolution", "question": "어떤 범위에서 기준 공급원을 지정하고, 충돌을 판단할 때 어떤 근거를 사용하는가?"},
+    {"topic": "accessScope", "question": "어떤 조직·환경·필드 범위까지 조회를 허용하고, 대상의 존재 여부를 드러내지 않으면서 권한 제한을 어떻게 알리는가?"}
+  ]
+}
