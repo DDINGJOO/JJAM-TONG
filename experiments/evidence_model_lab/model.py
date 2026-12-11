@@ -87,6 +87,18 @@ def _utc(value: datetime, field: str) -> None:
         raise ValueError(f"{field} must be timezone-aware UTC")
 
 
+def _valid_interval(valid_from: datetime, valid_to: datetime | None) -> None:
+    _utc(valid_from, "valid_from")
+    if valid_to is not None:
+        _utc(valid_to, "valid_to")
+        if valid_to <= valid_from:
+            raise ValueError("valid time must be a half-open increasing interval")
+
+
+def _covers(valid_from: datetime, valid_to: datetime | None, at: datetime) -> bool:
+    return valid_from <= at and (valid_to is None or at < valid_to)
+
+
 @dataclass(frozen=True, order=True)
 class EntityRef:
     kind: EntityKind
@@ -119,6 +131,38 @@ class EvidenceRef:
         for field in ("tenant", "provider", "native_id", "original_ref"):
             _text(getattr(self, field), field)
 
+    def to_dict(self) -> dict:
+        return {"provider": self.provider, "nativeId": self.native_id, "originalRef": self.original_ref}
+
+
+@dataclass(frozen=True)
+class ApplicabilityEvidence:
+    """A source's applicability assertion for one exact subject incarnation."""
+    subject: EntityRef
+    relation: RelationKind
+    applicable: bool
+    evidence: EvidenceRef
+    valid_from: datetime
+    known_at: datetime
+    valid_to: datetime | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.subject, EntityRef) or not self.subject.incarnation:
+            raise ValueError("applicability requires a typed subject incarnation")
+        if not isinstance(self.relation, RelationKind) or type(self.applicable) is not bool:
+            raise ValueError("applicability requires a typed relation and boolean assertion")
+        if not isinstance(self.evidence, EvidenceRef) or self.evidence.tenant != self.subject.tenant:
+            raise ValueError("applicability requires same-tenant evidence")
+        _valid_interval(self.valid_from, self.valid_to)
+        _utc(self.known_at, "known_at")
+
+    def to_dict(self) -> dict:
+        return {"subject": self.subject.to_dict(), "relation": self.relation.value,
+                "applicable": self.applicable, "evidence": self.evidence.to_dict(),
+                "validFrom": self.valid_from.isoformat(),
+                "validTo": self.valid_to.isoformat() if self.valid_to else None,
+                "knownAt": self.known_at.isoformat()}
+
 
 @dataclass(frozen=True)
 class Claim:
@@ -144,12 +188,8 @@ class Claim:
             raise ValueError("typed endpoints and evidence are required")
         if self.tenant != self.subject.tenant or self.tenant != self.object.tenant or self.tenant != self.evidence.tenant:
             raise ValueError("cross-tenant claim")
-        _utc(self.valid_from, "valid_from")
+        _valid_interval(self.valid_from, self.valid_to)
         _utc(self.known_at, "known_at")
-        if self.valid_to is not None:
-            _utc(self.valid_to, "valid_to")
-            if self.valid_to <= self.valid_from:
-                raise ValueError("valid time must be a half-open increasing interval")
         if self.supersedes is not None:
             _text(self.supersedes, "supersedes")
         if self.retracts is not None:
@@ -170,8 +210,7 @@ class Claim:
     def to_dict(self) -> dict:
         return {"claimId": self.claim_id, "tenant": self.tenant, "subject": self.subject.to_dict(),
                 "relation": self.relation.value, "object": self.object.to_dict(), "mode": self.mode.value,
-                "evidence": {"provider": self.evidence.provider, "nativeId": self.evidence.native_id,
-                             "originalRef": self.evidence.original_ref}, "validFrom": self.valid_from.isoformat(),
+                "evidence": self.evidence.to_dict(), "validFrom": self.valid_from.isoformat(),
                 "validTo": self.valid_to.isoformat() if self.valid_to else None, "knownAt": self.known_at.isoformat(),
                 "supersedes": self.supersedes, "retracts": self.retracts}
 
@@ -187,6 +226,7 @@ class QueryRequest:
     modes: frozenset[EvidenceMode] = frozenset(EvidenceMode)
     limit: int = 20
     visibility_complete: bool = False
+    allowed_applicability_refs: frozenset[EvidenceRef] = frozenset()
 
     def __post_init__(self) -> None:
         _text(self.tenant, "tenant")
@@ -208,6 +248,11 @@ class QueryRequest:
             raise ValueError("limit must be a bounded integer")
         if type(self.visibility_complete) is not bool:
             raise ValueError("visibility_complete must be bool")
+        if not isinstance(self.allowed_applicability_refs, frozenset) or not all(
+            isinstance(ref, EvidenceRef) and ref.tenant == self.tenant
+            for ref in self.allowed_applicability_refs
+        ):
+            raise ValueError("allowed_applicability_refs must be a frozen set of same-tenant evidence refs")
 
 
 @dataclass(frozen=True)
@@ -218,17 +263,30 @@ class QueryResult:
     reasons: tuple[str, ...]
     # Query projections preserve visible provenance but never ledger linkage IDs.
     claims: tuple[Claim, ...] = ()
+    applicability_evidence: tuple[ApplicabilityEvidence, ...] = ()
 
     def to_dict(self) -> dict:
-        return {"status": self.status, "claimIds": list(self.claim_ids),
-                "objectRefs": [item.to_dict() for item in self.object_refs],
-                "claims": [claim.to_dict() for claim in self.claims], "reasons": list(self.reasons)}
+        result = {"status": self.status, "claimIds": list(self.claim_ids),
+                  "objectRefs": [item.to_dict() for item in self.object_refs],
+                  "claims": [claim.to_dict() for claim in self.claims], "reasons": list(self.reasons)}
+        if self.applicability_evidence:
+            result["applicabilityEvidence"] = [item.to_dict() for item in self.applicability_evidence]
+        return result
 
 
 class ClaimLog:
     """Append-only in-memory log; callers only receive immutable claim objects."""
     def __init__(self) -> None:
         self._claims: dict[str, Claim] = {}
+        self._applicability: dict[tuple[EntityRef, RelationKind], dict[EvidenceRef, ApplicabilityEvidence]] = {}
+
+    def append_applicability(self, item: ApplicabilityEvidence) -> None:
+        if not isinstance(item, ApplicabilityEvidence):
+            raise ValueError("applicability evidence must be typed")
+        records = self._applicability.setdefault((item.subject, item.relation), {})
+        if item.evidence in records:
+            raise ValueError("applicability evidence ref already recorded for subject and relation")
+        records[item.evidence] = item
 
     def append(self, claim: Claim) -> None:
         if not isinstance(claim, Claim):
@@ -270,10 +328,10 @@ class ClaimLog:
         # event's valid interval; otherwise an expired correction resurrects facts.
         removed = {target for claim in scoped for target in (claim.supersedes, claim.retracts) if target}
         visible = [claim for claim in scoped if claim.claim_id not in removed and claim.retracts is None
-                   and claim.valid_from <= request.valid_at and (claim.valid_to is None or request.valid_at < claim.valid_to)]
+                   and _covers(claim.valid_from, claim.valid_to, request.valid_at)]
         visible.sort(key=lambda item: item.claim_id)
         if not visible:
-            return QueryResult("NO_MATCH_IN_KNOWN_EVIDENCE", (), (), ("NO_MATCH_IN_KNOWN_EVIDENCE",))
+            return self._empty_result(request)
         _, _, cardinality = _RULES[request.relation]
         objects = {claim.object for claim in visible}
         shown = visible[:request.limit]
@@ -285,6 +343,34 @@ class ClaimLog:
         # Conditional redaction would disclose whether hidden provenance exists.
         projected = tuple(replace(item, supersedes=None, retracts=None) for item in shown)
         return QueryResult(status, tuple(item.claim_id for item in shown), tuple(item.object for item in shown), reasons, projected)
+
+    def _empty_result(self, request: QueryRequest) -> QueryResult:
+        no_match = "NO_MATCH_IN_KNOWN_EVIDENCE"
+        _, modes, _ = _RULES[request.relation]
+        if request.relation is not RelationKind.HAS_POD or not modes <= request.modes:
+            return QueryResult(no_match, (), (), (no_match,))
+
+        records = self._applicability.get((request.subject, request.relation), {})
+        visible = sorted(
+            (item for ref, item in records.items()
+             if ref in request.allowed_applicability_refs and item.known_at <= request.known_at
+             and _covers(item.valid_from, item.valid_to, request.valid_at)),
+            key=lambda item: item.evidence,
+        )
+        if not visible:
+            return QueryResult(no_match, (), (), (no_match,))
+
+        values = {item.applicable for item in visible}
+        conflict = ("CONFLICTING_APPLICABILITY",) if len(values) > 1 else ()
+        if len(visible) > request.limit:
+            status, reasons = "PARTIAL", ("QUERY_LIMIT",) + conflict
+        elif conflict:
+            status, reasons = "CONFLICT", conflict
+        elif values == {False}:
+            status, reasons = "NOT_APPLICABLE", ("RELATION_NOT_APPLICABLE",)
+        else:
+            status, reasons = no_match, (no_match, "RELATION_APPLICABLE")
+        return QueryResult(status, (), (), reasons, applicability_evidence=tuple(visible[:request.limit]))
 
 
 @dataclass(frozen=True)

@@ -5,7 +5,8 @@ import json
 from pathlib import Path
 import unittest
 
-from .model import Claim, ClaimLog, EntityKind, EntityRef, EvidenceMode, EvidenceRef, QueryRequest, RelationKind
+from .model import (ApplicabilityEvidence, Claim, ClaimLog, EntityKind, EntityRef,
+                    EvidenceMode, EvidenceRef, QueryRequest, RelationKind)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,6 +22,7 @@ class DeploymentRuntimeContractTests(unittest.TestCase):
         expected = json.loads(EXPECTED.read_text())
         cls.expected = expected["expected"]
         cls.expected_provenance = expected["provenance"]
+        cls.expected_applicability = expected["applicabilityEvidence"]
         cls.refs = {
             name: EntityRef(EntityKind[value["kind"]], TENANT, value["provider"],
                             value["nativeId"], value.get("incarnation", ""))
@@ -40,13 +42,27 @@ class DeploymentRuntimeContractTests(unittest.TestCase):
                 known_at=datetime.fromisoformat(item["knownAt"]),
                 valid_to=datetime.fromisoformat(item["validTo"]) if item.get("validTo") else None,
             ))
+        cls.applicability = {}
+        for name, item in cls.input["applicabilityEvidence"].items():
+            evidence = item["evidence"]
+            record = ApplicabilityEvidence(
+                subject=cls.refs[item["subject"]],
+                relation=RelationKind[item["relation"]],
+                applicable=item["applicable"],
+                evidence=EvidenceRef(TENANT, evidence["provider"], evidence["nativeId"], evidence["originalRef"]),
+                valid_from=datetime.fromisoformat(item["validFrom"]),
+                known_at=datetime.fromisoformat(item["knownAt"]),
+                valid_to=datetime.fromisoformat(item["validTo"]) if "validTo" in item else None,
+            )
+            cls.log.append_applicability(record)
+            cls.applicability[name] = record
 
-    def query(self, name):
+    def request(self, name):
         item = self.input["queries"][name]
         relation_name = item["relation"]
         # Pass unsupported relation names to the model's request validator.
         relation = RelationKind.__members__.get(relation_name, relation_name)
-        return self.log.query(QueryRequest(
+        return QueryRequest(
             tenant=TENANT,
             subject=self.refs[item["subject"]],
             relation=relation,
@@ -54,7 +70,13 @@ class DeploymentRuntimeContractTests(unittest.TestCase):
             known_at=datetime.fromisoformat(item["knownAt"]),
             allowed_refs=frozenset(self.refs.values()),
             visibility_complete=item.get("visibilityComplete", True),
-        ))
+            allowed_applicability_refs=frozenset(
+                self.applicability[key].evidence for key in item.get("allowedApplicability", ())
+            ),
+        )
+
+    def query(self, name):
+        return self.log.query(self.request(name))
 
     def assert_query(self, name):
         result = self.query(name)
@@ -125,6 +147,103 @@ class DeploymentRuntimeContractTests(unittest.TestCase):
         self.assert_query("eks-pod")
         self.assert_query("generic-pod")
         self.assertNotEqual(self.refs["eksPod"], self.refs["genericPod"])
+
+    def test_applicability_includes_exact_scope_and_respects_both_clocks(self):
+        result = self.assert_query("vm-pod-applicability")
+        self.assertEqual(result.to_dict()["applicabilityEvidence"],
+                         self.expected_applicability["vm-pod-applicability"])
+        self.assertEqual(result.claims, ())
+        self.assertNotIn("applicabilityEvidence", self.assert_query("vm-pod-before-knowledge").to_dict())
+
+        request = self.request("vm-pod-applicability")
+        record = self.applicability["vm-pod-excluded"]
+        at_start = replace(request, valid_at=record.valid_from, known_at=record.known_at)
+        self.assertEqual(self.log.query(at_start), result)
+        for at in (record.valid_from - timedelta(seconds=1), record.valid_to):
+            with self.subTest(valid_at=at):
+                expired = self.log.query(replace(request, valid_at=at))
+                self.assertEqual(expired.status, "NO_MATCH_IN_KNOWN_EVIDENCE")
+                self.assertEqual(expired.applicability_evidence, ())
+
+    def test_applicability_requires_exact_subject_identity_and_relation(self):
+        request = self.request("vm-pod-applicability")
+        record = self.applicability["vm-pod-excluded"]
+        for changes in ({"provider": "on-prem:another-site"}, {"native_id": "vm-205"},
+                        {"incarnation": "vm-recreated"}, {"incarnation": ""}, {"kind": EntityKind.WORKLOAD}):
+            with self.subTest(changes=changes):
+                subject = replace(request.subject, **changes)
+                other = replace(request, subject=subject, allowed_refs=frozenset({subject}))
+                self.assertEqual(self.log.query(other), ClaimLog().query(other))
+        other_relation = replace(request, relation=RelationKind.HOSTS_RUNTIME)
+        self.assertEqual(self.log.query(other_relation), ClaimLog().query(other_relation))
+
+        foreign = replace(request.subject, tenant="synthetic-tenant-b")
+        foreign_ref = replace(record.evidence, tenant=foreign.tenant)
+        foreign_request = replace(request, tenant=foreign.tenant, subject=foreign,
+                                  allowed_refs=frozenset({foreign}),
+                                  allowed_applicability_refs=frozenset({foreign_ref}))
+        log = ClaimLog()
+        log.append_applicability(record)
+        self.assertEqual(log.query(foreign_request), ClaimLog().query(foreign_request))
+        log.append_applicability(replace(record, subject=foreign, evidence=foreign_ref, applicable=True))
+        self.assertEqual(log.query(foreign_request).reasons,
+                         ("NO_MATCH_IN_KNOWN_EVIDENCE", "RELATION_APPLICABLE"))
+        self.assertEqual(log.query(request).status, "NOT_APPLICABLE")
+
+    def test_only_authorized_applicability_sources_can_affect_status_or_provenance(self):
+        self.assert_query("ecs-pod-excluded-without-match")
+        applicable = self.assert_query("ecs-pod-applicable-without-match")
+        granted = self.applicability["task-pod-applicable"]
+        baseline = ClaimLog()
+        baseline.append_applicability(granted)
+        scoped_request = self.request("ecs-pod-applicable-without-match")
+        self.assertEqual(applicable.to_dict(), baseline.query(scoped_request).to_dict())
+        baseline.append_applicability(replace(
+            granted, applicable=False, evidence=replace(granted.evidence, original_ref="record:restricted")
+        ))
+        self.assertEqual(applicable.to_dict(), baseline.query(scoped_request).to_dict())
+        conflict = self.assert_query("ecs-pod-conflicting-sources")
+        self.assertEqual(
+            [(record.applicable, record.evidence.original_ref) for record in conflict.applicability_evidence],
+            [(False, "record:task-0456-excluded"), (True, "record:task-0456-applicable")],
+        )
+        request = self.request("ecs-pod-conflicting-sources")
+        limited = self.log.query(replace(request, limit=1))
+        self.assertEqual((limited.status, limited.reasons), ("PARTIAL", ("QUERY_LIMIT", "CONFLICTING_APPLICABILITY")))
+        self.assertEqual(limited.applicability_evidence, conflict.applicability_evidence[:1])
+        restricted = self.log.query(replace(request, allowed_refs=frozenset()))
+        self.assertEqual((restricted.status, restricted.reasons), ("INCOMPLETE", ("INCOMPLETE_VISIBILITY",)))
+        self.assertNotIn("applicabilityEvidence", restricted.to_dict())
+
+    def test_incomplete_visibility_and_mode_filters_prevent_an_absence_decision(self):
+        self.assertNotIn("applicabilityEvidence", self.assert_query("vm-pod-incomplete-visibility").to_dict())
+        request = replace(self.request("vm-pod-applicability"), modes=frozenset({EvidenceMode.DECLARED}))
+        self.assertEqual(self.log.query(request), ClaimLog().query(request))
+
+    def test_authorized_observed_pod_result_takes_precedence(self):
+        request = self.request("generic-pod")
+        observed = self.query("generic-pod")
+        record = replace(self.applicability["task-pod-excluded"], subject=request.subject,
+                         valid_from=request.valid_at, known_at=request.known_at)
+        log = ClaimLog()
+        log.append(observed.claims[0])
+        log.append_applicability(record)
+        self.assertEqual(log.query(replace(request, allowed_applicability_refs=frozenset({record.evidence}))), observed)
+
+    def test_unscoped_or_malformed_applicability_evidence_is_rejected(self):
+        record = self.applicability["vm-pod-excluded"]
+        for changes in ({"subject": replace(record.subject, incarnation="")}, {"applicable": "false"},
+                        {"relation": "HAS_POD"}, {"evidence": replace(record.evidence, tenant="other")},
+                        {"valid_to": record.valid_from}, {"known_at": record.known_at.replace(tzinfo=None)}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                replace(record, **changes)
+        with self.assertRaisesRegex(ValueError, "same-tenant evidence refs"):
+            replace(self.request("vm-pod-applicability"),
+                    allowed_applicability_refs=frozenset({replace(record.evidence, tenant="other")}))
+        log = ClaimLog()
+        log.append_applicability(record)
+        with self.assertRaisesRegex(ValueError, "already recorded"):
+            log.append_applicability(replace(record, applicable=True))
 
 
 class RuntimeHostingContractTests(unittest.TestCase):
