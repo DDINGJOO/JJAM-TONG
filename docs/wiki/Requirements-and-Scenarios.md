@@ -17,11 +17,25 @@
 | 여러 조직·팀이 사용하며 권한 회수·장애·복원·업그레이드를 수행함 | 조직 격리와 현재 권한·감사·기업 운영 목표를 유지하고 검증 수준과 미측정을 설명 | [기업 운영 요구](../requirements/ENTERPRISE.md), [BDD-ENT-001~009](../../specs/features/11-enterprise-operations.feature) |
 | 입력 폭주·자동 확장·축소와 자원 교체가 발생함 | 단계별 신호·기동·인계·후속 병목·예산을 판정하고 대상의 당시 배포/빌드 연결을 보존 | [자동 확장 요구](../requirements/AUTOSCALING.md), [BDD-ASC-001~009](../../specs/features/12-autoscaling.feature), [#19](https://github.com/DDINGJOO/JJAM-TONG/issues/19)·[#37](https://github.com/DDINGJOO/JJAM-TONG/issues/37) |
 | EKS·ECS·일반 Kubernetes 배포가 같은 DB를 사용 | 서비스·배포·실제 자원·공유 관계를 시점과 출처로 구분 | [인프라](../../specs/features/06-infrastructure.feature), [합성 모델의 배포·실행 검증](../requirements/EVIDENCE-MODEL.md#배포실행인프라-근거-검증), [카탈로그 매핑](../../specs/features/09-catalog-mapping.feature), [S06 #20](https://github.com/DDINGJOO/JJAM-TONG/issues/20), [S09 #30](https://github.com/DDINGJOO/JJAM-TONG/issues/30) |
-| 자산 소유자가 바뀌고 관련 보안 이벤트가 발견됨 | 당시 소유권·관계 이력과 허용된 보안 근거를 연결 | [CMDB](../../specs/features/07-cmdb.feature), [보안](../../specs/features/08-security.feature), [S07 #24](https://github.com/DDINGJOO/JJAM-TONG/issues/24), [S08 #27](https://github.com/DDINGJOO/JJAM-TONG/issues/27) |
+| 자산 소유자가 바뀌거나 재배포 전후로 보안 이벤트가 수집됨 | 당시 소유권과 배포·자산 관계를 확인하고 허용된 보안 근거를 조회 | [CMDB](../../specs/features/07-cmdb.feature), [보안](../../specs/features/08-security.feature), [S07 #24](https://github.com/DDINGJOO/JJAM-TONG/issues/24), [S08 #27](https://github.com/DDINGJOO/JJAM-TONG/issues/27), [T15 #28](https://github.com/DDINGJOO/JJAM-TONG/issues/28) |
+
+## 재배포 전후의 보안 근거 조회
+
+보안 담당자가 “이 이벤트는 어느 배포 리비전과 자산에 연결되며 어떤 근거로 확인할 수 있는가?”를 묻는다. 이벤트 발생 시각에 유효한 서비스·불변 배포 리비전·자산 관계를 찾고, 리소스의 공급원과 계정·리전 등 원본 범위, 원본 ID, 생성 세대를 대조한다. 합성 사례에서는 배포 교체 경계, 같은 원본 ID의 다른 리소스, 플랫폼이 뒤늦게 알게 된 이벤트의 연결 결과를 확인한다. [BDD-SEC-001~003](../../specs/features/08-security.feature) · [근거의 식별과 시간 모델](../requirements/EVIDENCE-MODEL.md)
+
+- **사람 화면의 판정 기준**은 서비스에서 배포 리비전과 조사 시간 범위를 고른 뒤 허용된 이벤트와 관계 근거에 도달하는 것이다. 다른 리비전을 선택하면 당시 관계를 다시 확인할 수 있어야 한다. 좁은 화면에서도 일치 기록 없음, 조회 오류, 접근 제한이나 수집 공백, 관계 충돌과 표시량 상한을 구분할 수 있어야 한다.
+- **에이전트 조회의 판정 기준**은 조직·환경·대상·조사 구간·조회 기준 시각·응답 상한을 지정해 허용된 근거를 재조회하는 것이다. 조회 기준에는 그 시각까지 플랫폼이 알게 된 근거만 포함한다. 결과에는 출처, 발생 및 플랫폼 인지 시각(`knownAt`), 연결의 신뢰 수준과 이유, 확인한 범위가 있어야 한다. 상한에 도달하면 허용된 결과 중 일부만 반환했음을 밝히고 다음 조회 방법을 제공한다.
+
+화면과 조회 계약은 검증 계획 단계다. 민감정보·조회 공백·자동 대응 경계의 상세 검증은 [#29](https://github.com/DDINGJOO/JJAM-TONG/issues/29)에서 다룬다.
+
+| 미결정 사항 | 결정에 필요한 근거 |
+| --- | --- |
+| 보안 정보 및 이벤트 관리(SIEM) 제품과 탐지·저장 파이프라인 | 공급원별로 원본 참조·수집 범위·지연을 어떻게 보존하는지 비교 |
+| 신뢰 수준의 표현과 시계 오차 허용 범위 | 출처가 충돌하거나 공급원 시각이 어긋날 때 연결을 보류하는 조건을 합성 사례로 확인 |
 
 ## BDD를 읽는 규칙
 
-BDD는 사용자의 행동과 기대 결과를 시나리오로 표현하는 방식이다. 전체 명세는 **기능 명세 파일 13개와 시나리오 96개**로 구성되어 있고, 모두 `@draft @required`로 표시한다. `@required`는 구현 대상을, `@draft`는 검토 중인 세부 행동을 뜻한다. 현재는 시나리오를 실행하는 테스트 도구가 없으므로 명세를 작성한 것과 수락 테스트를 통과한 것을 구분한다. 시나리오 ID와 상위 스토리·검증 태스크의 연결 관계는 [원본 인덱스](../requirements/README.md)와 [로드맵](../../ROADMAP.md)에서 확인한다.
+BDD는 사용자의 행동과 기대 결과를 시나리오로 표현하는 방식이다. 보안 시나리오를 포함해 `@draft @required`가 붙은 명세에서 `@required`는 구현 대상을, `@draft`는 검토 중인 세부 행동을 뜻한다. 현재는 시나리오를 실행하는 테스트 도구가 없으므로 명세를 작성한 것과 수락 테스트를 통과한 것을 구분한다. 시나리오 ID와 상위 스토리·검증 태스크의 연결 관계는 [원본 인덱스](../requirements/README.md)와 [로드맵](../../ROADMAP.md)에서 확인한다.
 
 새 요구는 먼저 사용자·전제·행동·기대 결과를 쓰고, 정상 예와 함께 누락·충돌·권한·버전 불일치 반례를 붙인다. 기존 시나리오에 연결할 수 있으면 중복 이슈를 만들지 않는다. 구현 전에는 검증용 예제와 입력(fixture), 판정 방법, 아직 정하지 않은 정책을 이슈에 남긴다.
 
