@@ -20,7 +20,8 @@ ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/app.css": ("app.css", "text/css; charset=utf-8")}
 ROUTES = {"/api/context": "context", "/api/snapshots": "snapshots", "/api/snapshot": "snapshot",
-          "/api/methods": "methods", "/api/graph": "graph", "/api/traces": "traces", "/api/trace": "trace"}
+          "/api/methods": "methods", "/api/graph": "graph", "/api/method-traces": "method_traces",
+          "/api/traces": "traces", "/api/trace": "trace"}
 
 
 class WorkspaceServer(ThreadingHTTPServer):

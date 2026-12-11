@@ -33,6 +33,18 @@ def captured(index):
          "startTimeUnixNano": "bad", "endTimeUnixNano": True, "error": True}]}
 
 
+def method_trace_params(index, selected, analyzer="wala", **paging):
+    return dict(params(index), analyzer=analyzer, **selected, **paging)
+
+
+def method_span(index, selected, trace, span):
+    return {"traceId": f"{trace:032x}", "spanId": f"{span:016x}", "parentSpanId": None,
+            "resource": dict(index["buildIdentity"], configSha256="c" * 64),
+            "class": selected["class"], "method": selected["name"], "links": [],
+            "startTimeUnixNano": "1794000000000000001", "endTimeUnixNano": "1794000000000000011",
+            "error": False}
+
+
 class MemoryStore:
     def __init__(self, *indices):
         self.indices = {index["analysisRunId"]: index for index in indices}
@@ -157,6 +169,132 @@ class WorkspaceTests(unittest.TestCase):
                 bounded_int(value, 1, 200)
 
 
+class MethodTraceTests(unittest.TestCase):
+    def setUp(self):
+        self.index = sample("rate-normalization-v1", "exchange-build")
+        self.index["buildIdentity"].update(repository="synthetic:currency/analytics", revision="epoch-42",
+                                           module="pricing-engine", artifactSha256="8" * 64)
+        self.selected = {"module": "pricing-engine", "class": "org.sample.fx.CurrencyRates",
+                         "name": "normalize", "descriptor": "(Ljava/math/BigDecimal;)V"}
+        self.index["methods"] = [self.selected]
+        for inventory in self.index["staticEvidence"].values():
+            inventory.update(methods=[self.selected], calls=[])
+        rehash(self.index)
+        self.store = MemoryStore(self.index)
+
+    def query(self, *spans, collection_reasons=(), **overrides):
+        collection = {"spans": list(spans), "collectionReasons": list(collection_reasons)}
+        workspace = EvidenceWorkspace(self.store, "finance-team", EmptyCatalog(), collection, "c" * 64)
+        return workspace.method_traces(dict(method_trace_params(self.index, self.selected), **overrides))
+
+    def assert_unlinked(self, result, status, reason, *spans):
+        self.assertEqual(status, result["status"])
+        self.assertIn(reason, result["reasons"])
+        self.assertEqual([], result["traces"])
+        self.assertFalse(result["hasMore"])
+        for span in spans:
+            for field in ("traceId", "spanId"):
+                self.assertNotIn(span[field], json.dumps(result))
+
+    def test_exact_trace_ids_sorted_and_paginated_after_deduplication(self):
+        high = method_span(self.index, self.selected, 0xD2, 0xA1)
+        low = method_span(self.index, self.selected, 0xF, 0xA1)
+        other_span = method_span(self.index, self.selected, 0xD2, 0xA2)
+        different_symbol = dict(low, traceId="a" * 32, **{"class": "org.sample.other.CurrencyRates"})
+        different_symbol_name = dict(low, traceId="b" * 32, method="nonMatching")
+        spans = (high, low, copy.deepcopy(high), other_span, different_symbol, different_symbol_name)
+
+        first = self.query(*spans, limit="1")
+        second = self.query(*spans, limit="1", offset="1")
+        exhausted = self.query(*spans, offset="2")
+        self.assertEqual(("MATCHED", True, 0, 1, "startup-file-capture"),
+                         tuple(first[key] for key in ("status", "hasMore", "offset", "limit", "source")))
+        self.assertEqual([{"traceId": low["traceId"], "matchingSpanRecords": 1}], first["traces"])
+        self.assertEqual([{"traceId": high["traceId"], "matchingSpanRecords": 2}], second["traces"])
+        self.assertFalse(second["hasMore"])
+        self.assertEqual(([], False, 2, 50), tuple(exhausted[key] for key in ("traces", "hasMore", "offset", "limit")))
+        self.assertTrue(all(ref.tenant == "finance-team" for ref in self.store.requests))
+
+    def test_candidate_cap_keeps_last_deliverable_page_terminal(self):
+        spans = [method_span(self.index, self.selected, trace, 1) for trace in range(10001, 0, -1)]
+        page = self.query(*spans, offset="9999", limit="20")
+        self.assertEqual("PARTIAL", page["status"])
+        self.assertIn("TRACE_CANDIDATE_LIMIT", page["reasons"])
+        self.assertEqual([{"traceId": f"{10000:032x}", "matchingSpanRecords": 1}], page["traces"])
+        self.assertFalse(page["hasMore"])
+        exhausted = self.query(*spans, offset="10000", limit="20")
+        self.assertEqual(([], False), (exhausted["traces"], exhausted["hasMore"]))
+        self.assertIn("TRACE_CANDIDATE_LIMIT", exhausted["reasons"])
+
+    def test_conflicting_replays_exclude_trace_from_candidates(self):
+        valid = method_span(self.index, self.selected, 0x21, 0x31)
+        disputed = method_span(self.index, self.selected, 0x41, 0x51)
+        replay = dict(disputed, method="differentName")
+        result = self.query(valid, disputed, replay)
+        self.assertEqual("PARTIAL", result["status"])
+        self.assertIn("CONFLICTING_SPAN_REPLAY", result["reasons"])
+        self.assertEqual([{"traceId": valid["traceId"], "matchingSpanRecords": 1}], result["traces"])
+        self.assertNotIn(disputed["traceId"], json.dumps(result))
+        self.assert_unlinked(self.query(replay, disputed), "UNRESOLVED", "CONFLICTING_SPAN_REPLAY", disputed)
+
+    def test_selection_needs_exact_method_and_overload_check_crosses_analyzers(self):
+        overload = dict(self.selected, descriptor="(J)V")
+        self.index["methods"].append(overload)
+        self.index["staticEvidence"]["javaparser"]["methods"].append(overload)
+        rehash(self.index)
+        span = method_span(self.index, self.selected, 0x17, 0x25)
+
+        for analyzer, descriptor, reason in (
+            ("wala", self.selected["descriptor"], "AMBIGUOUS_CODE_SYMBOL"),
+            ("javaparser", overload["descriptor"], "AMBIGUOUS_CODE_SYMBOL"),
+            ("wala", overload["descriptor"], "METHOD_NOT_INDEXED"),
+            ("javaparser", "()I", "METHOD_NOT_INDEXED"),
+        ):
+            with self.subTest(analyzer=analyzer, descriptor=descriptor):
+                self.assert_unlinked(self.query(span, analyzer=analyzer, descriptor=descriptor),
+                                     "UNRESOLVED", reason, span)
+        self.assert_unlinked(self.query(span, module="nearby-module"), "UNRESOLVED", "METHOD_NOT_INDEXED", span)
+
+    def test_rejected_version_config_and_missing_identity_do_not_expose_ids(self):
+        span = method_span(self.index, self.selected, 0x35, 0x61)
+        for field, value, reason in (
+            ("repository", "synthetic:another/repository", "BUILD_IDENTITY_MISMATCH"),
+            ("revision", "epoch-41", "BUILD_IDENTITY_MISMATCH"),
+            ("build", "another-build", "BUILD_IDENTITY_MISMATCH"),
+            ("module", "another-module", "BUILD_IDENTITY_MISMATCH"),
+            ("artifactSha256", "9" * 64, "BUILD_IDENTITY_MISMATCH"),
+            ("configSha256", self.index["configSha256"], "TELEMETRY_CONFIG_MISMATCH"),
+        ):
+            with self.subTest(field=field):
+                rejected = dict(span, resource=dict(span["resource"], **{field: value}))
+                self.assert_unlinked(self.query(rejected), "MISMATCH", reason, rejected)
+                result = self.query(rejected, collection_reasons=("OUTPUT_BYTE_LIMIT",))
+                self.assert_unlinked(result, "UNRESOLVED", "OUTPUT_BYTE_LIMIT", rejected)
+
+        missing_identity = copy.deepcopy(span)
+        missing_identity["resource"].pop("module")
+        self.assert_unlinked(self.query(missing_identity), "UNRESOLVED", "MISSING_BUILD_IDENTITY", missing_identity)
+
+        for label, fields in (("absent", {}), ("invalid digest", {"configSha256": "not-a-digest"}),
+                              ("invalid type", {"configSha256": 42})):
+            with self.subTest(capture_config=label):
+                unknown = dict(span, resource=dict(self.index["buildIdentity"], **fields))
+                result = self.query(unknown)
+                self.assert_unlinked(result, "UNRESOLVED", "MISSING_CAPTURE_TELEMETRY_CONFIG", unknown)
+                self.assertNotIn("TELEMETRY_CONFIG_MISMATCH", result["reasons"])
+
+    def test_empty_and_incomplete_captures_remain_distinct(self):
+        span = method_span(self.index, self.selected, 0x71, 0x51)
+        unrelated = dict(span, method="differentName")
+        self.assert_unlinked(self.query(unrelated), "EMPTY", "NO_MATCHING_SPANS", unrelated)
+        self.assert_unlinked(self.query(unrelated, collection_reasons=("OUTPUT_BYTE_LIMIT",)),
+                             "UNRESOLVED", "OUTPUT_BYTE_LIMIT", unrelated)
+        result = self.query(span, collection_reasons=("OUTPUT_BYTE_LIMIT",))
+        self.assertEqual("PARTIAL", result["status"])
+        self.assertIn("OUTPUT_BYTE_LIMIT", result["reasons"])
+        self.assertEqual([{"traceId": span["traceId"], "matchingSpanRecords": 1}], result["traces"])
+
+
 class HTTPTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -230,6 +368,57 @@ class HTTPTests(unittest.TestCase):
         missing = dict(params(self.index), run_id="no-such-run")
         self.assertEqual(404, self.request("/api/snapshot?" + urlencode(missing))[0])
 
+    def test_method_traces_http_exact_selection_capture_source_and_budgets(self):
+        query = method_trace_params(self.index, method("entry"))
+        route = "/api/method-traces?"
+        status, headers, body = self.request(route + urlencode(dict(query, limit="100", offset="10000")))
+        self.assertEqual(200, status, body)
+        self.assertEqual("no-store", headers["Cache-Control"])
+        result = json.loads(body)
+        self.assertEqual(("UNRESOLVED", "not-configured", [], False, 10000, 100),
+                         tuple(result[key] for key in ("status", "source", "traces", "hasMore", "offset", "limit")))
+        self.assertIn("TRACE_CAPTURE_NOT_CONFIGURED", result["reasons"])
+        for change, code, error in (
+            ({"index_sha256": "f" * 64}, 409, "VERSION_MISMATCH"),
+            ({"run_id": "missing-run"}, 404, "HISTORY_NOT_COLLECTED"),
+            ({"analyzer": "combined"}, 400, "INVALID_QUERY"),
+            ({"tenant": "another-team"}, 400, "INVALID_QUERY"),
+            ({"limit": "0"}, 400, "INVALID_QUERY"),
+            ({"limit": "101"}, 400, "INVALID_QUERY"),
+            ({"offset": "10001"}, 400, "INVALID_QUERY"),
+        ):
+            with self.subTest(change=change):
+                status, _, body = self.request(route + urlencode(dict(query, **change)))
+                self.assertEqual((code, error), (status, json.loads(body)["error"]))
+        for field in query:
+            incomplete = {key: value for key, value in query.items() if key != field}
+            with self.subTest(missing=field):
+                self.assertEqual(400, self.request(route + urlencode(incomplete))[0])
+        self.assertEqual(400, self.request(route + urlencode(query) + "&limit=1&limit=2")[0])
+        self.assertEqual(405, self.request(route + urlencode(query), "POST")[0])
+
+    def test_method_traces_http_matching_row_opens_existing_trace_detail(self):
+        selected = method("entry")
+        matching = method_span(self.index, selected, 0x53, 0x16)
+        rejected = method_span(self.index, selected, 0x10, 0x91)
+        rejected["resource"]["repository"] = "synthetic:unrelated"
+        collection = {"collectionReasons": [], "spans": [rejected, matching, copy.deepcopy(matching)]}
+        workspace = EvidenceWorkspace(self.workspace.store, "one-team", EmptyCatalog(), collection, "c" * 64)
+        with patch.object(self.server, "workspace", workspace):
+            status, _, body = self.request("/api/method-traces?" + urlencode(method_trace_params(self.index, selected)))
+            self.assertEqual(200, status, body)
+            self.assertNotIn(rejected["traceId"].encode(), body)
+            self.assertNotIn(rejected["spanId"].encode(), body)
+            result = json.loads(body)
+            self.assertEqual([{"traceId": matching["traceId"], "matchingSpanRecords": 1}], result["traces"])
+            trace_query = dict(params(self.index), trace_id=result["traces"][0]["traceId"])
+            status, _, body = self.request("/api/trace?" + urlencode(trace_query))
+            self.assertEqual(200, status, body)
+            trace = json.loads(body)
+            self.assertEqual("OBSERVED", trace["status"])
+            self.assertEqual(self.index["indexSha256"], trace["indexSha256"])
+            self.assertEqual([matching["spanId"]], [span["spanId"] for span in trace["spans"]])
+
     def test_database_failure_is_safe_and_does_not_leak_credentials(self):
         with patch.object(self.workspace.store, "load", side_effect=psycopg.OperationalError("SECRET_DSN_PASSWORD")):
             status, _, body = self.request("/api/snapshot?" + urlencode(params(self.index)))
@@ -288,6 +477,18 @@ class PostgresWorkspaceTests(unittest.TestCase):
         self.assertEqual([], wrong["spans"])
         self.assertEqual(3, len(self.workspace.graph(graph)["methods"]))
         self.assertEqual(self.first, self.store.load(reference(self.first, self.tenant)))
+
+    def test_method_trace_reads_exact_persisted_versions(self):
+        selected = method("entry")
+        capture = {"collectionReasons": [], "spans": [method_span(self.first, selected, 0x53, 0x16)]}
+        workspace = EvidenceWorkspace(self.store, self.tenant, collection=capture, telemetry_config="c" * 64)
+        old = workspace.method_traces(method_trace_params(self.first, selected))
+        newer = workspace.method_traces(method_trace_params(self.second, selected))
+        self.assertEqual("MATCHED", old["status"])
+        self.assertEqual([{"traceId": f"{0x53:032x}", "matchingSpanRecords": 1}], old["traces"])
+        self.assertEqual("MISMATCH", newer["status"])
+        self.assertIn("BUILD_IDENTITY_MISMATCH", newer["reasons"])
+        self.assertEqual([], newer["traces"])
 
     def test_corrupt_projection_is_rejected_even_in_catalog(self):
         with self.store._connect() as conn:
