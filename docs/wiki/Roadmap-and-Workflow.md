@@ -21,6 +21,8 @@
 
 로컬 실행기는 배정할 하위 이슈가 없는 상태를 두 번 확인하면 PM 검토용 기록을 남긴다. 과거 중단을 검토해야 할 때는 이슈와 해당 실행을 기록에 연결한다. [인계 기준](../engineering/ISSUE-AUTOMATION.md) · [인계 검증 #204](https://github.com/DDINGJOO/JJAM-TONG/issues/204) · [예약 적용 #135](https://github.com/DDINGJOO/JJAM-TONG/issues/135)
 
+격리 실행을 설정하면 로컬 설정으로 승인한 하위 이슈를 대기열에서 골라 별도 Git 작업 트리에서 시작한다. 이슈별 예약과 실행 기록으로 같은 작업의 중복 착수를 막는다. 실행기는 작업 결과를 기록하고, 조율자는 독립 검토를 거쳐 인수 여부를 판정한다. [격리 배정 기준](../engineering/ISSUE-AUTOMATION.md#pm-검토에서-다음-티켓-착수까지) · [구현 #222](https://github.com/DDINGJOO/JJAM-TONG/issues/222)
+
 ## 어떤 이야기를 어디에 남기는가
 
 | 기록할 내용 | 원본 위치 | 연결할 근거 |
