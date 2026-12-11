@@ -1,0 +1,92 @@
+{
+  "schema": "jjamtong.cmdb-ownership.v1",
+  "syntheticInputOnly": true,
+  "scope": "명세 검토용 예시다. 이 예에서는 하나의 자원에 연결할 자산과 한 자산의 담당 팀을 각각 하나로 가정한다.",
+  "entities": {
+    "resource": {"kind": "RESOURCE", "provider": "synthetic-runtime:north", "nativeId": "relay-3"},
+    "asset": {"kind": "ASSET", "provider": "synthetic-asset-register:north", "nativeId": "item-7"},
+    "otherAsset": {"kind": "ASSET", "provider": "synthetic-site-ledger:east", "nativeId": "item-7"},
+    "teamA": {"kind": "OWNER", "provider": "synthetic-directory:operations", "nativeId": "team-a"},
+    "teamB": {"kind": "OWNER", "provider": "synthetic-directory:operations", "nativeId": "team-b"}
+  },
+  "claims": {
+    "registered-asset": {
+      "subject": "resource",
+      "relation": "RESOURCE_ASSET",
+      "object": "asset",
+      "source": {"provider": "synthetic-asset-register:north", "originalRef": "record:relay-mapping-04"},
+      "validFrom": "2026-11-14T09:00:00Z",
+      "validTo": "2026-11-14T15:00:00Z",
+      "knownAt": "2026-11-14T09:05:00Z"
+    },
+    "alternate-asset": {
+      "subject": "resource",
+      "relation": "RESOURCE_ASSET",
+      "object": "otherAsset",
+      "source": {"provider": "synthetic-site-ledger:east", "originalRef": "record:relay-mapping-12"},
+      "validFrom": "2026-11-14T12:30:00Z",
+      "validTo": "2026-11-14T13:00:00Z",
+      "knownAt": "2026-11-14T12:35:00Z"
+    },
+    "previous-owner": {
+      "subject": "asset",
+      "relation": "ASSET_OWNER",
+      "object": "teamA",
+      "source": {"provider": "synthetic-duty-ledger:operations", "originalRef": "record:assignment-31"},
+      "validFrom": "2026-11-14T09:00:00Z",
+      "validTo": "2026-11-14T12:00:00Z",
+      "knownAt": "2026-11-14T09:10:00Z"
+    },
+    "next-owner": {
+      "subject": "asset",
+      "relation": "ASSET_OWNER",
+      "object": "teamB",
+      "source": {"provider": "synthetic-duty-ledger:operations", "originalRef": "record:assignment-32"},
+      "validFrom": "2026-11-14T12:00:00Z",
+      "validTo": "2026-11-14T15:00:00Z",
+      "knownAt": "2026-11-14T12:05:00Z"
+    }
+  },
+  "cases": {
+    "incident-owner": {
+      "scenario": "BDD-CMDB-001",
+      "resource": "resource",
+      "validAt": "2026-11-14T10:20:00Z",
+      "knownAt": "2026-11-14T14:00:00Z",
+      "expected": {"status": "MATCH", "asset": "asset", "owner": "teamA", "claimIds": ["registered-asset", "previous-owner"]}
+    },
+    "current-owner": {
+      "scenario": "BDD-CMDB-001",
+      "resource": "resource",
+      "validAt": "2026-11-14T14:00:00Z",
+      "knownAt": "2026-11-14T14:00:00Z",
+      "expected": {"status": "MATCH", "asset": "asset", "owner": "teamB", "claimIds": ["registered-asset", "next-owner"]}
+    },
+    "handoff-boundary": {
+      "scenario": "BDD-CMDB-001",
+      "resource": "resource",
+      "validAt": "2026-11-14T12:00:00Z",
+      "knownAt": "2026-11-14T12:05:00Z",
+      "expected": {"status": "MATCH", "asset": "asset", "owner": "teamB", "claimIds": ["registered-asset", "next-owner"]}
+    },
+    "handoff-before-knowledge": {
+      "scenario": "BDD-CMDB-001",
+      "resource": "resource",
+      "validAt": "2026-11-14T12:00:00Z",
+      "knownAt": "2026-11-14T12:04:59Z",
+      "expected": {"status": "NO_MATCH_IN_KNOWN_EVIDENCE", "asset": "asset", "owner": null, "claimIds": ["registered-asset"]}
+    },
+    "overlapping-asset-claims": {
+      "scenario": "BDD-CMDB-003",
+      "resource": "resource",
+      "validAt": "2026-11-14T12:45:00Z",
+      "knownAt": "2026-11-14T14:00:00Z",
+      "expected": {"status": "CONFLICT", "asset": null, "owner": null, "claimIds": ["registered-asset", "alternate-asset"]}
+    }
+  },
+  "openDecisions": [
+    {"topic": "CMDB 제품", "question": "어떤 후보가 공급원 범위와 원본 식별자를 유지하면서 시점별 이력을 조회할 수 있는가?"},
+    {"topic": "동기화 방식", "question": "주기 조회와 변경 알림을 어떻게 조합해야 지연이나 누락이 발생해도 근거를 복구할 수 있는가?"},
+    {"topic": "단일 정답 공급원", "question": "어떤 범위에서 기준 공급원을 지정할 수 있으며 공급원끼리 충돌하면 어떤 근거로 판정하는가?"}
+  ]
+}
