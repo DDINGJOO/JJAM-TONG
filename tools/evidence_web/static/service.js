@@ -32,6 +32,14 @@
 
   function methodSnapshotIdentity(snapshot) {
     const {revision,sourceSha256,capturedAt}=snapshot?.service??{};
+    // A source digest can recur across separate collections of the same inputs.
+    if (typeof sourceSha256!=='string'||!/^[0-9a-f]{64}$/.test(sourceSha256)) return null;
+    const instant=typeof capturedAt==='string'&&
+      /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d{1,9})?Z$/.exec(capturedAt);
+    if (!instant) return null;
+    // Date normalizes some invalid dates and cannot round-trip nanoseconds.
+    const second=new Date(instant[1]+'Z');
+    if (!Number.isFinite(+second)||!second.toISOString().startsWith(instant[1]+'.')) return null;
     return JSON.stringify([snapshot?.schema,revision,sourceSha256,capturedAt]);
   }
 
@@ -96,11 +104,14 @@
       if (!current(slot,revision)) return;
       if (methods) {
         const snapshot=methodSnapshotIdentity(data.snapshot);
-        if (!reset&&snapshot!==state.methodSnapshot) {
+        const identitiesKnown=snapshot!==null&&state.methodSnapshot!==null;
+        if (!reset&&(!identitiesKnown||snapshot!==state.methodSnapshot)) {
+          const message=identitiesKnown?'검색 결과의 소스 버전이 달라졌습니다.':
+            '검색 결과가 같은 소스 스냅샷인지 확인할 수 없습니다.';
           state.methods=[];
           renderList(kind);
-          clearSelection('검색 결과의 소스 버전이 달라졌습니다.');
-          throw new Error('검색 결과의 소스 버전이 달라졌습니다. 처음부터 다시 검색하세요.');
+          clearSelection(message);
+          throw new Error(message+' 처음부터 다시 검색하세요.');
         }
         state.methodSnapshot=snapshot;
       }
