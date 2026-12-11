@@ -16,6 +16,19 @@
       }
     ]
   },
+  "applicabilityEvidence": {
+    "vm-pod-applicability": [
+      {
+        "subject": {"kind": "RESOURCE", "tenant": "synthetic-tenant", "provider": "on-prem:virtualization", "nativeId": "vm-204", "incarnation": "vm-uuid-204"},
+        "relation": "HAS_POD",
+        "applicable": false,
+        "evidence": {"provider": "synthetic-vm-inventory", "nativeId": "runtime-classification", "originalRef": "record:vm-204-standalone"},
+        "validFrom": "2026-11-14T11:00:00+00:00",
+        "validTo": "2026-11-14T12:00:00+00:00",
+        "knownAt": "2026-11-14T11:20:00+00:00"
+      }
+    ]
+  },
   "expected": {
     "release-before": {"status": "MATCH", "claimIds": ["deploy-old"], "targetIds": ["orders-release"], "providers": ["kubernetes"], "incarnations": ["rollout-1"], "reasons": []},
     "release-before-knowledge": {"status": "NO_MATCH_IN_KNOWN_EVIDENCE", "claimIds": [], "targetIds": [], "providers": [], "incarnations": [], "reasons": ["NO_MATCH_IN_KNOWN_EVIDENCE"]},
@@ -25,7 +38,9 @@
     "unresolved-node-event": {"error": "query relation must be typed"},
     "catalog-assets": {"status": "MATCH", "claimIds": ["catalog-node", "catalog-vm-host"], "targetIds": ["worker-11", "vm-204"], "providers": ["kubernetes:cluster-a", "on-prem:virtualization"], "incarnations": ["node-uid-11", "vm-uuid-204"], "reasons": []},
     "vm-runtime-build": {"status": "MATCH", "claimIds": ["vm-runtime-build"], "targetIds": ["sha256:new"], "providers": ["build"], "incarnations": [""], "reasons": []},
-    "vm-pod-applicability": {"status": "NO_MATCH_IN_KNOWN_EVIDENCE", "claimIds": [], "targetIds": [], "providers": [], "incarnations": [], "reasons": ["NO_MATCH_IN_KNOWN_EVIDENCE"]},
+    "vm-pod-applicability": {"status": "NOT_APPLICABLE", "claimIds": [], "targetIds": [], "providers": [], "incarnations": [], "reasons": ["RELATION_NOT_APPLICABLE"]},
+    "vm-pod-before-knowledge": {"status": "NO_MATCH_IN_KNOWN_EVIDENCE", "claimIds": [], "targetIds": [], "providers": [], "incarnations": [], "reasons": ["NO_MATCH_IN_KNOWN_EVIDENCE"]},
+    "vm-pod-incomplete-visibility": {"status": "INCOMPLETE", "claimIds": [], "targetIds": [], "providers": [], "incarnations": [], "reasons": ["INCOMPLETE_VISIBILITY"]},
     "vm-pod-endpoint": {"error": "relation endpoint mismatch"},
     "pod-incomplete-visibility": {"status": "INCOMPLETE", "claimIds": [], "targetIds": [], "providers": [], "incarnations": [], "reasons": ["INCOMPLETE_VISIBILITY"]},
     "ecs-task-before": {"status": "MATCH", "claimIds": ["ecs-runs-task"], "targetIds": ["task-0123"], "providers": ["aws:ecs:account-a:region-a"], "incarnations": ["task-arn:0123"], "reasons": []},
@@ -35,6 +50,9 @@
     "ecs-runtime-build": {"status": "MATCH", "claimIds": ["ecs-runtime-build"], "targetIds": ["sha256:old"], "providers": ["build"], "incarnations": [""], "reasons": []},
     "ecs-replacement-build": {"status": "NO_MATCH_IN_KNOWN_EVIDENCE", "claimIds": [], "targetIds": [], "providers": [], "incarnations": [], "reasons": ["NO_MATCH_IN_KNOWN_EVIDENCE"]},
     "ecs-replacement-pod": {"status": "NO_MATCH_IN_KNOWN_EVIDENCE", "claimIds": [], "targetIds": [], "providers": [], "incarnations": [], "reasons": ["NO_MATCH_IN_KNOWN_EVIDENCE"]},
+    "ecs-pod-excluded-without-match": {"status": "NOT_APPLICABLE", "claimIds": [], "targetIds": [], "providers": [], "incarnations": [], "reasons": ["RELATION_NOT_APPLICABLE"]},
+    "ecs-pod-applicable-without-match": {"status": "NO_MATCH_IN_KNOWN_EVIDENCE", "claimIds": [], "targetIds": [], "providers": [], "incarnations": [], "reasons": ["NO_MATCH_IN_KNOWN_EVIDENCE", "RELATION_APPLICABLE"]},
+    "ecs-pod-conflicting-sources": {"status": "CONFLICT", "claimIds": [], "targetIds": [], "providers": [], "incarnations": [], "reasons": ["CONFLICTING_APPLICABILITY"]},
     "ecs-host-applicability": {"error": "query relation must be typed"},
     "eks-pod": {"status": "MATCH", "claimIds": ["eks-pod"], "targetIds": ["orders-7d"], "providers": ["aws:eks:cluster-a"], "incarnations": ["pod-uid-eks"], "reasons": []},
     "generic-pod": {"status": "MATCH", "claimIds": ["generic-pod"], "targetIds": ["orders-7d"], "providers": ["kubernetes:on-prem-b"], "incarnations": ["pod-uid-generic"], "reasons": []}

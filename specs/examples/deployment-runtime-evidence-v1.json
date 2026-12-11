@@ -6,13 +6,12 @@
     {"id": "BDD-INF-001", "assertion": "Release selection uses event time and the knowledge cutoff.", "query": "release-before"},
     {"id": "BDD-INF-002", "assertion": "A reused Pod name retains separate UID incarnations.", "query": "pod-before"},
     {"id": "BDD-INF-003", "assertion": "A nearby node event does not produce a supported causal query.", "query": "unresolved-node-event"},
-    {"id": "BDD-INF-004", "assertion": "A VM asset is outside the Pod claim endpoint contract. An incomplete Kubernetes query has its own reason.", "query": "vm-pod-applicability"},
+    {"id": "BDD-INF-004", "assertion": "Readable, time-scoped evidence about this VM incarnation establishes that HAS_POD does not apply.", "query": "vm-pod-applicability"},
     {"id": "BDD-INF-005", "assertion": "A replacement ECS task requires its own build evidence, including when the task definition is reused.", "query": "ecs-runtime-build"},
     {"id": "BDD-INF-006", "assertion": "Same workload name in EKS and generic Kubernetes stays scoped by cluster and UID.", "query": "eks-pod"}
   ],
   "capabilityLimits": {
     "unresolved-node-event": "The typed query validator rejects the unsupported causal relation. A structured UNRESOLVED result remains pending.",
-    "vm-pod-applicability": "The query returns absence in known evidence, and the claim validator rejects a VM asset of kind RESOURCE as a Pod claim subject. A structured NOT_APPLICABLE result remains pending.",
     "ecs-host-applicability": "The typed query validator rejects the unsupported task-to-host relation. A structured host applicability result remains pending."
   },
   "queries": {
@@ -30,7 +29,9 @@
     },
     "catalog-assets": {"subject": "service", "relation": "CATALOG_MAPS", "validAt": "2026-11-14T11:03:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"},
     "vm-runtime-build": {"subject": "vmRuntime", "relation": "RUNTIME_PRIMARY_BUILD", "validAt": "2026-11-14T11:30:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"},
-    "vm-pod-applicability": {"subject": "vmHost", "relation": "HAS_POD", "validAt": "2026-11-14T11:30:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"},
+    "vm-pod-applicability": {"subject": "vmHost", "relation": "HAS_POD", "validAt": "2026-11-14T11:10:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00", "allowedApplicability": ["vm-pod-excluded"]},
+    "vm-pod-before-knowledge": {"subject": "vmHost", "relation": "HAS_POD", "validAt": "2026-11-14T11:10:00+00:00", "knownAt": "2026-11-14T11:19:59+00:00", "allowedApplicability": ["vm-pod-excluded"]},
+    "vm-pod-incomplete-visibility": {"subject": "vmHost", "relation": "HAS_POD", "validAt": "2026-11-14T11:10:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00", "allowedApplicability": ["vm-pod-excluded"], "visibilityComplete": false},
     "pod-incomplete-visibility": {"subject": "eksWorkload", "relation": "HAS_POD", "validAt": "2026-11-14T10:30:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00", "visibilityComplete": false},
     "ecs-task-before": {"subject": "ecsDeployment", "relation": "RUNS", "validAt": "2026-11-14T10:30:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"},
     "ecs-task-after": {"subject": "ecsDeployment", "relation": "RUNS", "validAt": "2026-11-14T11:30:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"},
@@ -39,6 +40,9 @@
     "ecs-runtime-build": {"subject": "ecsRuntime", "relation": "RUNTIME_PRIMARY_BUILD", "validAt": "2026-11-14T10:30:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"},
     "ecs-replacement-build": {"subject": "ecsReplacementRuntime", "relation": "RUNTIME_PRIMARY_BUILD", "validAt": "2026-11-14T11:30:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"},
     "ecs-replacement-pod": {"subject": "ecsReplacementTask", "relation": "HAS_POD", "validAt": "2026-11-14T11:30:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"},
+    "ecs-pod-excluded-without-match": {"subject": "ecsReplacementTask", "relation": "HAS_POD", "validAt": "2026-11-14T11:30:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00", "allowedApplicability": ["task-pod-excluded"]},
+    "ecs-pod-applicable-without-match": {"subject": "ecsReplacementTask", "relation": "HAS_POD", "validAt": "2026-11-14T11:30:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00", "allowedApplicability": ["task-pod-applicable"]},
+    "ecs-pod-conflicting-sources": {"subject": "ecsReplacementTask", "relation": "HAS_POD", "validAt": "2026-11-14T11:30:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00", "allowedApplicability": ["task-pod-applicable", "task-pod-excluded"]},
     "ecs-host-applicability": {"subject": "ecsReplacementTask", "relation": "RUNS_ON_HOST", "validAt": "2026-11-14T11:30:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"},
     "eks-pod": {"subject": "eksWorkload", "relation": "HAS_POD", "validAt": "2026-11-14T10:30:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"},
     "generic-pod": {"subject": "genericWorkload", "relation": "HAS_POD", "validAt": "2026-11-14T10:30:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"}
@@ -65,6 +69,33 @@
     "genericPod": {"kind": "POD", "provider": "kubernetes:on-prem-b", "nativeId": "orders-7d", "incarnation": "pod-uid-generic"},
     "oldBuild": {"kind": "MODULE_BUILD", "provider": "build", "nativeId": "sha256:old"},
     "newBuild": {"kind": "MODULE_BUILD", "provider": "build", "nativeId": "sha256:new"}
+  },
+  "applicabilityEvidence": {
+    "vm-pod-excluded": {
+      "subject": "vmHost",
+      "relation": "HAS_POD",
+      "applicable": false,
+      "evidence": {"provider": "synthetic-vm-inventory", "nativeId": "runtime-classification", "originalRef": "record:vm-204-standalone"},
+      "validFrom": "2026-11-14T11:00:00+00:00",
+      "validTo": "2026-11-14T12:00:00+00:00",
+      "knownAt": "2026-11-14T11:20:00+00:00"
+    },
+    "task-pod-excluded": {
+      "subject": "ecsReplacementTask",
+      "relation": "HAS_POD",
+      "applicable": false,
+      "evidence": {"provider": "synthetic-runtime-inventory", "nativeId": "task-placement", "originalRef": "record:task-0456-excluded"},
+      "validFrom": "2026-11-14T11:02:00+00:00",
+      "knownAt": "2026-11-14T11:05:00+00:00"
+    },
+    "task-pod-applicable": {
+      "subject": "ecsReplacementTask",
+      "relation": "HAS_POD",
+      "applicable": true,
+      "evidence": {"provider": "synthetic-topology-feed", "nativeId": "placement-import", "originalRef": "record:task-0456-applicable"},
+      "validFrom": "2026-11-14T11:07:00+00:00",
+      "knownAt": "2026-11-14T11:15:00+00:00"
+    }
   },
   "claims": [
     {"id": "deploy-old", "subject": "service", "relation": "DEPLOYS", "object": "releaseOld", "mode": "DECLARED", "validFrom": "2026-11-14T10:00:00+00:00", "validTo": "2026-11-14T11:00:00+00:00", "knownAt": "2026-11-14T10:01:00+00:00"},
