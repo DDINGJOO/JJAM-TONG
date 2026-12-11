@@ -63,6 +63,30 @@ class SourceWorkspace:
         result["fileDiagnosticCount"] = len(failures)
         return result
 
+    def _method_search_snapshot(self):
+        """Describe parsing across the captured snapshot, regardless of the query module."""
+        snapshot = {k: self.data.get(k) for k in ("schema", "service", "metrics", "limitations")}
+        snapshot["provenance"] = self.data.get("provenance", {})
+        failures = self.data.get("fileDiagnostics", [])
+        snapshot["fileDiagnosticCount"] = len(failures)
+        module_ids = [module["id"] for module in self.data.get("modules", [])]
+        snapshot["moduleIds"] = module_ids[:100]
+        snapshot["moduleCount"] = len(module_ids)
+
+        failed_files = (snapshot["metrics"] or {}).get("failedFiles")
+        known_count = type(failed_files) is int and failed_files >= 0
+        if (known_count and failed_files > 0) or any(
+            item.get("code") == "PARSE_FAILURE"
+            for records in (failures, snapshot["limitations"] or [])
+            for item in records
+        ):
+            snapshot["parseStatus"] = "PARTIAL"
+        elif known_count:
+            snapshot["parseStatus"] = "NO_RECORDED_FAILURES"
+        else:
+            snapshot["parseStatus"] = "UNKNOWN"
+        return snapshot
+
     def _page(self, params, methods):
         self._params(params, ("module", "q", "offset", "limit", "focus", "include_private") if methods else ("module", "q", "offset", "limit"))
         offset = self._number(params, "offset", 0, 0, 1000000)
@@ -83,8 +107,24 @@ class SourceWorkspace:
             items = [m for m in items if (private == "true" or m.get("visibility") != "private") and
                      (focus == "all" or m["id"] in self.handlers or not m.get("noiseReasons"))]
             hidden = before - len(items)
-        return {"items": items[offset:offset + limit], "total": len(items), "hiddenCount": hidden,
-                "offset": offset, "limit": limit, "hasMore": offset + limit < len(items)}
+        total = len(items)
+        page = {"items": items[offset:offset + limit], "total": total, "hiddenCount": hidden,
+                "offset": offset, "limit": limit, "hasMore": offset + limit < total}
+        if not methods:
+            return page
+
+        if page["items"]:
+            match_status = "MATCHES"
+        elif total:
+            match_status = "OUT_OF_RANGE"
+        elif hidden:
+            match_status = "FILTERED_OUT"
+        else:
+            match_status = "NO_COLLECTED_MATCH"
+        page.update(filters={"module": module or None, "q": query, "focus": focus,
+                             "include_private": private == "true"},
+                    matchStatus=match_status, snapshot=self._method_search_snapshot())
+        return page
 
     def endpoints(self, params):
         return self._page(params, False)
