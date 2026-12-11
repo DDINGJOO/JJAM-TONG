@@ -25,7 +25,7 @@ class Store:
               requested INTEGER NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0,
               token TEXT, lease_until REAL NOT NULL DEFAULT 0, retry_at REAL NOT NULL DEFAULT 0,
               next_due REAL NOT NULL DEFAULT 0, checked_at REAL, error TEXT,
-              current_id TEXT, cache TEXT
+              current_id TEXT, cache TEXT, access_blocked INTEGER NOT NULL DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS receipts (
               delivery TEXT PRIMARY KEY, digest TEXT NOT NULL,
@@ -36,7 +36,13 @@ class Store:
               sequence INTEGER PRIMARY KEY, snapshot_id TEXT NOT NULL, observed_at REAL NOT NULL
             );
         """)
-        self.db.execute("INSERT OR IGNORE INTO state(id,source,config_key) VALUES(1,?,?)", (source, fingerprint(config)))
+        with self.db:
+            self._begin()
+            columns = {row["name"] for row in self.db.execute("PRAGMA table_info(state)")}
+            if "access_blocked" not in columns:
+                self.db.execute("ALTER TABLE state ADD COLUMN access_blocked INTEGER NOT NULL DEFAULT 0")
+            self.db.execute("INSERT OR IGNORE INTO state(id,source,config_key) VALUES(1,?,?)",
+                            (source, fingerprint(config)))
         if self.state()["source"] != source:
             self.close()
             raise ValueError("database bound to a different source")
@@ -112,7 +118,7 @@ class Store:
             state = self.state()
             if state["config_key"] != fingerprint(self.config):
                 raise ValueError("worker analysis configuration is obsolete")
-            if (not state["enabled"] or state["requested"] <= state["completed"]
+            if (not state["enabled"] or state["access_blocked"] or state["requested"] <= state["completed"]
                     or now < state["retry_at"] or (state["token"] and now < state["lease_until"])):
                 self.db.commit()
                 return None
@@ -162,8 +168,10 @@ class Store:
         self._begin()
         try:
             if self._owns(claim, now):
-                self.db.execute("UPDATE state SET error=?,retry_at=?,token=NULL,lease_until=0 WHERE id=1",
-                                (str(error), now + error.retry_after))
+                blocked = error.retry_after is None
+                retry_at = 0 if blocked else now + error.retry_after
+                self.db.execute("""UPDATE state SET error=?,retry_at=?,access_blocked=?,
+                                token=NULL,lease_until=0 WHERE id=1""", (str(error), retry_at, blocked))
             self.db.commit()
         except BaseException:
             self.db.rollback()
@@ -171,6 +179,11 @@ class Store:
 
     def revoke(self):
         self.db.execute("UPDATE state SET enabled=0,generation=generation+1,token=NULL WHERE id=1")
+
+    def resume_access(self):
+        """Allow pending reads after an explicit recovery signal, preserving the last failure."""
+        result = self.db.execute("UPDATE state SET access_blocked=0 WHERE id=1 AND enabled=1 AND access_blocked=1")
+        return result.rowcount == 1
 
     def reconfigure(self, config):
         self.db.execute("""UPDATE state SET config_key=?,generation=generation+1,token=NULL,
