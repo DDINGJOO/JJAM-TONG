@@ -821,6 +821,63 @@ Path(sys.argv[1]).write_text(json.dumps(context,sort_keys=True))
         self.assertEqual(record["reason"], "no_eligible_leaf")
         self.assertNotIn(client.token, handoff.read_text())
 
+    def test_reads_numeric_exclusions_from_produced_roadmap_handoffs(self):
+        repository = "https://api.github.com/repos/owner/repo"
+        root = issue(42, id=1042, repository_url=repository,
+                     labels=[{"name": "status:backlog"}, {"name": "kind:story"}],
+                     sub_issues_summary={"total": 2, "completed": 0})
+
+        def child(number):
+            return issue(number, id=1000 + number, repository_url=repository,
+                         labels=[{"name": "status:backlog"}, {"name": "kind:task"}],
+                         parent_issue_url=repository + "/issues/42",
+                         sub_issues_summary={"total": 0, "completed": 0})
+
+        config = self._configured(task_scopes={"8": ["alpha/one.txt"]},
+                                  dispatch_base_ref="refs/heads/reviewed", roadmap_root_issue_numbers=[42])
+        first_client = FakeGitHub([root, child(10), child(9)])
+        with patch.object(automation.runner, "run") as runner:
+            first = automation.run(config, client=first_client)["pm_review"]
+            repeated = automation.run(config, client=first_client)["pm_review"]
+            second = automation.run(config, client=FakeGitHub([root, child(7), child(6)]))["pm_review"]
+            runner.assert_not_called()
+        self.assertEqual(repeated, dict(first, created=False))
+        first_bytes = Path(first["path"]).read_bytes()
+        self.assertIn(b'"exclusions":{"9":"scope_not_approved","10":"scope_not_approved"}', first_bytes)
+        first_value = json.loads(first_bytes)
+        material = {key: value for key, value in first_value.items()
+                    if key not in {"schema", "id", "review_mode", "open_issue_count"}}
+        self.assertNotEqual(automation._digest(material), first["id"])
+        material["exclusions"] = {9: "scope_not_approved", 10: "scope_not_approved"}
+        self.assertEqual(automation._digest(material), first["id"])
+        self.assertEqual(automation._canonical(dict(first_value, exclusions=material["exclusions"])).encode("ascii"),
+                         first_bytes)
+        receipts = [Path(item["path"]) for item in (first, second)]
+        decoded = [automation.read_roadmap_handoff(path.read_bytes(), path.stem) for path in receipts]
+        self.assertEqual([item["exclusions"] for item in decoded], [
+            {"9": "scope_not_approved", "10": "scope_not_approved"},
+            {"6": "scope_not_approved", "7": "scope_not_approved"},
+        ])
+        reordered = json.dumps(first_value, sort_keys=True).encode("ascii")
+        self.assertEqual(automation.read_roadmap_handoff(reordered, first["id"]), first_value)
+        with self.assertRaisesRegex(ValueError, "invalid no-candidate roadmap handoff"):
+            automation.read_roadmap_handoff(first_bytes, second["id"])
+        exclusion = b'"9":"scope_not_approved"'
+        for replacement, error in (
+            (b'"9":"another_owner"', "digest mismatch"),
+            (b'"09":"scope_not_approved"', "invalid PM review handoff exclusions"),
+            (b'"9":"scope_not_approved","9":"scope_not_approved"', "duplicate PM review handoff fields"),
+        ):
+            with self.subTest(replacement=replacement), self.assertRaisesRegex(ValueError, error):
+                automation.read_roadmap_handoff(first_bytes.replace(exclusion, replacement), first["id"])
+        missing_count = dict(first_value)
+        del missing_count["open_issue_count"]
+        malformed_counts = [dict(first_value, open_issue_count=count) for count in (None, True, -1, "3", 3.0, [])]
+        for malformed in [missing_count, *malformed_counts]:
+            with self.subTest(count=malformed.get("open_issue_count", "missing")):
+                with self.assertRaisesRegex(ValueError, "invalid no-candidate roadmap handoff"):
+                    automation.read_roadmap_handoff(json.dumps(malformed).encode("ascii"), first["id"])
+
     def test_handoff_describes_ready_nonleaf_and_bounded_existing_review_references(self):
         review_numbers = list(range(610, 650))
         queue = [issue(number, labels=[{"name": "status:in-review"}]) for number in reversed(review_numbers)]
