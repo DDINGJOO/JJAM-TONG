@@ -6,6 +6,8 @@
 
 [프로젝트 #1](https://github.com/DDINGJOO/JJAM-TONG/issues/1)에서 부모·자식 이슈를 따라가고, [전체 로드맵](../../ROADMAP.md)에서 에픽·스토리·태스크와 선행 조건을 확인한다. 마일스톤(milestone)은 작업의 목표 구간이며 확정 출시일을 뜻하지 않는다.
 
+[30일 개선 계획](../engineering/CONTINUOUS-IMPROVEMENT-30D.md)에서 이번 구간의 검증 목표와 인수 기준, 먼저 검토할 이슈, 대기열이 빌 때 다음 작업을 준비하는 방법을 확인한다.
+
 | 보고 싶은 것 | 바로가기 |
 | --- | --- |
 | 에픽·스토리 | [에픽](https://github.com/DDINGJOO/JJAM-TONG/issues?q=is%3Aopen+label%3A%22kind%3Aepic%22), [스토리](https://github.com/DDINGJOO/JJAM-TONG/issues?q=is%3Aopen+label%3A%22kind%3Astory%22) |

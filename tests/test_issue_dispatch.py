@@ -53,6 +53,12 @@ def related_ticket(number, state):
     return {"number": number, "id": 10000 + number, "state": state, "repository_url": API_REPOSITORY}
 
 
+def roadmap_ticket(number, status, *, parent=None, children=0, kind="task", **values):
+    return ticket(number, parent_issue_url=f"{API_REPOSITORY}/issues/{parent}" if parent else None,
+                  sub_issues_summary={"total": children, "completed": 0},
+                  labels=[{"name": f"status:{status}"}, {"name": f"kind:{kind}"}], **values)
+
+
 class FakeGitHub:
     token = "synthetic-dispatch-token"
 
@@ -206,6 +212,144 @@ class DispatchTests(unittest.TestCase):
                           {"dispatch_base_ref": "refs/heads/main^{commit}"}, {"task_scopes": None}):
             with self.subTest(overrides=overrides), self.assertRaises(ValueError):
                 self.config(**overrides)
+
+    def test_roadmap_config_requires_isolated_dispatch_and_unique_positive_roots(self):
+        for roots in (None, "87", [True], [0], [87, 87], list(range(1, 18))):
+            with self.subTest(roots=roots), self.assertRaisesRegex(ValueError, "roadmap_root_issue_numbers"):
+                self.config(roadmap_root_issue_numbers=roots)
+        self.config(roadmap_root_issue_numbers=[87])
+        legacy = json.loads(self.config_path.read_text())
+        del legacy["dispatch_base_ref"]
+        self.config_path.write_text(json.dumps(legacy))
+        with self.assertRaisesRegex(ValueError, "roadmap_root_issue_numbers"):
+            automation.load_config(self.config_path)
+
+    def test_roadmap_dispatch_prefers_ready_then_uses_proven_nested_backlog(self):
+        root, branch = 64, 97
+        config = self.config(roadmap_root_issue_numbers=[root], priority_issue_numbers=[FIRST])
+        queue = [roadmap_ticket(root, "in-progress", children=1, kind="story"),
+                 roadmap_ticket(branch, "in-review", parent=root, children=1, kind="story"),
+                 roadmap_ticket(FIRST, "backlog", parent=branch), ticket(SECOND)]
+        children = {root: [related_ticket(branch, "open")], branch: [related_ticket(FIRST, "open")]}
+        ordinary_client = FakeGitHub(queue, children=children)
+        ordinary = automation.run(config, client=ordinary_client)
+        self.assert_dispatch(ordinary, SECOND, SECOND_PATH)
+        self.assertNotIn(f"{API_PATH}/{root}/sub_issues", ordinary_client.calls)
+        client = FakeGitHub(queue, children=children)
+        preview = automation.precheck(config, client=client)
+        self.assertEqual((preview["status"], preview["issue"]), ("ready", FIRST))
+        self.assertEqual([node[0] for node in preview["roadmap_ancestry"]], [root, branch, FIRST])
+        result = automation.run(config, client=client)
+        self.assert_dispatch(result, FIRST, FIRST_PATH)
+        review = json.loads(Path(result["pm_review"]["path"]).read_bytes())
+        self.assertEqual(review["roadmap_ancestry"], [list(node) for node in preview["roadmap_ancestry"]])
+        self.assertEqual(client.calls.count(f"{API_PATH}/{root}/sub_issues"), 3)
+        self.assertEqual(client.calls.count(f"{API_PATH}/{branch}/sub_issues"), 3)
+        self.assertEqual(client.calls.count(f"{API_PATH}/{FIRST}/dependencies/blocked_by"), 3)
+
+    def test_roadmap_prefers_ordered_root_and_reobserves_changed_ancestry(self):
+        lower, preferred = 64, 97
+        config = self.config(roadmap_root_issue_numbers=[preferred, lower])
+        first = [roadmap_ticket(lower, "ready", children=1, kind="story"),
+                 roadmap_ticket(preferred, "backlog", children=1, kind="epic"),
+                 roadmap_ticket(FIRST, "backlog", parent=lower), roadmap_ticket(SECOND, "backlog", parent=preferred)]
+        prior = {lower: [related_ticket(FIRST, "open")], preferred: [related_ticket(SECOND, "open")]}
+        self.assertEqual(automation.precheck(config, client=FakeGitHub(first, children=prior))["issue"], SECOND)
+        explicit = self.config(roadmap_root_issue_numbers=[preferred, lower], priority_issue_numbers=[FIRST])
+        self.assertEqual(automation.precheck(explicit, client=FakeGitHub(first, children=prior))["issue"], FIRST)
+        by_first = [roadmap_ticket(lower, "ready", children=1, kind="story"),
+                    roadmap_ticket(preferred, "in-progress", children=0, kind="epic"),
+                    roadmap_ticket(SECOND, "backlog", parent=lower)]
+        by_second = [roadmap_ticket(lower, "ready", kind="story"),
+                     roadmap_ticket(preferred, "in-progress", children=1, kind="epic"),
+                     roadmap_ticket(SECOND, "backlog", parent=preferred)]
+        with patch.object(automation.runner, "run") as runner:
+            result = automation.run(config, client=FakeGitHub(
+                by_first, by_second, children={root: [related_ticket(SECOND, "open")] for root in (lower, preferred)}))
+            self.assertEqual((result["status"], result["reason"]), ("skipped", "queue_changed"))
+            runner.assert_not_called()
+        self.assertEqual(self.git("worktree", "list", "--porcelain").count("worktree "), 1)
+
+    def test_roadmap_rejects_unconfirmed_same_repo_link_before_reserving(self):
+        root = 64
+        config = self.config(roadmap_root_issue_numbers=[root])
+        queue = [roadmap_ticket(root, "in-progress", children=1, kind="epic"),
+                 roadmap_ticket(FIRST, "backlog", parent=root)]
+        for unrelated in (dict(related_ticket(FIRST, "open"), id=999_999),
+                          dict(related_ticket(FIRST, "open"), repository_url="https://api.github.com/repos/other/repo")):
+            with self.subTest(unrelated=unrelated), patch.object(automation.runner, "run") as runner:
+                with self.assertRaisesRegex(ValueError, "GitHub roadmap ancestry"):
+                    automation.run(config, client=FakeGitHub(queue, children={root: [unrelated]}))
+                runner.assert_not_called()
+        self.assertEqual(self.git("worktree", "list", "--porcelain").count("worktree "), 1)
+
+    def test_roadmap_verification_stops_at_page_budget_before_reserving(self):
+        root = 64
+        config = self.config(roadmap_root_issue_numbers=[root])
+        queue = [roadmap_ticket(root, "in-progress", children=1, kind="story"),
+                 roadmap_ticket(FIRST, "backlog", parent=root)]
+        client = FakeGitHub(queue, children={root: [related_ticket(FIRST, "open")]})
+        with patch.object(automation, "MAX_ROADMAP_PAGES", 2), patch.object(automation.runner, "run") as runner:
+            with self.assertRaisesRegex(ValueError, "roadmap verification exceeded GitHub page limit"):
+                automation.run(config, client=client)
+            runner.assert_not_called()
+        self.assertEqual(client.calls, [API_PATH, f"{API_PATH}/{FIRST}/sub_issues",
+                                        f"{API_PATH}/{FIRST}/dependencies/blocked_by"])
+        self.assertFalse((self.state_dir / "issue-automation" / "reservations").exists())
+
+    def test_roadmap_changed_unstarted_reservation_reaches_pm_without_reclaim(self):
+        root = 64
+        config = self.config(roadmap_root_issue_numbers=[root])
+        parent = roadmap_ticket(root, "in-progress", children=1, kind="story")
+        children = {root: [related_ticket(FIRST, "open")]}
+        backlog = [parent, roadmap_ticket(FIRST, "backlog", parent=root)]
+        with patch.object(automation.runner, "run", side_effect=OSError("stop before worker starts")):
+            with self.assertRaisesRegex(OSError, "stop before worker starts"):
+                automation.run(config, client=FakeGitHub(backlog, children=children))
+        local_worktrees = self.git("worktree", "list", "--porcelain")
+        reservation = self.state_dir / "issue-automation" / "reservations" / f"issue-{FIRST}.json"
+        original_reservation = reservation.read_bytes()
+        ready = [parent, roadmap_ticket(FIRST, "ready", parent=root)]
+        with patch.object(automation.runner, "run") as runner:
+            result = automation.run(config, client=FakeGitHub(ready, children=children))
+            self.assertEqual((result["reason"], result["issue"]), ("dispatch_recovery_required", FIRST))
+            self.assertEqual(result["roadmap"]["review"]["issues"],
+                             [{"issue": FIRST, "root": root, "reason": "unstarted_reservation_input_changed"}])
+            review = json.loads(Path(result["pm_review"]["path"]).read_bytes())
+            self.assertEqual(review["reservation_issue"], FIRST)
+            self.assertEqual(review["roadmap"], result["roadmap"])
+            repeated = automation.run(config, client=FakeGitHub(ready, children=children))
+            self.assertEqual(repeated["pm_review"], dict(result["pm_review"], created=False))
+            runner.assert_not_called()
+        self.assertEqual(reservation.read_bytes(), original_reservation)
+        self.assertEqual(self.git("worktree", "list", "--porcelain"), local_worktrees)
+
+    def test_roadmap_handoff_distinguishes_review_scope_and_blockers_after_interruption(self):
+        historical, root, unapproved = 56, 64, 89
+        legacy = self.config(scopes={str(historical): [FIRST_PATH]},
+                             coordinator_argv=[sys.executable, "-c", "raise SystemExit(7)", "{prompt}"])
+        del legacy["dispatch_base_ref"]
+        self.assertEqual(automation.run(legacy, client=FakeGitHub([ticket(historical)]))["status"], "failed")
+        config = self.config(roadmap_root_issue_numbers=[root])
+        queue = [ticket(historical, labels=[{"name": "status:in-progress"}]),
+                 roadmap_ticket(root, "ready", children=3, kind="story"),
+                 roadmap_ticket(FIRST, "backlog", parent=root), roadmap_ticket(SECOND, "in-review", parent=root),
+                 roadmap_ticket(unapproved, "backlog", parent=root)]
+        blockers = {FIRST: [related_ticket(333, "open")]}
+        touched = [dict(row, comments=3, updated_at="2026-12-07T00:00:00Z") for row in reversed(queue)]
+        with patch.object(automation.runner, "run") as runner:
+            result = automation.run(config, client=FakeGitHub(queue, blockers=blockers))
+            self.assertEqual((result["reason"], result["issue"]), ("historical_interruption_requires_review", historical))
+            groups = result["roadmap"]
+            for key, number, reason in (("review", SECOND, "in_review"),
+                                        ("needs_trusted_scope", unapproved, "scope_not_approved"),
+                                        ("blocked", FIRST, "open_dependencies")):
+                self.assertEqual(groups[key], {"count": 1, "issues": [{"issue": number, "root": root, "reason": reason}]})
+            stored = json.loads(Path(result["pm_review"]["path"]).read_bytes())
+            self.assertEqual(stored["roadmap"], groups)
+            repeated = automation.run(config, client=FakeGitHub(touched, blockers=blockers))
+            self.assertEqual(repeated["pm_review"], dict(result["pm_review"], created=False))
+            runner.assert_not_called()
 
     def test_nested_trusted_launch_verifies_and_preserves_dispatch_cwd(self):
         nested = """
