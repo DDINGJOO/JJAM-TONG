@@ -16,7 +16,7 @@
 | 요청·수집 부하와 코드·버전 규모가 늘거나 한 서비스가 폭주함 | 업무와 플랫폼의 목표 충족 부하, 적체·신선도·서비스별 격리와 부하 감소 후 복구를 각각 검증 | [수용량 계획](../experiments/CAPACITY-VALIDATION.md), [BDD-SRE-005~008](../../specs/features/05-sre-analysis.feature), [T10 #19](https://github.com/DDINGJOO/JJAM-TONG/issues/19) |
 | 여러 조직·팀이 사용하며 권한 회수·장애·복원·업그레이드를 수행함 | 조직 격리와 현재 권한·감사·기업 운영 목표를 유지하고 검증 수준과 미측정을 설명 | [기업 운영 요구](../requirements/ENTERPRISE.md), [BDD-ENT-001~009](../../specs/features/11-enterprise-operations.feature) |
 | 입력 폭주·자동 확장·축소와 자원 교체가 발생함 | 단계별 신호·기동·인계·후속 병목·예산을 판정하고 대상의 당시 배포/빌드 연결을 보존 | [자동 확장 요구](../requirements/AUTOSCALING.md), [BDD-ASC-001~009](../../specs/features/12-autoscaling.feature), [#19](https://github.com/DDINGJOO/JJAM-TONG/issues/19)·[#37](https://github.com/DDINGJOO/JJAM-TONG/issues/37) |
-| EKS·ECS·일반 Kubernetes 배포가 같은 DB를 사용 | 서비스·배포·실제 자원·공유 관계를 시점과 출처로 구분 | [인프라](../../specs/features/06-infrastructure.feature), [카탈로그 매핑](../../specs/features/09-catalog-mapping.feature), [S06 #20](https://github.com/DDINGJOO/JJAM-TONG/issues/20), [S09 #30](https://github.com/DDINGJOO/JJAM-TONG/issues/30) |
+| EKS·ECS·일반 Kubernetes 배포가 같은 DB를 사용 | 서비스·배포·실제 자원·공유 관계를 시점과 출처로 구분 | [인프라](../../specs/features/06-infrastructure.feature), [합성 모델의 배포·실행 검증](../requirements/EVIDENCE-MODEL.md#배포실행인프라-근거-검증), [카탈로그 매핑](../../specs/features/09-catalog-mapping.feature), [S06 #20](https://github.com/DDINGJOO/JJAM-TONG/issues/20), [S09 #30](https://github.com/DDINGJOO/JJAM-TONG/issues/30) |
 | 자산 소유자가 바뀌고 관련 보안 이벤트가 발견됨 | 당시 소유권·관계 이력과 허용된 보안 근거를 연결 | [CMDB](../../specs/features/07-cmdb.feature), [보안](../../specs/features/08-security.feature), [S07 #24](https://github.com/DDINGJOO/JJAM-TONG/issues/24), [S08 #27](https://github.com/DDINGJOO/JJAM-TONG/issues/27) |
 
 ## BDD를 읽는 규칙
