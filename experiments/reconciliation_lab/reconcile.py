@@ -130,11 +130,12 @@ class Store:
             self.db.rollback()
             raise
 
-    def _owns(self, claim, now):
+    def _owns(self, claim, now, *, allow_expired=False):
         state = self.state()
         return (state["enabled"] and state["generation"] == claim["generation"]
                 and state["config_key"] == fingerprint(self.config)
-                and state["token"] == claim["token"] and now < state["lease_until"])
+                and state["token"] is not None and state["token"] == claim["token"]
+                and (allow_expired or now < state["lease_until"]))
 
     def publish(self, claim, snapshot, etag, now, fault=None):
         self._begin()
@@ -165,14 +166,18 @@ class Store:
             raise
 
     def fail(self, claim, error, now):
+        blocked = error.retry_after is None
         self._begin()
         try:
-            if self._owns(claim, now):
-                blocked = error.retry_after is None
-                retry_at = 0 if blocked else now + error.retry_after
-                self.db.execute("""UPDATE state SET error=?,retry_at=?,access_blocked=?,
-                                token=NULL,lease_until=0 WHERE id=1""", (str(error), retry_at, blocked))
+            # A permission hold can clear its expired lease while the same claim still owns it.
+            if not self._owns(claim, now, allow_expired=blocked):
+                self.db.rollback()
+                return False
+            retry_at = 0 if blocked else now + error.retry_after
+            self.db.execute("""UPDATE state SET error=?,retry_at=?,access_blocked=?,
+                            token=NULL,lease_until=0 WHERE id=1""", (str(error), retry_at, blocked))
             self.db.commit()
+            return True
         except BaseException:
             self.db.rollback()
             raise
@@ -218,6 +223,7 @@ def work(store, source, now, fault=None, clock=None):
                 "index_builds": int(previous is None or previous != snapshot),
                 "path_delta": delta, "calls": dict(source.calls)}
     except ReadFailure as error:
-        store.fail(claim, error, clock() if clock else now)
+        if not store.fail(claim, error, clock() if clock else now):
+            return {"status": "fenced", "calls": dict(source.calls)}
         return {"status": "failed", "error": str(error), "retry_after": error.retry_after,
                 "calls": dict(source.calls)}
