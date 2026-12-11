@@ -78,3 +78,11 @@ Gradle의 논리 프로젝트 경로(`:`는 루트)와 물리 위치인 `project
 과거 에이전트 판정에는 당시 조회할 수 있던 근거와 나중에 확인한 정답표를 분리해야 한다. 이 기능은 [#79](https://github.com/DDINGJOO/JJAM-TONG/issues/79)에서 다룬다. 이번 비교기는 실행 기록이 없는 과거 호출을 만들어 내지 않는다.
 
 [Datadog·Elastic 비교](../OSS-ARCHITECTURE-COMPARISON.md#9-datadog과-elastic은-코드와-실행을-어떻게-연결하는가)에서 서비스 버전 태깅과 메서드 계측의 재사용 후보를 확인했다. 이번 형식은 특정 관측 backend를 요구하지 않는다. 소유자가 실행할 Maven·Gradle 명세 생산기, 빌드 출처 증명, 영구 보관과 전체 정적 그래프의 증분 분석은 후속 작업이다.
+
+## 명시적 소스 디렉터리 연결 (#151)
+
+[#151](https://github.com/DDINGJOO/JJAM-TONG/issues/151)은 소유자가 선언한 소스 디렉터리를 기존 공통 분석 입력에 연결한다. `jjamtong.gradle-evaluated-source-roots.v1`에는 모듈과 소스 집합별 상태, 디렉터리 경로와 선언 출처를 적는다. 호출자는 사용할 모듈과 소스 집합을 선택한다. 파일명의 상위 디렉터리나 `src/main/java` 관례로 누락된 선언을 보완하지 않는다.
+
+변환 결과는 기존 수집기가 읽는 `jjamtong.source-layout.v1` 형식이다. 완전한 선언만 변환한다. 선언이나 선택이 누락되거나 모호한 경우, 선택한 집합의 상태가 완전하지 않은 경우, 경로가 안전하지 않은 경우에는 `ValueError`로 거부한다. `.git` 메타데이터 디렉터리와 심볼릭 링크는 소스 루트로 사용할 수 없다. 다른 표기의 경로가 실제로 같은 디렉터리를 가리키거나 디렉터리 범위가 겹쳐도 변환을 거부한다.
+
+출력 레이아웃에는 모듈 식별자와 경로만 담는다. 호출자는 원래 선언의 출처와 상태, 저장소·커밋·빌드의 대응 관계를 별도 근거로 보존한다. [사용 방법](../../tools/build_inventory/README.md#explicit-evaluated-source-root-bridge-151)
