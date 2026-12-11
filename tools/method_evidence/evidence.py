@@ -18,6 +18,8 @@ RESOURCE_KEYS["configSha256"] = "jjamtong.config.sha256"
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 IDENTIFIER = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 MAX_BYTES = 10 * 1024 * 1024
+TRACE_RECORD_LIMIT = 100
+TRACE_CANDIDATE_LIMIT = 10000
 
 
 def digest(value):
@@ -224,7 +226,87 @@ def read_otlp(path):
             "policy": "allowlist-v1; arguments, return bodies, SQL, URL, events and exception messages discarded"}
 
 
-def query(index, collection, trace_id, telemetry_config=None, per_trace_limit=100):
+def _scope_rejection(resource, identity, telemetry_config):
+    try:
+        observed = build_identity(resource)
+    except ValueError:
+        return "MISSING_BUILD_IDENTITY"
+    if observed != identity:
+        return "BUILD_IDENTITY_MISMATCH"
+    config = resource.get("configSha256")
+    if not isinstance(config, str) or not HEX64.fullmatch(config):
+        return "MISSING_CAPTURE_TELEMETRY_CONFIG"
+    if config != telemetry_config:
+        return "TELEMETRY_CONFIG_MISMATCH"
+    return None
+
+
+def method_trace_candidates(index, collection, analyzer, key, telemetry_config, limit, offset):
+    """Find Trace IDs whose scoped, deduplicated detail can show this method."""
+    def response(status, reasons, counts=None):
+        counts = counts or {}
+        ids = sorted(counts)[:TRACE_CANDIDATE_LIMIT]
+        return {"status": status, "reasons": sorted(reasons),
+                "traces": [{"traceId": trace_id, "matchingSpanRecords": counts[trace_id]}
+                           for trace_id in ids[offset:offset + limit]],
+                "hasMore": len(ids) > offset + limit, "offset": offset, "limit": limit}
+
+    if not any(method_key(item) == key for item in index["staticEvidence"][analyzer]["methods"]):
+        return response("UNRESOLVED", {"METHOD_NOT_INDEXED"})
+    if collection is None:
+        return response("UNRESOLVED", {"TRACE_CAPTURE_NOT_CONFIGURED"})
+    if not isinstance(telemetry_config, str) or not HEX64.fullmatch(telemetry_config):
+        return response("UNRESOLVED", {"MISSING_TELEMETRY_CONFIG"})
+    name = key[1:3]
+    possible = {method_key(item) for item in index["methods"] if (item["class"], item["name"]) == name}
+    if possible != {key}:
+        reason = "AMBIGUOUS_CODE_SYMBOL" if len(possible) > 1 else "METHOD_NOT_INDEXED"
+        return response("UNRESOLVED", {reason})
+
+    collection_reasons = set(collection["collectionReasons"])
+    scope_reasons, seen, conflicts = set(), {}, set()
+    counts = {}
+    for item in collection["spans"]:
+        matches_name = (item["class"], item["method"]) == name
+        rejection = _scope_rejection(item["resource"], index["buildIdentity"], telemetry_config)
+        if rejection:
+            if matches_name:
+                scope_reasons.add(rejection)
+            continue
+        trace_id, span_id = item["traceId"], item["spanId"]
+        trace_spans = seen.setdefault(trace_id, {})
+        previous = trace_spans.get(span_id)
+        if previous is not None:
+            if previous != item:
+                conflicts.add(trace_id)
+                if matches_name or (previous["class"], previous["method"]) == name:
+                    collection_reasons.add("CONFLICTING_SPAN_REPLAY")
+            continue
+        trace_spans[span_id] = item
+        if matches_name:
+            if len(trace_spans) <= TRACE_RECORD_LIMIT:
+                counts[trace_id] = counts.get(trace_id, 0) + 1
+            else:
+                collection_reasons.add("PER_TRACE_RECORD_LIMIT")
+
+    for trace_id in conflicts & counts.keys():
+        del counts[trace_id]
+        collection_reasons.add("CONFLICTING_SPAN_REPLAY")
+
+    if len(counts) > TRACE_CANDIDATE_LIMIT:
+        collection_reasons.add("TRACE_CANDIDATE_LIMIT")
+    reasons = collection_reasons | scope_reasons
+    if counts:
+        return response("PARTIAL" if reasons else "MATCHED", reasons, counts)
+    unknown_scope = {"MISSING_BUILD_IDENTITY", "MISSING_CAPTURE_TELEMETRY_CONFIG"}
+    if collection_reasons or scope_reasons & unknown_scope:
+        return response("UNRESOLVED", reasons)
+    if scope_reasons:
+        return response("MISMATCH", scope_reasons)
+    return response("EMPTY", {"NO_MATCHING_SPANS"})
+
+
+def query(index, collection, trace_id, telemetry_config=None, per_trace_limit=TRACE_RECORD_LIMIT):
     if not valid_id(trace_id, 32) or not isinstance(per_trace_limit, int) or per_trace_limit < 1:
         raise ValueError("Invalid trace ID or collection limit")
     if index is None:
@@ -241,16 +323,12 @@ def query(index, collection, trace_id, telemetry_config=None, per_trace_limit=10
     for item in collection["spans"]:
         if item["traceId"] != trace_id:
             continue
-        try:
-            identity = build_identity(item["resource"])
-        except ValueError:
-            rejected.append({"spanId": item["spanId"], "reason": "MISSING_BUILD_IDENTITY"})
-            continue
-        if identity != index["buildIdentity"]:
-            rejected.append({"spanId": item["spanId"], "reason": "BUILD_IDENTITY_MISMATCH"})
-            continue
-        if item["resource"].get("configSha256") != telemetry_config:
-            rejected.append({"spanId": item["spanId"], "reason": "TELEMETRY_CONFIG_MISMATCH"})
+        rejection = _scope_rejection(item["resource"], index["buildIdentity"], telemetry_config)
+        if rejection:
+            # Preserve the existing detail response's reason codes.
+            if rejection == "MISSING_CAPTURE_TELEMETRY_CONFIG":
+                rejection = "TELEMETRY_CONFIG_MISMATCH"
+            rejected.append({"spanId": item["spanId"], "reason": rejection})
             continue
         span_id = item["spanId"]
         if span_id in seen:

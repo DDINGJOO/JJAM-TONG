@@ -166,6 +166,19 @@ class EvidenceWorkspace:
                 "source": "startup-file-capture" if self.collection is not None else "not-configured",
                 "collectionReasons": self.collection["collectionReasons"] if self.collection else []}
 
+    def method_traces(self, params):
+        keys = ("module", "class", "name", "descriptor")
+        self._only(params, {"run_id", "index_sha256", "analyzer", "limit", "offset", *keys})
+        ref, analyzer = self._ref(params), self._analyzer(params)
+        root = tuple(params[key] for key in keys)
+        result = self.reader.method_traces(ref, self.collection, analyzer, root, self.telemetry_config, *page(params))
+        if result is None:
+            raise MissingHistory("History not collected")
+        result.update(ref=asdict(ref), analyzer=analyzer, method=root,
+                      source="startup-file-capture" if self.collection is not None else "not-configured",
+                      symbolResolutionPolicy="unique-class-and-name-in-index")
+        return result
+
     def trace(self, params):
         self._only(params, {"run_id", "index_sha256", "trace_id"})
         ref, trace_id = self._ref(params), params["trace_id"]

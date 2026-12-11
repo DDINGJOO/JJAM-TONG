@@ -5,12 +5,13 @@
     snapshots: [], snapOffset: 0, snapMore: false, ref: null, ready: false,
     analyzer: 'wala', methods: [], methodOffset: 0, methodMore: false,
     method: null, inspected: null, traces: [], traceOffset: 0, traceMore: false,
+    methodTraceOffset: 0, methodTraceBusy: false,
     traceId: null, graphScale: 1, graphCenter: [0, 0], graphBounds: [800, 480], graphRoot: null,
     rev: {}, controllers: {}
   };
   let methodTimer;
   const endpoints = Object.fromEntries(
-    ['snapshots', 'snapshot', 'methods', 'graph', 'traces', 'trace', 'context']
+    ['snapshots', 'snapshot', 'methods', 'graph', 'method-traces', 'traces', 'trace', 'context']
       .map(name => [name, '/api/' + name])
   );
   const reasons = {
@@ -26,10 +27,28 @@
     PARENT_EXTERNAL_OR_NOT_COLLECTED: '수집 범위 밖이거나 수집되지 않은 부모가 있어요',
     BUILD_IDENTITY_MISMATCH: '실행 기록의 빌드가 선택한 분석본과 달라요',
     TELEMETRY_CONFIG_MISMATCH: '실행 기록의 계측 설정이 달라요',
+    MISSING_TELEMETRY_CONFIG: '대조할 계측 설정이 없어요',
+    MISSING_CAPTURE_TELEMETRY_CONFIG: '실행 기록에서 계측 설정을 확인할 수 없어요',
+    MISSING_BUILD_IDENTITY: '일부 실행 기록의 정확한 빌드를 확인할 수 없어요',
+    METHOD_NOT_INDEXED: '선택한 분석기에 이 메서드의 식별자가 없어요',
+    AMBIGUOUS_CODE_SYMBOL: '같은 클래스와 메서드 이름에 해당하는 식별자가 여러 개예요',
     NO_MATCHING_SPANS: '이 조건에 일치하는 실행 구간이 없어요',
     TRACE_CAPTURE_NOT_CONFIGURED: '실행 기록 파일이 설정되지 않았어요',
     INVALID_SPAN_TIMESTAMP: '시작·종료 시간이 없거나 올바르지 않은 기록이 있어요',
-    PER_TRACE_RECORD_LIMIT: '한 Trace의 기록 상한에 도달했어요'
+    INVALID_SPAN_ID: '올바르지 않은 실행 구간 식별자가 있어요',
+    DUPLICATE_RESOURCE_ATTRIBUTE: '수집된 리소스의 속성이 중복된 기록이 있어요',
+    DUPLICATE_SPAN_ATTRIBUTE: '수집된 실행 구간의 속성이 중복된 기록이 있어요',
+    CONFLICTING_SPAN_REPLAY: '같은 실행 구간 식별자로 서로 다른 기록이 들어왔어요',
+    OUTPUT_BYTE_LIMIT: '실행 기록 수집 용량 상한에 도달했어요',
+    PER_TRACE_RECORD_LIMIT: '한 Trace의 기록 상한에 도달했어요',
+    TRACE_CANDIDATE_LIMIT: '한 메서드에서 조회할 수 있는 Trace 후보 수의 상한에 도달했어요'
+  };
+  const methodTraceMessages = {
+    MATCHED: '선택한 메서드와 일치하는 Trace를 찾았어요.',
+    PARTIAL: '수집 범위나 메서드 식별에 제한이 있어요.',
+    EMPTY: '이번 캡처에서 일치하는 실행 구간을 찾지 못했어요.',
+    UNRESOLVED: '이 메서드의 실행 근거를 확인할 수 없어요.',
+    MISMATCH: '선택한 분석본과 일치하는 실행 버전을 확인할 수 없어요.'
   };
   function el(tag, props = {}, children = []) {
     const node = document.createElement(tag);
@@ -187,12 +206,13 @@
     invalidate('graph');
     state.method = null;
     state.inspected = null;
+    resetMethodTraces();
     state.graphRoot = null;
     $('graphLayer').replaceChildren();
     $('graphNotes').replaceChildren();
     $('graphCounts').textContent = '';
     $('graphTitle').textContent = '호출 후보 그래프';
-    $('methodDetail').hidden = true;
+    $('methodSelection').hidden = true;
     raw('graphRaw', null);
     status('graphState', message);
   }
@@ -285,18 +305,91 @@
         el('strong', { text: classLabel(method[1]) + '.' + method[2] }),
         el('small', { text: readableDescriptor(method[3]) })
       ]);
-      button.addEventListener('click', () => selectMethod(method));
+      button.addEventListener('click', () => selectMethod(method, document.activeElement === button));
       return button;
     }));
   }
-  function selectMethod(method) {
+  function selectMethod(method, restoreFocus = false) {
     state.method = method;
-    state.inspected = method;
+    inspectMethod(method);
     renderMethods();
+    if (restoreFocus) $('methodList').querySelector('.active')?.focus({ preventScroll: true });
     $('graphTitle').textContent = classLabel(method[1]) + '.' + method[2];
-    $('symbolDetail').textContent = fullSymbol(method);
-    $('methodDetail').hidden = false;
     loadGraph();
+  }
+  function inspectMethod(method) {
+    if (exactSymbol(state.inspected) !== exactSymbol(method)) resetMethodTraces();
+    state.inspected = method;
+    $('selectedMethodLabel').textContent = classLabel(method[1]) + '.' + method[2] + readableDescriptor(method[3]);
+    $('symbolDetail').textContent = fullSymbol(method);
+    $('methodSelection').hidden = false;
+  }
+  function setMethodTraceBusy(busy) {
+    state.methodTraceBusy = busy;
+    for (const id of ['findMethodTraces', 'moreMethodTraces']) $(id).setAttribute('aria-disabled', String(busy));
+  }
+  function resetMethodTraces() {
+    invalidate('method-traces');
+    state.methodTraceOffset = 0;
+    setMethodTraceBusy(false);
+    $('methodTraceResults').hidden = true;
+    $('methodTraceList').replaceChildren();
+    $('methodTraceSource').textContent = '';
+    $('moreMethodTraces').hidden = true;
+    status('methodTraceState', '');
+  }
+  async function loadMethodTraces(more = false) {
+    if (!state.ready || !state.inspected || state.methodTraceBusy || (more && $('moreMethodTraces').hidden)) return;
+    const [module, clazz, name, descriptor] = state.inspected;
+    if (!more) resetMethodTraces();
+    const revision = begin('method-traces');
+    setMethodTraceBusy(true);
+    $('methodTraceResults').hidden = false;
+    status('methodTraceState', '이 메서드의 Trace를 조회하는 중…', 'loading');
+    try {
+      const data = await get('method-traces', { ...refParams(), analyzer: state.analyzer, module,
+        class: clazz, name, descriptor, limit: 20, offset: state.methodTraceOffset });
+      if (!current('method-traces', revision)) return;
+      renderMethodTracePage(data);
+    } catch (error) {
+      if (current('method-traces', revision) && error.name !== 'AbortError')
+        status('methodTraceState', error.message + ' 다시 조회할 수 있어요.', 'error');
+    } finally {
+      if (current('method-traces', revision)) setMethodTraceBusy(false);
+    }
+  }
+  function renderMethodTracePage(data) {
+    const list = $('methodTraceList');
+    const more = $('moreMethodTraces');
+    const linked = data.status === 'MATCHED' || data.status === 'PARTIAL';
+    const candidates = linked ? data.traces : [];
+    if (!linked) list.replaceChildren();
+    const buttons = candidates.map(trace => {
+      const button = el('button', { class: 'trace-item', type: 'button' }, [
+        el('strong', { text: trace.traceId }),
+        el('small', { text: '일치하는 구간 기록 ' + trace.matchingSpanRecords + '개' })
+      ]);
+      button.addEventListener('click', () => {
+        selectTab(tabs.find(tab => tab.dataset.tab === 'trace'));
+        selectTrace(trace.traceId);
+        $('traceTitle').focus();
+      });
+      return button;
+    });
+    list.append(...buttons);
+    state.methodTraceOffset = data.offset + candidates.length;
+    const hasNext = data.hasMore && candidates.length > 0;
+    if (!hasNext && document.activeElement === more) (buttons[0] || $('findMethodTraces')).focus();
+    more.hidden = !hasNext;
+    const summary = [methodTraceMessages[data.status] || '조회 상태를 확인할 수 없어요.'];
+    if (list.childElementCount) summary.push('불러온 Trace ' + list.childElementCount + '개');
+    const details = reasonText(data.reasons.filter(reason => data.status !== 'EMPTY' || reason !== 'NO_MATCHING_SPANS'));
+    if (details) summary.push(details);
+    status('methodTraceState', summary.join(' · '), data.status === 'MISMATCH' ? 'error' : '');
+    $('methodTraceSource').textContent = data.source === 'startup-file-capture'
+      ? '서버 시작 시 읽은 로컬 캡처에 포함된 실행만 확인할 수 있어요.' + (list.childElementCount
+        ? ' 선택한 분석본에서 클래스와 메서드 이름이 가리키는 서명이 하나일 때만 연결해요.' : '')
+      : '';
   }
   async function loadGraph() {
     if (!state.ready || !state.method) return;
@@ -402,10 +495,7 @@
       const inspect = () => {
         layer.querySelectorAll('.selected').forEach(item => item.classList.remove('selected'));
         node.classList.add('selected');
-        $('methodDetail').open = true;
-        state.inspected = method;
-        $('symbolDetail').textContent = fullSymbol(method);
-        $('methodDetail').hidden = false;
+        inspectMethod(method);
       };
       node.addEventListener('click', inspect);
       node.addEventListener('keydown', event => {
@@ -472,13 +562,14 @@
         el('strong', { text: trace.traceId }),
         el('small', { text: '수집 기록 ' + trace.spanRecords + '개' })
       ]);
-      button.addEventListener('click', () => {
-        state.traceId = trace.traceId;
-        renderTraces();
-        loadTrace();
-      });
+      button.addEventListener('click', () => selectTrace(trace.traceId));
       return button;
     }));
+  }
+  function selectTrace(traceId) {
+    state.traceId = traceId;
+    renderTraces();
+    loadTrace();
   }
   function interval(span) {
     try {
@@ -492,6 +583,7 @@
     if (!state.ready || !state.traceId) return;
     const revision = begin('trace');
     $('traceView').replaceChildren();
+    $('traceTitle').textContent = 'Trace ' + state.traceId.slice(0, 12);
     raw('traceRaw', null);
     status('traceState', '선택한 빌드와 실행 기록을 대조하는 중…', 'loading');
     try {
@@ -609,6 +701,8 @@
   $('moreMethods').addEventListener('click', () => loadMethods());
   $('depth').addEventListener('change', loadGraph);
   $('focusRoot').addEventListener('click', () => { if (state.inspected) selectMethod(state.inspected); });
+  $('findMethodTraces').addEventListener('click', () => loadMethodTraces());
+  $('moreMethodTraces').addEventListener('click', () => loadMethodTraces(true));
   $('zoomIn').addEventListener('click', () => { state.graphScale = Math.min(5, state.graphScale * 1.3); transformGraph(); });
   $('zoomOut').addEventListener('click', () => { state.graphScale = Math.max(0.3, state.graphScale / 1.3); transformGraph(); });
   $('zoomFit').addEventListener('click', fitGraph);

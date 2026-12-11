@@ -54,12 +54,25 @@
             </section>
             <section class="graph panel"><div class="section-heading"><div><p class="eyebrow">호출 후보 그래프</p><h3 id="graphTitle">루트 메서드를 선택하세요</h3></div><div class="graph-controls"><label>깊이 <select id="depth"><option>1</option><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option></select></label><button id="zoomOut" class="icon-button" aria-label="축소">−</button><button id="zoomIn" class="icon-button" aria-label="확대">+</button><button id="zoomRoot" class="secondary">시작점</button><button id="zoomFit" class="secondary">전체</button></div></div>
               <div class="legend"><span class="line-key"></span>정적 호출 후보 · 실행 증거 아님 <span id="graphCounts"></span></div><div id="graphState" class="state">그래프를 조회할 메서드를 선택하세요.</div><p id="graphZoomHint" class="helper">메서드를 선택하면 관계를 표시해요.</p><div id="graphViewport" class="graph-viewport" tabindex="0" aria-label="정적 호출 후보 그래프"><svg id="graphSvg" role="group" aria-label="정적 호출 후보 그래프" xmlns="http://www.w3.org/2000/svg"><g id="graphLayer"></g></svg></div>
-              <details id="methodDetail" class="detail" hidden><summary>선택한 메서드의 전체 식별자</summary><div><p class="eyebrow">선택한 심볼</p><code id="symbolDetail"></code></div><button id="focusRoot" class="secondary">이 메서드를 루트로</button></details><div id="graphNotes" class="notices"></div><details class="raw"><summary>그래프 조회 JSON</summary><pre id="graphRaw"></pre></details>
+              <section id="methodSelection" class="detail" aria-labelledby="selectedMethodLabel" hidden>
+                <p id="selectedMethodLabel" class="method-selection-label"></p>
+                <div class="method-actions">
+                  <button id="focusRoot" class="secondary" type="button">이 메서드를 루트로</button>
+                  <button id="findMethodTraces" type="button" aria-controls="methodTraceResults">이 메서드의 Trace 찾기</button>
+                </div>
+                <details id="methodDetail" class="method-identity"><summary>선택한 메서드의 전체 식별자</summary><code id="symbolDetail"></code></details>
+                <div id="methodTraceResults" hidden>
+                  <div id="methodTraceState" class="state" role="status"></div>
+                  <p id="methodTraceSource" class="helper"></p>
+                  <div id="methodTraceList" class="trace-list" role="group" aria-label="메서드와 일치하는 Trace 목록"></div>
+                  <button id="moreMethodTraces" class="secondary" type="button" aria-controls="methodTraceList" hidden>일치하는 Trace 더 보기</button>
+                </div>
+              </section><div id="graphNotes" class="notices"></div><details class="raw"><summary>그래프 조회 JSON</summary><pre id="graphRaw"></pre></details>
             </section>
           </div>
         </section>
         <section id="tracePane" class="pane" hidden><div class="split trace-split"><section class="traces panel"><div class="section-heading"><div><p class="eyebrow">저장된 실행 기록</p><h3>Trace</h3></div></div><p id="traceSource" class="helper">고정된 시작 파일 캡처입니다. 실시간 유입 트래픽이 아닙니다.</p><div id="traceListState" class="state">실행 기록을 불러오는 중…</div><div id="traceList" class="trace-list" role="group" aria-label="실행 기록 목록"></div><button id="moreTraces" class="secondary full" hidden>실행 기록 더 보기</button></section>
-          <section class="trace-detail panel"><div class="section-heading"><div><p class="eyebrow">관측 결과</p><h3 id="traceTitle">실행 기록을 선택하세요</h3></div></div><div id="traceState" class="state">선택한 분석본의 빌드와 실행 기록을 대조합니다.</div><div id="traceView"></div><details class="raw"><summary>Trace 조회 JSON</summary><pre id="traceRaw"></pre></details></section></div></section>
+          <section class="trace-detail panel"><div class="section-heading"><div><p class="eyebrow">관측 결과</p><h3 id="traceTitle" tabindex="-1">실행 기록을 선택하세요</h3></div></div><div id="traceState" class="state">선택한 분석본의 빌드와 실행 기록을 대조합니다.</div><div id="traceView"></div><details class="raw"><summary>Trace 조회 JSON</summary><pre id="traceRaw"></pre></details></section></div></section>
       </div>
     </section>
   </section>

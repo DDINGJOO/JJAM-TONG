@@ -6,7 +6,7 @@ import json
 from typing import Protocol
 
 from tools.method_evidence.evidence import (HEX64, IDENTIFIER, MAX_BYTES, build_identity,
-                                            method_key, query, validate_index)
+                                            method_key, method_trace_candidates, query, validate_index)
 from .validation import validate_schema
 
 ANALYZERS = frozenset({"javaparser", "wala"})
@@ -163,3 +163,9 @@ class EvidenceReader:
 
     def trace(self, ref, collection, trace_id, telemetry_config):
         return query(self._index(ref), collection, trace_id, telemetry_config)
+
+    def method_traces(self, ref, collection, analyzer, root, telemetry_config, limit, offset):
+        index = self._index(ref)
+        if index is None:
+            return None
+        return method_trace_candidates(index, collection, analyzer, symbol(root), telemetry_config, limit, offset)
