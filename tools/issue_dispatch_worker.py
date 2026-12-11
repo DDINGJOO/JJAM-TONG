@@ -34,7 +34,7 @@ def run(config_path):
     env = {key: value for key, value in os.environ.items()
            if key not in {"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"}}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    command = ["codex", "-a", "never", "exec", "--ephemeral", "--sandbox", "workspace-write",
+    command = ["codex", "exec", "-c", 'approval_policy="never"', "--ephemeral", "--sandbox", "workspace-write",
                "--disable", "hooks", "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="xhigh"',
                "-c", "sandbox_workspace_write.network_access=false",
                "--cd", str(workspace), "--output-last-message", str(inputs / (identity + ".last.md")), "-"]
