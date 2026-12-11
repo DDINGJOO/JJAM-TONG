@@ -28,7 +28,7 @@ python3 -m tools.service_analysis.collect \
 | --- | --- |
 | API 탐색 | 지원하는 HTTP 매핑 선언과 진입 메서드를 연결한다. 경로·HTTP 메서드·컨트롤러·모듈로 검색한다. |
 | 메서드 탐색 | 소스 선언을 보존하고 기본 목록에서 생성자·단순 접근자·고립된 비 API 선언을 숨긴다. 전체 보기로 복원한다. 호출 후보가 없는 API는 유지한다. |
-| private 선언 표시 | Java `private` 선언의 화면 표시만 전환하며 플랫폼의 조회 권한은 바꾸지 않는다. 숨긴 선언 수를 표시하며 직접 호출 관계를 새로 만들지 않는다. |
+| private 선언 표시 | Java `private` 선언의 화면 표시만 전환하며 플랫폼의 조회 권한은 바꾸지 않는다. [#167](https://github.com/DDINGJOO/JJAM-TONG/issues/167)에서는 숨긴 선언을 경유하는 정적 후보 관계를 짧은 점선으로 표시한다. 호출 위치 목록에서 경유 경로 하나와 각 호출의 조건을 확인한다. private 메서드 보기를 켜면 조회 범위에 포함된 원래 후보를 다시 볼 수 있다. |
 | 호출 후보 | 깊이·노드·연결 수를 제한해 조회한다. 표시 상한에 따른 생략을 알린다. |
 | 호출 조건 | 호출 위치마다 소스에 명시된 분기 문맥과 위치를 읽는다. 실행 사실을 뜻하지 않는다. |
 
@@ -49,6 +49,7 @@ Repository 선언까지 해석한 관계와 실제 DB 접근은 별개다. Sprin
   tools.service_analysis.test_workspace \
   tools.service_analysis.test_collector_contract \
   tools.evidence_web.test_workspace -v
+node tools/evidence_web/test_graph_view.cjs
 node --check tools/evidence_web/static/service.js
 node --check tools/evidence_web/static/prototype.js
 ```
