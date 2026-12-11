@@ -124,6 +124,16 @@ flowchart LR
 
 이번 작업은 기존 화면의 탐색 흐름을 변경하지 않는다. 실제 화면의 정상·빈 결과·오류·복구·작은 화면 검증은 이 계약을 UI에 연결하는 후속 작업에서 수행한다.
 
+## 배포·실행·인프라 근거 검증
+
+[#21](https://github.com/DDINGJOO/JJAM-TONG/issues/21)은 `BDD-INF-001~006`의 일부 조건을 [합성 입력](../../specs/examples/deployment-runtime-evidence-v1.json)과 [기대 결과](../../specs/examples/deployment-runtime-evidence-expected-v1.json)로 검증한다.
+합성 모델은 서비스·배포 개정·워크로드·Pod·런타임·빌드를 각각 식별한다. 관계에는 출처와 원본 근거, 유효 기간과 그 근거를 알게 된 시점을 보존한다. 사건 시각이 같아도 뒤늦게 도착한 근거의 포함 여부에 따라 조회 결과가 달라진다.
+
+관측 근거로 Pod 또는 워크로드와 실행 인스턴스를 연결한다. 합성 ECS 태스크는 공급원 범위를 포함한 워크로드로 표현한다. 교체된 태스크의 빌드는 해당 태스크에서 확인한 근거로만 연결한다.
+합성 VM의 조회 범위가 완전하고 일치하는 Pod 근거가 없으면 `NO_MATCH_IN_KNOWN_EVIDENCE`를 반환한다. 조회 범위가 불완전하면 `INCOMPLETE`를 반환한다. 노드 사건의 인과관계와 Fargate 호스트 배치 조회는 모델에서 거절한다.
+
+실제 공급자 수집·화면 연동과 요청에서 노드까지의 조회는 후속 범위다. 수집 누락과 권한 제약을 구분하는 응답과 `NOT_APPLICABLE`(해당 없음), `UNRESOLVED`(미해결)를 구조화하는 작업도 남아 있다.
+
 ## 검증과 남은 구현
 
 [BDD-MDL-001~013](../../specs/features/13-evidence-model.feature)은 식별·다대다·시간·근거 종류·충돌·조회 범위·기존 분석 연결을 명세한다. 대응하는 작은 실행 실험의 판정과 기존 합성 PostgreSQL 분석의 읽기 검증은 [결과](../experiments/EVIDENCE-MODEL-RESULTS.md)에 기록한다. Gherkin 파일 자체를 실행하는 수락 테스트와 구분한다.

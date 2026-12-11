@@ -64,7 +64,9 @@ _RULES = {
     RelationKind.DEPLOYS: ({(EntityKind.SERVICE, EntityKind.DEPLOYMENT)}, frozenset({EvidenceMode.DECLARED}), "many"),
     RelationKind.RUNS: ({(EntityKind.DEPLOYMENT, EntityKind.WORKLOAD)}, frozenset({EvidenceMode.DECLARED, EvidenceMode.OBSERVED}), "many"),
     RelationKind.HAS_POD: ({(EntityKind.WORKLOAD, EntityKind.POD)}, frozenset({EvidenceMode.OBSERVED}), "many"),
-    RelationKind.HOSTS_RUNTIME: ({(EntityKind.POD, EntityKind.RUNTIME)}, frozenset({EvidenceMode.OBSERVED}), "many"),
+    # A Kubernetes Pod and an ECS task are both workload-level runtime containers.
+    # Preserve the provider-scoped workload identity instead of inventing a Pod for ECS.
+    RelationKind.HOSTS_RUNTIME: ({(EntityKind.POD, EntityKind.RUNTIME), (EntityKind.WORKLOAD, EntityKind.RUNTIME)}, frozenset({EvidenceMode.OBSERVED}), "many"),
     RelationKind.RUNTIME_USES_BUILD: ({(EntityKind.RUNTIME, EntityKind.MODULE_BUILD)}, frozenset({EvidenceMode.OBSERVED}), "many"),
     RelationKind.RUNTIME_PRIMARY_BUILD: ({(EntityKind.RUNTIME, EntityKind.MODULE_BUILD)}, frozenset({EvidenceMode.DECLARED, EvidenceMode.OBSERVED}), "single"),
     RelationKind.SERVICE_USES_MODULE: ({(EntityKind.SERVICE, EntityKind.MODULE)}, frozenset({EvidenceMode.DECLARED}), "many"),
