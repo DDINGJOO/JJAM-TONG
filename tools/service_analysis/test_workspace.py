@@ -143,7 +143,7 @@ class SourceWorkspaceTest(unittest.TestCase):
                 server.shutdown()
                 thread.join(timeout=3)
 
-    def test_source_cli_serves_demo_notice_stylesheet(self):
+    def test_source_cli_serves_graph_helper_and_demo_stylesheet(self):
         command = [sys.executable, "-m", "tools.service_analysis",
                    "--snapshot", str(self.path), "--port", "0"]
         with subprocess.Popen(command, cwd=Path(__file__).resolve().parents[2],
@@ -159,6 +159,13 @@ class SourceWorkspaceTest(unittest.TestCase):
                 self.assertTrue(line.startswith("Source analysis: "), line)
                 service_url = line.removeprefix("Source analysis: ")
                 origin = service_url.removesuffix("/service-analysis")
+                with urlopen(service_url, timeout=3) as response:
+                    html = response.read()
+                    self.assertIn(b'<script src="/graph-view.js">', html)
+                    self.assertLess(html.index(b'"/graph-view.js"'), html.index(b'"/service.js"'))
+                with urlopen(origin + "/graph-view.js", timeout=3) as response:
+                    self.assertEqual(response.headers.get_content_type(), "text/javascript")
+                    self.assertIn(b"projectGraph", response.read())
                 with urlopen(origin + "/demo", timeout=3) as response:
                     self.assertIn(b'href="/app.css"', response.read())
                 with urlopen(origin + "/app.css", timeout=3) as response:

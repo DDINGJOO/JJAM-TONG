@@ -14,6 +14,7 @@ def main():
               if k in ("/demo", "/demo-entry.js", "/prototype.js", "/prototype.css", "/app.css")}
     assets.update({"/": ("service.html", "text/html; charset=utf-8"),
                    "/service-analysis": ("service.html", "text/html; charset=utf-8"),
+                   "/graph-view.js": ("graph-view.js", "text/javascript; charset=utf-8"),
                    "/service.js": ("service.js", "text/javascript; charset=utf-8"),
                    "/service.css": ("service.css", "text/css; charset=utf-8")})
     routes = {"/api/service/" + name: name for name in ("summary", "endpoints", "methods", "method", "graph")}
