@@ -43,8 +43,8 @@
       ['kind',method.kind],['incoming',method.incoming],['outgoing',method.outgoing],
       ['flags',[method.abstract&&'abstract',method.static&&'static'].filter(Boolean).join(', ')||'—'],
       ['noise',(method.noiseReasons||[]).join(', ')||'—']];
-    if (mapping) details.unshift(['API 매핑',mapping]);
-    $('detailList').replaceChildren(...details.map(([key,value])=>el('div',{},[el('dt',{text:key}),el('dd',{text:value})])));
+    if (mapping) details.unshift(['API 매핑',mapping,{style:'grid-column:1 / -1'}]);
+    $('detailList').replaceChildren(...details.map(([key,value,props={}])=>el('div',props,[el('dt',{text:key}),el('dd',{text:value})])));
     $('identifier').textContent=JSON.stringify({id:method.id,signature:method.signature,path:method.path,line:method.line},null,2);
     renderList(state.tab);
     notices($('graphNotes'),diagnostics);
