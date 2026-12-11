@@ -19,6 +19,8 @@
 
 [공통 운영 계약](../engineering/AGENT-ORCHESTRATION.md)은 Codex·Claude의 작업 배정, 근거 기록, 문서화와 완료 판정을 연결한다. [병렬 개발·SRE 평가 스토리 #86](https://github.com/DDINGJOO/JJAM-TONG/issues/86)에서 스킬·훅과 평가 작업을 추적한다. 구현자는 담당 결과를 검증하고, 독립 평가자는 구현된 사람 화면과 에이전트 조회를 각각 사용해 문제를 재현한다. 아직 제공하지 않는 경로는 미지원 상태와 평가 한계를 기록한다. 조율자는 중복 이슈를 확인하고 영향·근거·재검증 조건을 갖춘 후속 티켓으로 연결한다.
 
+정상 조회에서 착수할 하위 이슈가 없을 때 남기는 PM 검토용 기록과 중단 처리 기준은 [개인 이슈의 로컬 예약 실행](../engineering/ISSUE-AUTOMATION.md)에서 확인한다. [인계 기록 검증 #204](https://github.com/DDINGJOO/JJAM-TONG/issues/204)
+
 ## 어떤 이야기를 어디에 남기는가
 
 | 기록할 내용 | 원본 위치 | 연결할 근거 |

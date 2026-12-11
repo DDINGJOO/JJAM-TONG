@@ -117,3 +117,25 @@ python3 tools/agent_workflow.py bind --manifest .local/agent-workflow/run.json -
 확인은 태스크·소유 범위를 각각 최대 128개, 해시 대상 파일을 최대 512개·4 MiB로 제한하고 시간 예산을 둔다. Git·로컬 실행 기록·빌드 캐시는 제외하며 심볼릭 링크를 소유 범위로 사용하지 않는다. 상한을 넘으면 범위를 좁히고 검증을 다시 수행한다. 전체 저장소를 매번 해시하는 용도로 사용하지 않는다.
 
 설정 형식은 [Codex 훅](https://learn.chatgpt.com/docs/hooks)·[스킬](https://learn.chatgpt.com/docs/build-skills), [Claude 훅](https://code.claude.com/docs/en/hooks)·[스킬](https://code.claude.com/docs/en/skills)의 공식 문서를 기준으로 확인한다. 클라이언트의 실제 발견·실행 확인과 Python 어댑터 계약 시험은 서로 다른 검증으로 기록한다.
+
+## 개선 작업의 제한된 실행
+
+[개선 실행기](../../tools/improvement_runner.py)는 조율자가 로컬에서 작성한 명세 `jjamtong.improvement-run.v1`을 실행하고 결과를 보관한다.
+작업에는 `id`, `ticket`, `owner`, `scopes`, `dependencies`, `argv`, `input_key`, `input_revision`, `input_fingerprint`를 적는다.
+작업 종류(`kind`)는 기본값 `implementation`과 `review`를 지원한다. 검토 작업에는 구현 작업을 선행 조건으로 지정한다.
+`validation_argv`로 별도 검사 명령을 지정할 수 있다. 작업 폴더나 실행 환경의 변경이 결과에 영향을 주면 명세 작성자가 `input_fingerprint`를 갱신한다.
+
+```sh
+python3 tools/improvement_runner.py run \
+  --manifest .local/improvement/manifest.json \
+  --state-dir .local/improvement/state --dry-run
+python3 tools/improvement_runner.py status --state-dir .local/improvement/state
+```
+
+한 번의 실행은 최대 45분, 개별 명령은 최대 600초의 실행 예산을 쓴다. 프로세스 종료와 기록에는 별도 시간이 걸릴 수 있다.
+작업은 최대 세 개를 받으며, 동시에 구현 최대 두 개와 검토 최대 한 개를 실행한다. 같은 범위를 쓰는 작업은 의존 관계로 순서를 지정한다.
+실행기의 범위 선언과 프로세스 그룹은 작업 충돌 검사와 정리에 사용한다. 호출자는 운영체제 권한과 실행할 명령을 따로 관리한다.
+이전 실행의 종료를 확인할 수 없으면 `recovery_needed`를 기록한다. 조율자가 남은 프로세스와 작업 근거를 확인한 뒤 복구를 결정한다.
+
+[이슈 연결 도구](ISSUE-AUTOMATION.md)는 명시된 GitHub 계정으로 이슈를 읽는다.
+착수할 하위 이슈가 없으면 안정된 조회 결과를 PM 검토용 로컬 기록에 남긴다.
