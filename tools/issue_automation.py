@@ -560,12 +560,12 @@ def precheck(config, client=None, check_lock=True):
     return checked
 
 
-def _check_queue(config, client):
+def _check_queue(config, client, *, include_scope_proof=False):
     """Return the decision, its issue snapshot, and any prepared task."""
     state = runner.read_state(Path(config["state_dir"]) / "runner")
     issues = _open_issues(client, config)
     if "dispatch_base_ref" in config:
-        return _check_dispatch(config, client, state, issues)
+        return _check_dispatch(config, client, state, issues, include_scope_proof=include_scope_proof)
     issue, unresolved = _select_open_issue(client, config, state, issues)
     if issue is None:
         if _blocked_recovery(state):
@@ -627,6 +627,23 @@ def _dispatch_dependencies(client, config, issue, *, before_page=None):
             or summary["blocked_by"] != blocked):
         _fail("GitHub dependency summary does not match")
     return blocked, sorted(proof.items())
+
+
+def _dispatch_prerequisites(config, client, issue, *, before_page=None):
+    if set(_dispatch_assignees(issue)) - {config["gh_account"].casefold()}:
+        return "another_owner", None
+    children = []
+    leaf = _is_leaf(client, config, issue, children, before_page=before_page)
+    if leaf is None:
+        _fail("incomplete GitHub sub-issue data")
+    if not leaf:
+        return "open_sub_issues", None
+    blocked, dependencies = _dispatch_dependencies(client, config, issue, before_page=before_page)
+    if blocked:
+        return "open_dependencies", None
+    if not _valid_issue_number(issue.get("id")):
+        _fail("incomplete GitHub issue identity")
+    return None, [children, dependencies]
 
 
 def _roadmap_summary(issue):
@@ -743,13 +760,12 @@ def _roadmap_review(config, leaves, blocked, reasons, issues, topology):
             **{key: {"count": len(rows), "issues": rows[:MAX_PM_HANDOFF_REFS]} for key, rows in groups.items()}}
 
 
-def _check_dispatch(config, client, state, issues):
-    """Read-only PM decision. One local reservation fences each approved ticket."""
+def _dispatch_reservations(config, state, open_issues):
+    """Read repository reservations and apply the common recovery fence."""
     outer = Path(config["state_dir"]) / "issue-automation"
     if _blocked_recovery(state):
-        return {"ok": True, "status": "skipped", "reason": "recovery_required"}, issues, None
-    reasons, pending, reserved_scopes, held = {}, {}, {}, set()
-    open_issues = {issue["number"]: issue for issue in _open_queue(issues)}
+        return None, {"ok": True, "status": "skipped", "reason": "recovery_required"}
+    reservations = {}
     repository = (config["repository_owner"] + "/" + config["repository_name"]).casefold()
     for saved in dispatch.reservations(outer):
         if saved["repository"] != repository:
@@ -759,12 +775,26 @@ def _check_dispatch(config, client, state, issues):
         marker = outer / "inputs" / (saved["input_identity"] + ".started.json")
         if ((history is None and os.path.lexists(marker))
                 or (history and history["state"] in {"running", "recovery_needed"})):
-            return {"ok": True, "status": "skipped", "reason": "recovery_required", "issue": number}, issues, None
+            return None, {"ok": True, "status": "skipped", "reason": "recovery_required", "issue": number}
         issue = open_issues.get(number)
         if issue is None:
             continue
         if issue.get("id") != saved["issue_id"]:
             _fail("dispatch reservation issue identity changed")
+        reservations[number] = saved
+    return reservations, None
+
+
+def _check_dispatch(config, client, state, issues, *, include_scope_proof=False):
+    """Read-only PM decision. One local reservation fences each approved ticket."""
+    outer = Path(config["state_dir"]) / "issue-automation"
+    open_issues = {issue["number"]: issue for issue in _open_queue(issues)}
+    reservations, recovery = _dispatch_reservations(config, state, open_issues)
+    if recovery is not None:
+        return recovery, issues, None
+    reasons, pending, reserved_scopes, held = {}, {}, {}, set()
+    for number, saved in reservations.items():
+        history = state["history"].get(saved["task_identity"])
         reserved_scopes[number] = [Path(path) for path in saved["scopes"]]
         if history is None:
             pending[number] = saved
@@ -795,29 +825,17 @@ def _check_dispatch(config, client, state, issues):
                    for owned in other_paths for requested in map(Path, scopes)):
                 reasons[number] = "scope_owned_by_open_dispatch"
                 continue
-            if set(_dispatch_assignees(issue)) - {config["gh_account"].casefold()}:
-                reasons[number] = "another_owner"
+            reason, evidence = _dispatch_prerequisites(config, client, issue, before_page=before_page)
+            if reason is not None:
+                reasons[number] = reason
                 continue
-            child_proof = []
-            leaf = _is_leaf(client, config, issue, child_proof, before_page=before_page)
-            if leaf is None:
-                _fail("incomplete GitHub sub-issue data")
-            if not leaf:
-                reasons[number] = "open_sub_issues"
-                continue
-            blocked, proof = _dispatch_dependencies(client, config, issue, before_page=before_page)
-            if blocked:
-                reasons[number] = "open_dependencies"
-                continue
-            if not _valid_issue_number(issue.get("id")):
-                _fail("incomplete GitHub issue identity")
             base = dispatch.base_commit(config["source_root"], config["dispatch_base_ref"])
             try:
                 dispatch.verify_base_scopes(config["source_root"], scopes, base, **_dispatch_limits(config))
             except ValueError:
                 reasons[number] = "scope_not_supported_at_base"
                 continue
-            evidence = [child_proof, proof]
+            proof = evidence[1]
             ancestry = None
             if paths is not None:
                 ancestry = _roadmap_ancestry(client, config, open_issues, paths[number], before_page, verified_links)
@@ -841,6 +859,8 @@ def _check_dispatch(config, client, state, issues):
                         "dispatch_base": base, "prerequisite_sha256": prerequisite_proof,
                         "dependencies": [entry for _, entry in proof[:MAX_PM_HANDOFF_REFS]],
                         "dependency_count": len(proof)}
+            if include_scope_proof:
+                decision["scope_prerequisite_sha256"] = _digest(evidence[:2])
             if ancestry is not None:
                 decision["roadmap_ancestry"] = ancestry
             return decision, issues, prepared
