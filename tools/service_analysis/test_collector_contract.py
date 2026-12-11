@@ -13,8 +13,166 @@ REPO = Path(__file__).resolve().parents[2]
 JAVA_HOME = Path(os.environ.get("JJAMTONG_TEST_JAVA_HOME", "/Library/Java/JavaVirtualMachines/amazon-corretto-21.jdk/Contents/Home"))
 
 
+class LegacyPositionContractTests(unittest.TestCase):
+    def test_legacy_snapshot_preserves_uncollected_lines_and_omitted_guard_position(self):
+        path = "generated sources/src/main/java/report/Summary.java"
+        condition = {"kind": "if", "expression": "available", "branch": "then"}
+        method = {"id": "old-method", "className": "report.Summary", "name": "build",
+                  "signature": "()", "path": path, "line": 0, "kind": "method"}
+        call = {"id": "old-method:call:0:0", "source": "old-method", "target": "old-method",
+                "path": path, "line": 0, "resolution": "SOURCE_DECLARATION", "conditions": [condition]}
+        snapshot = {
+            "schema": "jjamtong.service-source.v1", "metrics": {"failedFiles": 0},
+            "methods": [method], "calls": [call],
+            "edges": [{"source": "old-method", "target": "old-method",
+                       "sites": [{"line": 0, "conditions": [condition]}]}],
+            "endpoints": [{"id": "old-route", "handlerId": "old-method", "httpMethod": "GET",
+                           "path": "/summary", "module": "generated sources", "source": {"path": path, "line": 0}}],
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "legacy.json"
+            output.write_text(json.dumps(snapshot), encoding="utf-8")
+            workspace = SourceWorkspace(output)
+            detail = workspace.method({"id": "old-method"})
+            self.assertEqual(detail["method"]["line"], 0)
+            self.assertEqual(detail["calls"], [call])
+            self.assertEqual(workspace.endpoints({})["items"][0]["source"], {"path": path, "line": 0})
+            self.assertEqual(workspace.graph({"method_id": "old-method"})["edges"], snapshot["edges"])
+
+
 @unittest.skipUnless((JAVA_HOME / "bin/javac").is_file(), "An explicit JDK 21 installation is required")
 class CollectorContractTests(unittest.TestCase):
+    def test_stacked_mappings_do_not_invent_routes_or_positions(self):
+        sources = {
+            "packages/timing/src/main/java/calendars/DayPlans.java": """package calendars;
+import org.springframework.web.bind.annotation.*;
+@RequestMapping("/ledger")
+class DayPlans {
+    @GetMapping("/morning")
+    @PostMapping("/evening")
+    void stackedHandler() {}
+
+    @RequestMapping(path={"/preview", "/review"}, method={RequestMethod.GET, RequestMethod.PUT})
+    void supportedHandler() {}
+}
+""",
+            "src/main/java/warehouse/Reserve.java": """package warehouse;
+// The source collector parses declarations even if a build would reject duplicate annotations.
+@org.springframework.web.bind.annotation.RequestMapping("/north")
+@org.springframework.web.bind.annotation.RequestMapping("/south")
+class Reserve {
+    @org.springframework.web.bind.annotation.DeleteMapping("/allocation")
+    void stackedControllerHandler() {}
+}
+""",
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "app"
+            for relative, source in sources.items():
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(source, encoding="utf-8")
+            output = Path(temp) / "snapshot.json"
+            run = subprocess.run(
+                ["python3", "-m", "tools.service_analysis.collect", "--source", str(root),
+                 "--output", str(output), "--java-home", str(JAVA_HOME), "--deadline", "40"],
+                cwd=REPO, text=True, capture_output=True, timeout=80,
+            )
+            self.assertEqual(run.returncode, 0, run.stderr[-2000:])
+            snapshot = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(snapshot["metrics"]["failedFiles"], 0)
+            self.assertCountEqual([method["name"] for method in snapshot["methods"]],
+                                  ["stackedHandler", "stackedControllerHandler", "supportedHandler"])
+            self.assertCountEqual(
+                [(route["httpMethod"], route["path"], route["source"]["line"]) for route in snapshot["endpoints"]],
+                [(verb, f"/ledger/{path}", 9) for verb in ("GET", "PUT") for path in ("preview", "review")],
+            )
+            limits = {limit["code"]: limit["count"] for limit in snapshot["limitations"]}
+            self.assertEqual(limits.get("ROUTE_MULTIPLE_MAPPINGS_UNSUPPORTED"), 2)
+
+    def test_exact_source_positions_keep_legacy_method_identity_after_line_moves(self):
+        fixtures = [
+            (
+                "src/main/java/tender/Intake.java", "root", "tender.Intake",
+                '''package tender;
+import org.springframework.web.bind.annotation.*;
+class Intake {
+    @Deprecated
+    @PostMapping("/submit")
+    boolean submit(boolean open) {
+        if (
+            open
+        ) return this
+            .approve();
+        return false;
+    }
+    private boolean approve() { return true; }
+}
+''',
+                "submit", "(boolean)", "approve", "/submit", (6, 5, 10, 8, 13), "if", "then",
+            ),
+            (
+                "jobs/pricing engine/src/main/java/catalog/Quotes.java",
+                "jobs/pricing engine", "catalog.Quotes.Handler",
+                '''package catalog;
+class Quotes {
+    @org.springframework.web.bind.annotation.RequestMapping("/quotes")
+    static class Handler {
+        @org.springframework.web.bind.annotation.GetMapping(path="/current")
+        public int
+        quote(boolean fresh) {
+            return fresh
+                ? calculate()
+                : 0;
+        }
+        private int calculate() { return 9; }
+    }
+}
+''',
+                "quote", "(boolean)", "calculate", "/quotes/current", (7, 5, 9, 8, 12), "ternary", "true",
+            ),
+        ]
+        for relative, module, owner, source, entry, signature, target, path, lines, kind, branch in fixtures:
+            with self.subTest(relative=relative), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp) / "app"
+                source_file = root / relative
+                source_file.parent.mkdir(parents=True)
+                entry_key = f"{module}:{owner}#{entry}{signature}@{relative}:0"
+                target_key = f"{module}:{owner}#{target}()@{relative}:0"
+                expected_entry = hashlib.sha256(entry_key.encode()).hexdigest()
+                expected_target = hashlib.sha256(target_key.encode()).hexdigest()
+                positions = []
+                for offset, content in ((0, source), (2, source.replace("\n", "\n\n// move declarations\n", 1))):
+                    source_file.write_text(content, encoding="utf-8")
+                    output = Path(temp) / f"snapshot-{offset}.json"
+                    run = subprocess.run(
+                        ["python3", "-m", "tools.service_analysis.collect", "--source", str(root),
+                         "--output", str(output), "--java-home", str(JAVA_HOME), "--deadline", "40"],
+                        cwd=REPO, text=True, capture_output=True, timeout=80,
+                    )
+                    self.assertEqual(run.returncode, 0, run.stderr[-2000:])
+                    workspace = SourceWorkspace(output)
+                    self.assertEqual(set(workspace.index), {expected_entry, expected_target})
+                    method = workspace.method({"id": expected_entry})
+                    route, = workspace.endpoints({})["items"]
+                    self.assertEqual(route["path"], path)
+                    self.assertEqual(route["handlerId"], expected_entry)
+                    call, = method["calls"]
+                    self.assertEqual(call["target"], expected_target)
+                    edge, = workspace.graph({"method_id": expected_entry})["edges"]
+                    self.assertEqual(edge["target"], expected_target)
+                    site, = edge["sites"]
+                    self.assertEqual((site["line"], site["conditions"]), (call["line"], call["conditions"]))
+                    guard, = call["conditions"]
+                    self.assertEqual((guard["kind"], guard["branch"]), (kind, branch))
+                    self.assertEqual((method["method"]["path"], route["source"]["path"], call["path"]), (relative,) * 3)
+                    positions.append(
+                        (method["method"]["line"], route["source"]["line"], call["line"],
+                         guard.get("line", 0), workspace.index[expected_target]["line"])
+                    )
+
+                self.assertEqual(positions, [lines, tuple(line + 2 for line in lines)])
+
     def test_source_routes_call_identity_and_branch_context(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "app"
