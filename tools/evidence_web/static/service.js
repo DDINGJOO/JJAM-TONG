@@ -3,6 +3,10 @@
   const $ = id => document.getElementById(id), SVG = 'http://www.w3.org/2000/svg';
   const state = { module:'', q:'', tab:'endpoints', focus:'connected', includePrivate:true, endpoints:[], methods:[], endpointOffset:0, methodOffset:0, endpointMore:false, methodMore:false, selected:null, graph:null, graphMethodId:null, selectedEdge:null, scale:1, revisions:{}, controllers:{}, didAutoSelect:false, selectedRoute:null };
   const text = value => value == null ? '—' : String(value), short = value => String(value || '').split('.').pop();
+  function sourceLocation(file, line) {
+    if (Number.isInteger(line) && line>0) return file ? file+':'+line : '소스 줄 '+line;
+    return file ? file+' · 줄 위치 미수집' : '줄 위치 미수집';
+  }
   function el(tag, props={}, children=[]) { const node=document.createElement(tag); Object.entries(props).forEach(([key,value])=>key==='text'?node.textContent=text(value):key==='class'?node.className=value:node.setAttribute(key,value)); node.append(...children); return node; }
   function path(props) { const node=document.createElementNS(SVG,'path'); Object.entries(props).forEach(([key,value])=>node.setAttribute(key,value)); return node; }
   function setState(id, message, type='') { const node=$(id); node.className='list-state '+type; node.textContent=message; }
@@ -20,10 +24,32 @@
   async function loadList(kind, reset) { const methods=kind==='methods', slot=kind+'List', revision=begin(slot), stateId=methods?'methodState':'endpointState'; if (reset) { $(methods?'methodList':'endpointList').replaceChildren(); $(methods?'moreMethods':'moreEndpoints').hidden=true; state[methods?'methods':'endpoints']=[]; state[methods?'methodOffset':'endpointOffset']=0; } retry(kind,false); setState(stateId,'서버에서 검색하는 중…','loading'); try { const data=await api('/api/service/'+kind,listParams(kind,state[methods?'methodOffset':'endpointOffset']),slot); if (!current(slot,revision)) return; const key=methods?'methods':'endpoints'; state[key+'Total']=data.total; state[key].push(...(data.items||[])); state[methods?'methodOffset':'endpointOffset']=(data.offset||0)+(data.items||[]).length; state[methods?'methodMore':'endpointMore']=!!data.hasMore; if (methods) $('hiddenMethods').textContent=(data.hiddenCount?data.hiddenCount+'개 선언을 기본 목록에서 숨겼습니다. ':'')+(state.includePrivate?'private 선언을 포함합니다.':'private 선언을 제외했습니다.'); renderList(kind,data.total); if (kind==='endpoints'&&reset&&!state.didAutoSelect&&state.endpoints[0]) { state.didAutoSelect=true; select(state.endpoints[0]); } } catch (error) { if (current(slot,revision)&&error.name!=='AbortError') { setState(stateId,error.message,'error'); retry(kind,true); } } }
   function renderList(kind,total) { const methods=kind==='methods', items=state[methods?'methods':'endpoints'], list=$(methods?'methodList':'endpointList'); list.replaceChildren(...items.map(item=>methods?methodRow(item):endpointRow(item))); setState(methods?'methodState':'endpointState',!items.length?'조건에 맞는 '+(methods?'메서드':'API')+'가 없습니다.':'총 '+(total??state[kind+'Total']??items.length)+'개 중 '+items.length+'개를 표시합니다.'); $(methods?'moreMethods':'moreEndpoints').hidden=!state[methods?'methodMore':'endpointMore']; }
   function row(cls,item,children) { const button=el('button',{type:'button',class:'result '+cls+((state.selected?.id===item.id||state.selectedRoute?.id===item.id)?' selected':'')},children); button.addEventListener('click',()=>select(item)); return button; }
-  function endpointRow(route) { const handler=route.handlerId?short(route.controller)+' · handler 연결됨':'handler 연결 불가 · 추정하지 않음'; return row('endpoint',route,[el('span',{class:'verb '+(route.resolution==='unresolved'?'unresolved':'').trim(),text:route.httpMethod}),el('span',{},[el('b',{text:route.path}),el('small',{text:handler+' · '+text(route.source?.path)+':'+text(route.source?.line)})]),el('span',{class:'counts',text:route.module})]); }
-  function methodRow(method) { const flags=[method.visibility,method.kind==='constructor'?'constructor':'',method.abstract?'abstract':'',method.static?'static':''].filter(Boolean).join(' · '); return row('method',method,[el('span',{class:'verb',text:method.kind==='constructor'?'new':'ƒ'}),el('span',{},[el('b',{text:short(method.className)+'.'+method.name}),el('small',{text:(flags?flags+' · ':'')+text(method.path)+':'+text(method.line)})]),el('span',{class:'counts',text:'in '+(method.incoming??0)+' · out '+(method.outgoing??0)})]); }
-  async function select(item, preserveRoute=false) { const previousRoute=state.selectedRoute; clearSelection('선택한 선언을 조회하는 중입니다.'); state.selectedRoute=item.httpMethod?item:(preserveRoute?previousRoute:null); const revision=begin('methodDetail'), id=item.handlerId&&item.httpMethod?item.handlerId:item.id; try { if (!id) throw new Error('handler 연결 정보를 사용할 수 없습니다. 메서드를 추정하지 않습니다.'); const data=await api('/api/service/method',{id},'methodDetail'); if (current('methodDetail',revision)) renderDetail(data.method,data.diagnostics||[]); } catch (error) { if (current('methodDetail',revision)&&error.name!=='AbortError') renderDetail(null,[],error.message); } }
-  function renderDetail(method, diagnostics, failure) { if (!method) { $('detailTitle').textContent='선택 정보를 불러올 수 없음'; $('detailSummary').textContent=failure||'메서드 정보가 없습니다.'; return; } state.selected=method; $('detailTitle').textContent=short(method.className)+'.'+method.name; $('detailSummary').textContent=text(method.path)+':'+text(method.line)+' · 정적 선언'; $('detailBody').hidden=false; $('detailList').replaceChildren(...[['module',method.module],['class',method.className],['visibility',method.visibility||'—'],['kind',method.kind],['incoming',method.incoming],['outgoing',method.outgoing],['flags',[method.abstract&&'abstract',method.static&&'static'].filter(Boolean).join(', ')||'—'],['noise',(method.noiseReasons||[]).join(', ')||'—']].map(([key,value])=>el('div',{},[el('dt',{text:key}),el('dd',{text:value})]))); $('identifier').textContent=JSON.stringify({id:method.id,signature:method.signature,path:method.path,line:method.line},null,2); renderList(state.tab); notices($('graphNotes'),diagnostics); loadGraph(method.id); }
+  function endpointRow(route) { const handler=route.handlerId?short(route.controller)+' · handler 연결됨':'handler 연결 불가 · 추정하지 않음'; return row('endpoint',route,[el('span',{class:'verb '+(route.resolution==='unresolved'?'unresolved':'').trim(),text:route.httpMethod}),el('span',{},[el('b',{text:route.path}),el('small',{text:handler+' · '+sourceLocation(route.source?.path,route.source?.line)})]),el('span',{class:'counts',text:route.module})]); }
+  function methodRow(method) { const flags=[method.visibility,method.kind==='constructor'?'constructor':'',method.abstract?'abstract':'',method.static?'static':''].filter(Boolean).join(' · '); return row('method',method,[el('span',{class:'verb',text:method.kind==='constructor'?'new':'ƒ'}),el('span',{},[el('b',{text:short(method.className)+'.'+method.name}),el('small',{text:(flags?flags+' · ':'')+sourceLocation(method.path,method.line)})]),el('span',{class:'counts',text:'in '+(method.incoming??0)+' · out '+(method.outgoing??0)})]); }
+  async function select(item, preserveRoute=false) { const previousRoute=state.selectedRoute; clearSelection('선택한 선언을 조회하는 중입니다.'); state.selectedRoute=item.httpMethod?item:(preserveRoute?previousRoute:null); const revision=begin('methodDetail'), id=item.httpMethod?item.handlerId:item.id; try { if (!id) throw new Error('handler 연결 정보를 사용할 수 없습니다. 메서드를 추정하지 않습니다.'); const data=await api('/api/service/method',{id},'methodDetail'); if (current('methodDetail',revision)) renderDetail(data.method,data.diagnostics||[]); } catch (error) { if (current('methodDetail',revision)&&error.name!=='AbortError') renderDetail(null,[],error.message); } }
+  function renderDetail(method, diagnostics, failure) {
+    const route=state.selectedRoute;
+    const mapping=route ? sourceLocation(route.source?.path,route.source?.line) : null;
+    if (!method) {
+      $('detailTitle').textContent='선택 정보를 불러올 수 없음';
+      $('detailSummary').textContent=(failure||'메서드 정보가 없습니다.')+(mapping?' · API 매핑 '+mapping:'');
+      return;
+    }
+    state.selected=method;
+    $('detailTitle').textContent=short(method.className)+'.'+method.name;
+    $('detailSummary').textContent=sourceLocation(method.path,method.line)+' · 정적 선언';
+    $('detailBody').hidden=false;
+    const details=[['module',method.module],['class',method.className],['visibility',method.visibility||'—'],
+      ['kind',method.kind],['incoming',method.incoming],['outgoing',method.outgoing],
+      ['flags',[method.abstract&&'abstract',method.static&&'static'].filter(Boolean).join(', ')||'—'],
+      ['noise',(method.noiseReasons||[]).join(', ')||'—']];
+    if (mapping) details.unshift(['API 매핑',mapping]);
+    $('detailList').replaceChildren(...details.map(([key,value])=>el('div',{},[el('dt',{text:key}),el('dd',{text:value})])));
+    $('identifier').textContent=JSON.stringify({id:method.id,signature:method.signature,path:method.path,line:method.line},null,2);
+    renderList(state.tab);
+    notices($('graphNotes'),diagnostics);
+    loadGraph(method.id);
+  }
   async function loadGraph(id) { const revision=begin('graph'); state.graphMethodId=id; $('graphTitle').textContent=(state.selectedRoute?state.selectedRoute.httpMethod+' '+state.selectedRoute.path+' · ':'')+'호출 후보 · '+short(state.selected?.className)+'.'+state.selected?.name; setState('graphState','호출 후보를 조회하는 중…','loading'); $('graphNodes').replaceChildren(); $('graphEdges').replaceChildren(); $('callsiteList').replaceChildren(); retry('graph',false); try { const data=await api('/api/service/graph',{method_id:id,depth:4,nodes:80,edges:200},'graph'); if (current('graph',revision)) { state.graph=data; renderGraph(data); } } catch (error) { if (current('graph',revision)&&error.name!=='AbortError') { setState('graphState',error.message,'error'); retry('graph',true); } } }
   function layout(methods,edges,root) { const outgoing=new Map(methods.map(method=>[method.id,[]])); edges.forEach(edge=>outgoing.get(edge.source)?.push(edge.target)); const distance=new Map([[root,0]]), queue=[root]; for(let index=0;index<queue.length;index+=1) (outgoing.get(queue[index])||[]).forEach(target=>{if(!distance.has(target)){distance.set(target,distance.get(queue[index])+1);queue.push(target);}}); let next=Math.max(-1,...distance.values())+1; methods.filter(method=>!distance.has(method.id)).sort((a,b)=>a.id.localeCompare(b.id)).forEach(method=>distance.set(method.id,next++)); const columns=new Map(); methods.forEach(method=>{const col=distance.get(method.id);if(!columns.has(col))columns.set(col,[]);columns.get(col).push(method);}); const positions=new Map(), rows=Math.max(1,...[...columns.values()].map(items=>items.length)); [...columns.entries()].sort(([a],[b])=>a-b).forEach(([col,items])=>items.sort((a,b)=>a.id.localeCompare(b.id)).forEach((method,row)=>positions.set(method.id,{x:28+col*225,y:35+row*110}))); return {positions,width:Math.max(620,columns.size*225+35),height:Math.max(310,rows*110+45)}; }
   function renderGraph(data) {
@@ -70,7 +96,16 @@
       svg.append(path({class:'graph-edge graph-edge-collapsed',d,'marker-end':'url(#private-path-arrow)'}));
     }
     $('privateGraphLegend').hidden=!view.collapsedEdges.length;
-    $('graphNodes').replaceChildren(...view.methods.map(method=>{const point=drawn.positions.get(method.id), root=method.id===data.rootId, node=el('button',{type:'button',class:'graph-node'+(root?' root':'')+(method.id===state.selected?.id?' selected':''),style:'left:'+point.x+'px;top:'+point.y+'px',title:method.className+'.'+method.name+method.signature+' · '+method.path+':'+method.line},[el('b',{text:short(method.className)+'.'+method.name+(root&&method.visibility==='private'?' · root (private 예외)':'')}),el('small',{text:text(method.visibility||'—')+' · 소스 줄 '+text(method.line)})]);node.addEventListener('click',()=>select(method,true));return node;}));
+    $('graphNodes').replaceChildren(...view.methods.map(method=>{
+      const point=drawn.positions.get(method.id), root=method.id===data.rootId;
+      const node=el('button',{type:'button',class:'graph-node'+(root?' root':'')+(method.id===state.selected?.id?' selected':''),
+        style:'left:'+point.x+'px;top:'+point.y+'px',
+        title:method.className+'.'+method.name+method.signature+' · '+sourceLocation(method.path,method.line)},[
+        el('b',{text:short(method.className)+'.'+method.name+(root&&method.visibility==='private'?' · root (private 예외)':'')}),
+        el('small',{text:text(method.visibility||'—')+' · '+sourceLocation(null,method.line)})]);
+      node.addEventListener('click',()=>select(method,true));
+      return node;
+    }));
     renderCallsites(view.edges,view.methods,data.boundaries||[]);
     renderPrivatePaths(view.collapsedEdges,data.methods);
     const limits=view.collapsedTruncated?[{code:'GRAPH_VIEW_LIMIT',message:'화면의 표시 한도에 도달해 일부 관계를 생략했습니다.'}]:[];
@@ -117,9 +152,13 @@
     for (const site of sites) {
       const conditions=site.conditions||[];
       const section=el('section',{class:'site'},[
-        el('strong',{text:(site.path||source?.path||'')+':'+text(site.line)}),
+        el('strong',{text:sourceLocation(site.path||source?.path,site.line)}),
         el('p',{text:conditions.length?'소스에 명시된 분기 문맥입니다. 실제 실행 결과가 아닙니다.':'지원하는 명시적 분기 문맥이 없습니다. 무조건 실행을 뜻하지 않습니다.'})]);
-      for (const condition of conditions) section.append(el('div',{class:'condition',text:text(condition.kind)+' · '+text(condition.branch)+' · '+text(condition.expression)}));
+      for (const condition of conditions) {
+        const description=[text(condition.kind),text(condition.branch),text(condition.expression),
+          sourceLocation(null,condition.line)].join(' · ');
+        section.append(el('div',{class:'condition',text:description}));
+      }
       detail.append(section);
     }
   }
