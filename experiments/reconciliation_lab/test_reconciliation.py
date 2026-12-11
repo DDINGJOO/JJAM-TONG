@@ -1,3 +1,4 @@
+import io
 import json
 import subprocess
 import sys
@@ -6,8 +7,10 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 from .adapters import GitHub, LocalGit, settings
 from .fixtures import Repository
@@ -365,6 +368,126 @@ class ReconciliationTests(unittest.TestCase):
             api.shutdown()
             api.server_close()
             thread.join(timeout=5)
+
+
+class GitHubRetryTests(unittest.TestCase):
+    @staticmethod
+    def response(body, etag=None):
+        response = io.BytesIO(json.dumps(body).encode())
+        response.headers = {"ETag": etag}
+        return response
+
+    @staticmethod
+    def failure(status, headers, message="synthetic failure"):
+        response_headers = Message()
+        for name, value in headers.items():
+            response_headers[name] = value
+        body = io.BytesIO(json.dumps({"message": message}).encode())
+        return urllib.error.HTTPError("https://api.github.com/synthetic", status, "failed", response_headers, body)
+
+    def snapshot_responses(self, revision, tree, path):
+        return [self.response({"sha": revision, "commit": {"tree": {"sha": tree},
+                              "committer": {"date": "2026-11-12T00:00:00Z"}}}, '"' + revision + '"'),
+                self.response({"sha": tree, "truncated": False, "tree": [
+                    {"path": path, "sha": "c" * 40, "type": "blob", "mode": "100644"}]})]
+
+    def test_access_failure_holds_durable_work_until_explicit_resume(self):
+        cases = (
+            (401, "authentication_failed", {"Retry-After": "120"}, "synthetic failure",
+             "org/metrics", "release/v3", "collectors/metrics.py"),
+            (403, "access_denied", {"X-RateLimit-Remaining": "41", "X-RateLimit-Reset": "220"}, "synthetic failure",
+             "group/inventory", "next", "domains/assets/index.kt"),
+            (403, "access_denied", {"Retry-After": "120"}, "Resource not accessible by integration",
+             "team/data", "release/201", "transforms/quantity.sql"),
+            (403, "access_denied", {"Retry-After": "120"}, "Resource not accessible by personal access token",
+             "platform/jobs", "nightly", "models/steps.py"),
+            (403, "access_denied", {"X-GitHub-SSO": "required; url=https://example.invalid/sso",
+                                   "X-RateLimit-Remaining": "0"}, "synthetic failure",
+             "acme/search", "preview", "lib/engine.rs"),
+        )
+        for status, reason, headers, message, repository, ref, path in cases:
+            with self.subTest(status=status, repository=repository), tempfile.TemporaryDirectory() as directory:
+                config = settings((path.split("/")[0] + "/",))
+                source = GitHub(repository, ref=ref, config=config)
+                database = Path(directory) / "github.sqlite"
+                before = self.snapshot_responses("a" * 40, "b" * 40, path)
+                after = self.snapshot_responses("d" * 40, "e" * 40, path)
+                # The denied tree has a new commit ETag that must never replace the confirmed cache.
+                denied = [self.failure(status, headers, message)]
+                if status == 403:
+                    denied.insert(0, self.snapshot_responses("d" * 40, "e" * 40, path)[0])
+                with patch("urllib.request.OpenerDirector.open", side_effect=before + denied + after) as http:
+                    store = Store(database, source.source, config)
+                    try:
+                        store.request()
+                        self.assertEqual(work(store, source, 0)["status"], "published")
+                        confirmed = store.current()
+                        cache = store.state()["cache"]
+                        store.request()
+                        failed = work(store, source, 1)
+                        self.assertEqual((failed["status"], failed["error"], failed["retry_after"]),
+                                         ("failed", reason, None))
+                    finally:
+                        store.close()
+
+                    store = Store(database, source.source, config)
+                    try:
+                        self.assertEqual(store.state()["access_blocked"], 1)
+                        self.assertEqual(store.state()["error"], reason)
+                        request_count = http.call_count
+                        self.assertTrue(store.schedule(2, interval=10))
+                        self.assertEqual(store.request("new-hint", "synthetic"), "accepted")
+                        for now in (2, 62, 122, 10_000):
+                            self.assertEqual(work(store, source, now)["status"], "idle")
+                        self.assertEqual(http.call_count, request_count)
+                        self.assertEqual(store.current(), confirmed)
+                        self.assertEqual(confirmed["files"], {path: "c" * 40})
+                        self.assertEqual(store.state()["checked_at"], 0)
+                        self.assertEqual(store.state()["cache"], cache)
+                        self.assertEqual(store.state()["completed"], 1)
+                        self.assertTrue(store.resume_access())
+                        self.assertFalse(store.resume_access())
+                        self.assertEqual(store.state()["error"], reason)
+                        self.assertEqual(work(store, source, 10_001)["status"], "published")
+                        self.assertEqual(http.call_count, request_count + 2)
+                        self.assertEqual(http.call_args_list[-2].args[0].get_header("If-none-match"),
+                                         '"' + "a" * 40 + '"')
+                        self.assertEqual(store.current()["revision"], "d" * 40)
+                        self.assertEqual(store.state()["completed"], store.state()["requested"])
+                        self.assertIsNone(store.state()["error"])
+                    finally:
+                        store.close()
+
+    def test_rate_limit_signals_keep_timed_retry(self):
+        cases = (
+            (429, {"Retry-After": "120"}, "synthetic failure", 120),
+            (403, {"Retry-After": "120"}, "synthetic failure", 120),
+            (403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "220"}, "synthetic failure", 120),
+            (403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "unknown"}, "synthetic failure", 60),
+            (403, {}, "You have exceeded a secondary rate limit. Synthetic message.", 60),
+        )
+        source = GitHub("team/platform", config=settings(("engines/",)))
+        for status, headers, message, delay in cases:
+            with self.subTest(status=status, headers=headers), tempfile.TemporaryDirectory() as directory:
+                store = Store(Path(directory) / "rate.sqlite", source.source, source.config)
+                try:
+                    replies = [self.failure(status, headers, message)]
+                    replies += self.snapshot_responses("a" * 40, "b" * 40, "engines/runtime.go")
+                    with patch("urllib.request.OpenerDirector.open", side_effect=replies) as http, \
+                            patch("experiments.reconciliation_lab.adapters.time.time", return_value=100):
+                        store.request()
+                        result = work(store, source, 100)
+                        self.assertEqual((result["status"], result["error"], result["retry_after"]),
+                                         ("failed", "http_" + str(status), delay))
+                        self.assertEqual(store.state()["access_blocked"], 0)
+                        self.assertFalse(store.resume_access())
+                        self.assertIsNone(store.current())
+                        self.assertEqual(work(store, source, 100 + delay - 1)["status"], "idle")
+                        self.assertEqual(http.call_count, 1)
+                        self.assertEqual(work(store, source, 100 + delay)["status"], "published")
+                        self.assertEqual(http.call_count, 3)
+                finally:
+                    store.close()
 
 
 if __name__ == "__main__":

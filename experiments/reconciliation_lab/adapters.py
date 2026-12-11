@@ -1,6 +1,8 @@
 """Read-only Git ports. No source code is executed or copied to reports."""
 import hashlib
+import http.client
 import json
+import math
 import re
 import subprocess
 import time
@@ -20,9 +22,49 @@ def canonical(value):
 
 
 class ReadFailure(Exception):
+    """A None retry delay requires an explicit access recovery signal."""
+
     def __init__(self, code, retry_after=5):
         super().__init__(code)
         self.retry_after = retry_after
+
+
+def _numeric_header(value):
+    value = value.strip()
+    if not value.isascii() or not value.isdecimal():
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def _error_message(error):
+    try:
+        raw = error.read(4097)
+        if len(raw) > 4096:
+            return ""
+        body = json.loads(raw)
+    except (ValueError, OSError, http.client.HTTPException, RecursionError):
+        return ""
+    message = body.get("message") if isinstance(body, dict) else None
+    return message.strip().lower() if isinstance(message, str) else ""
+
+
+def _rate_limit_delay(error):
+    retry = _numeric_header(error.headers.get("Retry-After", ""))
+    exhausted = error.headers.get("X-RateLimit-Remaining", "").strip() == "0"
+    if error.code == 403:
+        sso = error.headers.get("X-GitHub-SSO", "").partition(";")[0].strip().lower()
+        message = _error_message(error)
+        if sso == "required" or message.startswith(
+                ("resource not accessible by integration", "resource not accessible by personal access token")):
+            return None
+        rate_message = message.startswith(
+            ("api rate limit exceeded", "you have exceeded a secondary rate limit"))
+        if retry is None and not exhausted and not rate_message:
+            return None
+    reset = _numeric_header(error.headers.get("X-RateLimit-Reset", "")) if exhausted else None
+    until_reset = reset - time.time() if reset is not None else 0
+    return max(60, retry or 0, until_reset)
 
 
 def settings(prefixes=("services/",), analyzer=ANALYZER):
@@ -122,19 +164,18 @@ class GitHub:
                     raise ReadFailure("response_size_limit")
                 return json.loads(raw), response.headers.get("ETag")
         except urllib.error.HTTPError as error:
-            if error.code == 304:
-                self.calls["not_modified"] += 1
-                return None, etag
-            delay = 5
-            if error.code in (403, 429):
-                delay = 60
-                retry = error.headers.get("Retry-After", "")
-                reset = error.headers.get("X-RateLimit-Reset", "")
-                if retry.isdigit():
-                    delay = max(delay, int(retry))
-                if error.headers.get("X-RateLimit-Remaining") == "0" and reset.isdigit():
-                    delay = max(delay, float(reset) - time.time())
-            raise ReadFailure("http_" + str(error.code), delay) from None
+            with error:
+                if error.code == 304:
+                    self.calls["not_modified"] += 1
+                    return None, etag
+                if error.code == 401:
+                    raise ReadFailure("authentication_failed", retry_after=None) from None
+                if error.code in (403, 429):
+                    delay = _rate_limit_delay(error)
+                    if delay is None:
+                        raise ReadFailure("access_denied", retry_after=None) from None
+                    raise ReadFailure("http_" + str(error.code), delay) from None
+                raise ReadFailure("http_" + str(error.code)) from None
         except (urllib.error.URLError, TimeoutError, OSError, ValueError):
             raise ReadFailure("http_read_failed") from None
 
