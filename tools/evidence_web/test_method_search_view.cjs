@@ -33,7 +33,7 @@ class Element {
 }
 
 const service = {
-  revision: 'a'.repeat(40), sourceSha256: 'b'.repeat(64), capturedAt: '2026-10-15T00:00:00Z',
+  revision: 'a'.repeat(40), sourceSha256: 'b'.repeat(64), capturedAt: '2026-10-15T00:00:00.123456789Z',
   scope: 'SOURCE_DECLARATIONS', runtime: 'not-collected', artifact: 'not-linked',
 };
 const summary = { schema: 'jjamtong.service-source.v1', service: { ...service, revision: 'c'.repeat(40) } };
@@ -179,6 +179,66 @@ test('paging only combines results from the same snapshot', async () => {
   view.byId('retryMethods').emit('click');
   await view.settle();
   assert.match(view.status, /총 3개 중 1개/);
+});
+
+test('paging requires a recorded snapshot identity from both responses', async (t) => {
+  const legacy = {
+    ...available, parseStatus: 'UNKNOWN',
+    service: { scope: service.scope, runtime: service.runtime, artifact: service.artifact },
+  };
+  const missingCapture = {
+    ...available, service: { ...legacy.service, sourceSha256: service.sourceSha256 },
+  };
+  const revisionOnly = {
+    ...legacy, service: { ...legacy.service, revision: service.revision },
+  };
+  const withCaptureTime = capturedAt => ({ ...available, service: { ...service, capturedAt } });
+  const impossibleDate = withCaptureTime('2026-02-31T00:00:00Z');
+  const missingZone = withCaptureTime('2026-10-15T00:00:00');
+  const cases = [
+    ['unknown to unknown', legacy, legacy],
+    ['known to unknown', available, legacy],
+    ['unknown to known', legacy, available],
+    ['source digest without a capture time', missingCapture, missingCapture],
+    ['revision alone', revisionOnly, revisionOnly],
+    ['invalid calendar date', impossibleDate, impossibleDate],
+    ['capture time without a timezone', missingZone, missingZone],
+  ];
+  for (const [name, first, next] of cases) {
+    await t.test(name, async () => {
+      const offsets = [];
+      const view = startView(params => {
+        const offset = Number(params.get('offset'));
+        offsets.push(offset);
+        const row = offset ? 'publishNew' : offsets.length === 1 ? 'collectOld' : 'findAgain';
+        return {
+          ...emptySearch, matchStatus: 'MATCHES', offset, total: 2, hasMore: offset === 0,
+          filters: { q: 'index', module: 'dispatch/cairn', focus: 'all', include_private: true },
+          items: [{ id: row, name: row, className: 'cairn.dispatch.ArchiveIndex' }],
+          snapshot: offset ? next : offsets.length === 1 ? first : available,
+        };
+      });
+      await view.openMethods();
+      assert.match(view.byId('methodList').textContent, /ArchiveIndex\.collectOld/);
+      assert.match(view.scope, /dispatch\/cairn/);
+      assert.ok(!view.scope.includes(summary.service.revision));
+
+      view.byId('moreMethods').emit('click');
+      await view.settle();
+      assert.match(view.status, /같은 소스 스냅샷인지 확인할 수 없습니다/);
+      assert.equal(view.byId('methodList').children.length, 0);
+      assert.equal(view.scope, '');
+      assert.equal(view.byId('moreMethods').hidden, true);
+      assert.equal(view.byId('retryMethods').hidden, false);
+
+      view.byId('retryMethods').emit('click');
+      await view.settle();
+      assert.deepEqual(offsets, [0, 1, 0]);
+      assert.equal(view.byId('methodList').children.length, 1);
+      assert.match(view.byId('methodList').textContent, /ArchiveIndex\.findAgain/);
+      assert.ok(view.scope.includes(service.sourceSha256));
+    });
+  }
 });
 
 test('changing the query clears stale evidence, and an older response cannot replace an error', async () => {
