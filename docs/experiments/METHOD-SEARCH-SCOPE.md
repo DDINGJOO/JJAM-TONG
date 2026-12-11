@@ -24,7 +24,7 @@ JDK 21.0.11과 JavaParser 3.28.2를 사용해 기존 분석기로 합성 Java �
 
 ## 같은 스냅샷의 수집 범위 확인
 
-검색 전후 `summary({})`에서 `service.sourceSha256`, 수집 범위인 `service.scope`, 모듈별 수집 범위와 파일 진단이 유지되는지 비교한다. 루트 입력에서는 파일 1개를 파싱했다. 중첩 입력에서는 파일 3개 중 2개를 파싱했고 `fileDiagnosticCount`는 1이다. `fileDiagnostics`에는 `PARSE_FAILURE`, 모듈 `services/dispatch`, 상대 경로 `services/dispatch/src/main/java/routing/UnparsedParcel.java`가 남는다. `recoverMissingParcel`을 검색하면 수집된 선언 중 일치 항목이 없다. 요약은 파싱에 실패한 파일의 선언을 확인할 수 없다는 한계를 알려 준다.
+첫 검색 전과 각 검색 직후에 `summary({})`를 조회한다. 응답의 소스 해시 `service.sourceSha256`, 수집 범위 `service.scope`, 모듈 정보와 파일 진단을 입력 스냅샷과 대조한다. 루트 입력에서는 파일 1개를 파싱했다. 중첩 입력에서는 파일 3개 중 2개를 파싱했고 `fileDiagnosticCount`는 1이다. `fileDiagnostics`에는 `PARSE_FAILURE`, 모듈 `services/dispatch`, 상대 경로 `services/dispatch/src/main/java/routing/UnparsedParcel.java`가 남는다. `recoverMissingParcel`을 검색하면 수집된 선언 중 일치 항목이 없다. 요약은 파싱에 실패한 파일의 선언을 확인할 수 없다는 한계를 알려 준다.
 
 ## 재현과 검증 범위
 

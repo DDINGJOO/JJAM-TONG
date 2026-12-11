@@ -77,12 +77,14 @@ class MethodSearchScopeTest(unittest.TestCase):
             self.assertEqual(summary[field], data[field], field)
         self.assertEqual(summary["fileDiagnosticCount"], len(data["fileDiagnostics"]))
 
-    def assert_search(self, workspace, query, *, items=(), hidden=0):
-        result = workspace.methods(query)
-        self.assertEqual([method["id"] for method in result["items"]],
-                         [method["id"] for method in items], query)
-        self.assertEqual(result["total"], len(items), query)
-        self.assertEqual(result["hiddenCount"], hidden, query)
+    def assert_search(self, workspace, data, query, *, items=(), hidden=0):
+        with self.subTest(query=query):
+            result = workspace.methods(query)
+            self.assertEqual([method["id"] for method in result["items"]],
+                             [method["id"] for method in items])
+            self.assertEqual(result["total"], len(items))
+            self.assertEqual(result["hiddenCount"], hidden)
+            self.assert_summary(workspace, data)
 
     def test_root_module_distinguishes_hidden_declarations_from_no_match(self):
         labels = declarations(
@@ -97,16 +99,14 @@ class MethodSearchScopeTest(unittest.TestCase):
         workspace = self.workspace(data)
         self.assert_summary(workspace, data)
 
-        self.assert_search(workspace, {"q": "publishLabel"}, items=[labels["publishLabel"]])
-        self.assert_search(workspace, {"q": "validateLabel", "include_private": "false"}, hidden=1)
-        self.assert_search(workspace, {"q": "validateLabel", "include_private": "true"},
+        self.assert_search(workspace, data, {"q": "publishLabel"}, items=[labels["publishLabel"]])
+        self.assert_search(workspace, data, {"q": "validateLabel", "include_private": "false"}, hidden=1)
+        self.assert_search(workspace, data, {"q": "validateLabel", "include_private": "true"},
                            items=[labels["validateLabel"]])
-        self.assert_search(workspace, {"q": "previewLabel"}, hidden=1)
-        self.assert_search(workspace, {"q": "previewLabel", "focus": "all"},
+        self.assert_search(workspace, data, {"q": "previewLabel"}, hidden=1)
+        self.assert_search(workspace, data, {"q": "previewLabel", "focus": "all"},
                            items=[labels["previewLabel"]])
-        self.assert_search(workspace, {"q": "retireLabel", "include_private": "false"})
-
-        self.assert_summary(workspace, data)
+        self.assert_search(workspace, data, {"q": "retireLabel", "include_private": "false"})
 
     def test_nested_modules_keep_partial_collection_evidence_for_the_same_snapshot(self):
         dispatch = declarations(
@@ -138,15 +138,13 @@ class MethodSearchScopeTest(unittest.TestCase):
         self.assert_summary(workspace, data)
         query = {"q": "validateParcel", "include_private": "false"}
 
-        self.assert_search(workspace, query, items=[audit["validateParcel"]], hidden=1)
-        self.assert_search(workspace, dict(query, module="shared/audit"),
+        self.assert_search(workspace, data, query, items=[audit["validateParcel"]], hidden=1)
+        self.assert_search(workspace, data, dict(query, module="shared/audit"),
                            items=[audit["validateParcel"]])
-        self.assert_search(workspace, dict(query, module="services/dispatch"), hidden=1)
-        self.assert_search(workspace, dict(query, module="services/dispatch", include_private="true"),
+        self.assert_search(workspace, data, dict(query, module="services/dispatch"), hidden=1)
+        self.assert_search(workspace, data, dict(query, module="services/dispatch", include_private="true"),
                            items=[dispatch["validateParcel"]])
-        self.assert_search(workspace, dict(query, module="services/dispatch", q="recoverMissingParcel"))
-
-        self.assert_summary(workspace, data)
+        self.assert_search(workspace, data, dict(query, module="services/dispatch", q="recoverMissingParcel"))
 
 
 if __name__ == "__main__":
