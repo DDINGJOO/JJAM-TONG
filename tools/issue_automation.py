@@ -932,12 +932,59 @@ def _pm_review_key(decision):
     return fields
 
 
+def _pm_review_handoff_id(material):
+    if "exclusions" not in material:
+        return _digest(material)
+    exclusions = material["exclusions"]
+    if not isinstance(exclusions, dict):
+        _fail("invalid PM review handoff exclusions")
+    # v1 ordered these keys as integers before JSON encoded them as strings.
+    numbered = {}
+    for key, reason in exclusions.items():
+        number = int(key) if isinstance(key, str) and re.fullmatch(r"[1-9][0-9]*", key) else key
+        if not _valid_issue_number(number) or number in numbered or not isinstance(reason, str) or not reason:
+            _fail("invalid PM review handoff exclusions")
+        numbered[number] = reason
+    return _digest({**material, "exclusions": numbered})
+
+
+def read_roadmap_handoff(payload, expected_id):
+    """Decode a no-candidate v1 roadmap receipt using its ID from its filename."""
+    if not isinstance(payload, bytes) or len(payload) > MAX_PM_HANDOFF_BYTES:
+        _fail("invalid PM review handoff bytes")
+
+    def unique_fields(pairs):
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            _fail("duplicate PM review handoff fields")
+        return fields
+
+    try:
+        record = json.loads(payload.decode("utf-8"), object_pairs_hook=unique_fields,
+                            parse_constant=lambda _: _fail("invalid PM review handoff JSON"))
+    except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError("invalid PM review handoff JSON") from exc
+    if (not isinstance(record, dict) or record.get("schema") != PM_REVIEW_HANDOFF_SCHEMA
+            or record.get("id") != expected_id or record.get("review_mode") != "read_only"
+            or record.get("candidate", False) is not None or not isinstance(record.get("roadmap"), dict)
+            or type(record.get("open_issue_count")) is not int or record["open_issue_count"] < 0
+            or record.get("reason") not in (*PM_REVIEW_REASONS, "dispatch_recovery_required")
+            or "exclusions" not in record):
+        _fail("invalid no-candidate roadmap handoff")
+    material = {key: value for key, value in record.items()
+                if key not in {"schema", "id", "review_mode", "open_issue_count"}}
+    if _pm_review_handoff_id(material) != expected_id:
+        _fail("PM review handoff digest mismatch")
+    return record
+
+
 def _write_pm_review_handoff(config, outer_state, issues, review):
     """Persist a single deterministic record while the coordinator lock is held."""
     open_issues = _open_queue(issues)
     identity = {key: config[key].casefold() for key in ("repository_owner", "repository_name", "gh_account")}
     identity["queue_sha256"] = _pm_queue_digest(open_issues, review)
-    handoff_id = _digest(identity if review["reason"] == "no_eligible_leaf" and "candidate" not in review else {**identity, **review})
+    handoff_id = (_digest(identity) if review["reason"] == "no_eligible_leaf" and "candidate" not in review
+                  else _pm_review_handoff_id({**identity, **review}))
     record = {"schema": PM_REVIEW_HANDOFF_SCHEMA, "id": handoff_id, **identity,
               **review, "review_mode": "read_only", "open_issue_count": len(open_issues)}
     if "candidate" not in review:
