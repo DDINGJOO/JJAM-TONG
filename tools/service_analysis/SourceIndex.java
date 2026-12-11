@@ -9,9 +9,13 @@ import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.*;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.nio.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.*;
 import java.time.*;
 import java.util.*;
@@ -37,7 +41,11 @@ public final class SourceIndex {
     Map<String,String> args=arguments(a); source=Path.of(req(args,"--source")).toRealPath();
     Path output=Path.of(req(args,"--output")); label=args.getOrDefault("--label","service");
     long started=System.nanoTime(); String revisionBefore=git("rev-parse","HEAD");
-    List<Path> roots=roots(source), java=files(roots); String pre=digest(java); files=java.size();
+    JsonObject layout=args.containsKey("--module-layout-json")?readLayout(args.get("--module-layout-json")):null;
+    List<SourceRoot> roots=roots(source,layout);
+    List<Path> java=files(roots,layout!=null);
+    if(layout!=null)validateSelectedFiles(roots,java);
+    String pre=digest(java); files=java.size();
     // Direct source parsing needs token ranges; type resolution reuses these ASTs without a second source parser.
     ParserConfiguration parseCfg=new ParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21).setStoreTokens(true).setAttributeComments(false);
     MemoryTypeSolver memory=new MemoryTypeSolver();
@@ -62,14 +70,16 @@ public final class SourceIndex {
     }
     for(Unit u:units) declarations(u);
     for(Unit u:units) calls(u);
-    List<Path> postFiles=files(roots(source)); String post=digest(postFiles), revisionAfter=git("rev-parse","HEAD");
+    List<Path> postFiles=files(roots(source,layout),layout!=null); String post=digest(postFiles), revisionAfter=git("rev-parse","HEAD");
     if(!samePaths(java,postFiles)||!pre.equals(post)||!Objects.equals(revisionBefore,revisionAfter))
       throw new IllegalStateException("selected source or git revision changed during collection; no exact snapshot published");
     Map<String,Object> service=obj("name",label,"revision",revisionBefore,"dirty",!git("status","--porcelain").isEmpty(),"sourceSha256",pre,"capturedAt",Instant.now().toString(),"scope","SOURCE_DECLARATIONS","runtime","not-collected","artifact","not-linked");
     List<Map<String,Object>> modules=MODULE_FILES.keySet().stream().map(m->obj("id",m,"name",m,"sourceFiles",MODULE_FILES.get(m),"methods",(int)METHODS.values().stream().filter(x->m.equals(x.get("module"))).count(),"routes",(int)ROUTES.stream().filter(x->m.equals(x.get("module"))).count())).toList();
     Map<String,Object> metrics=obj("sourceFiles",files,"parsedFiles",parsed,"failedFiles",failed,"methodCount",METHODS.size(),"routeCount",ROUTES.size(),"edgeCount",EDGES.size(),"unresolvedCallCount",unresolved,"externalCallCount",externalCalls,"abstractDeclarations",abstractCount,"analysisSeconds",(System.nanoTime()-started)/1_000_000_000.0,"maxRssBytes",0);
     metrics.put("callSiteCount",CALLS.size());
-    Map<String,Object> out=obj("schema","jjamtong.service-source.v1","service",service,"metrics",metrics,"modules",modules,"limitations",limits(),"methods",new ArrayList<>(METHODS.values()),"endpoints",ROUTES,"edges",EDGES,"calls",CALLS,"diagnostics",diagnostics(),"provenance",obj("javaVersion",System.getProperty("java.version"),"parser","JavaParser 3.28.2","typePolicy","unique source AST declarations in memory; JDK reflection; no target dependency classpath","parsePolicy","JAVA_21; token ranges retained; comment attribution disabled; unsuccessful or partial parse rejected","guardPolicy","lexical branch guards only; not execution proof","snapshotPolicy","root-relative deterministic framed bytes; source-set and git revision rechecked"));
+    Map<String,Object> provenance=obj("javaVersion",System.getProperty("java.version"),"parser","JavaParser 3.28.2","typePolicy","unique source AST declarations in memory; JDK reflection; no target dependency classpath","parsePolicy","JAVA_21; token ranges retained; comment attribution disabled; unsuccessful or partial parse rejected","guardPolicy","lexical branch guards only; not execution proof","snapshotPolicy","root-relative deterministic framed bytes; source-set and git revision rechecked");
+    if(layout!=null)provenance.put("sourceLayout",layout);
+    Map<String,Object> out=obj("schema","jjamtong.service-source.v1","service",service,"metrics",metrics,"modules",modules,"limitations",limits(),"methods",new ArrayList<>(METHODS.values()),"endpoints",ROUTES,"edges",EDGES,"calls",CALLS,"diagnostics",diagnostics(),"provenance",provenance);
     out.put("fileDiagnostics",FILE_DIAGNOSTICS);
     Path parent=output.toAbsolutePath().getParent(); if(parent==null)throw new IllegalArgumentException("output requires a parent directory"); Files.createDirectories(parent);
     Files.writeString(output,JSON.toJson(out)+"\n",StandardCharsets.UTF_8,StandardOpenOption.CREATE_NEW);
@@ -91,7 +101,7 @@ public final class SourceIndex {
     try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}
     catch(NoSuchAlgorithmException error){throw new IllegalStateException(error);}
   }
-  static void fileFailure(Path path,List<Path> roots) {
+  static void fileFailure(Path path,List<SourceRoot> roots) {
     failed++;limit("PARSE_FAILURE");
     FILE_DIAGNOSTICS.add(obj("code","PARSE_FAILURE","path",relative(path),"module",module(path,roots),"message","Source file could not be parsed completely; declarations and calls are unknown."));
   }
@@ -299,10 +309,130 @@ public final class SourceIndex {
   static String diagnosticMessage(String c){return switch(c){case "EXTERNAL_BOUNDARY"->"Resolved call leaves the indexed source declarations; no dangling graph edge was emitted.";case "AMBIGUOUS_SOURCE_DECLARATION"->"Resolved declaration identity is duplicated across indexed modules; no arbitrary graph edge was emitted.";case "LAMBDA_CALL_OMITTED"->"Calls in lambda bodies are omitted rather than attributed to the enclosing callable.";default->"A source call could not be resolved conservatively.";};}
   static List<Map<String,Object>> limits(){return LIMIT_COUNTS.entrySet().stream().map(e->obj("code",e.getKey(),"count",e.getValue(),"message",limitMessage(e.getKey()))).toList();}
   static String limitMessage(String c){return switch(c){case "PARSE_FAILURE"->"A Java source file could not be parsed completely.";case "GUARD_DEPTH_LIMIT"->"Nested guard collection is bounded and may omit outer guards.";case "SWITCH_FALLTHROUGH_UNSUPPORTED"->"Switch fallthrough is not modeled as a route or guard relationship.";case "ROUTE_HTTP_METHOD_UNKNOWN"->"RequestMapping without an explicit supported HTTP method is not emitted as an endpoint.";case "ROUTE_CONDITIONS_UNSUPPORTED"->"Mapping conditions such as headers, params, consumes, and produces are not modeled.";case "ROUTE_INHERITANCE_UNSUPPORTED"->"Controller inheritance is not followed for route discovery.";case "ROUTE_MULTIPLE_MAPPINGS_UNSUPPORTED"->"Multiple Spring mapping annotations on one declaration prevent resolving the handler route.";default->"A composed or unsupported mapping annotation was not guessed.";};}
-  static boolean safe(Path p){Path rel=source.relativize(p);Path current=source;for(Path part:rel){current=current.resolve(part);if(Files.isSymbolicLink(current))return false;String n=part.toString();if(n.equals(".git")||n.equals("build")||n.equals(".gradle")||n.equals("node_modules"))return false;}return p.normalize().startsWith(source);}
-  static List<Path> roots(Path s)throws Exception{try(Stream<Path>x=Files.walk(s)){return x.filter(Files::isDirectory).filter(SourceIndex::safe).filter(p->p.endsWith("src/main/java")).sorted().toList();}}
-  static List<Path> files(List<Path> roots)throws Exception{List<Path> r=new ArrayList<>();for(Path root:roots)try(Stream<Path>x=Files.walk(root)){x.filter(Files::isRegularFile).filter(SourceIndex::safe).filter(p->p.toString().endsWith(".java")).forEach(r::add);}r.sort(Comparator.comparing(SourceIndex::relative));return r;}
-  static String relative(Path p){return source.relativize(p).toString().replace('\\','/');}static String module(Path p,List<Path> rs){for(Path r:rs)if(p.startsWith(r)){Path q=r.getParent().getParent().getParent();return q.equals(source)?"root":source.relativize(q).toString().replace('\\','/');}return"root";}
+  record SourceRoot(String module,Path path){}
+  static final Path GIT_METADATA_DIRECTORY=Path.of(".git");
+  static final Set<String> LEGACY_EXCLUDED_DIRECTORIES=Set.of(".git","build",".gradle","node_modules");
+
+  static JsonObject readLayout(String json) {
+    JsonElement value=JsonParser.parseString(json);
+    if(!value.isJsonObject())throw new IllegalArgumentException("invalid source layout");
+    JsonObject layout=value.getAsJsonObject();
+    if(!layout.keySet().equals(Set.of("schema","modules"))||!"jjamtong.source-layout.v1".equals(jsonString(layout.get("schema")))
+        ||!layout.get("modules").isJsonArray()||layout.getAsJsonArray("modules").isEmpty())
+      throw new IllegalArgumentException("invalid source layout");
+    return layout;
+  }
+
+  static String jsonString(JsonElement value) {
+    if(!value.isJsonPrimitive()||!value.getAsJsonPrimitive().isString())throw new IllegalArgumentException("invalid source layout string");
+    return value.getAsString();
+  }
+
+  static List<SourceRoot> roots(Path source,JsonObject layout)throws Exception {
+    if(layout!=null)return layoutRoots(source,layout);
+    try(Stream<Path> paths=Files.walk(source)){
+      return paths.filter(Files::isDirectory).filter(SourceIndex::legacySourcePath)
+          .filter(path->path.endsWith("src/main/java")).sorted().map(path->{
+            Path module=path.getParent().getParent().getParent();
+            return new SourceRoot(module.equals(source)?"root":relative(module),path);
+          }).toList();
+    }
+  }
+
+  static boolean legacySourcePath(Path path){
+    Path current=source;
+    for(Path part:source.relativize(path)){
+      current=current.resolve(part);
+      if(Files.isSymbolicLink(current)||LEGACY_EXCLUDED_DIRECTORIES.contains(part.toString()))return false;
+    }
+    return path.normalize().startsWith(source);
+  }
+
+  static List<SourceRoot> layoutRoots(Path source,JsonObject layout)throws Exception {
+    List<SourceRoot> roots=new ArrayList<>();
+    Set<String> ids=new HashSet<>();
+    for(JsonElement value:layout.getAsJsonArray("modules")){
+      if(!value.isJsonObject())throw new IllegalArgumentException("invalid source layout module");
+      JsonObject module=value.getAsJsonObject();
+      if(!module.keySet().equals(Set.of("id","sourceRoots"))||!module.get("sourceRoots").isJsonArray()
+          ||module.getAsJsonArray("sourceRoots").isEmpty())throw new IllegalArgumentException("invalid source layout module");
+      String id=jsonString(module.get("id"));
+      if(!id.matches("[A-Za-z0-9_.-]{1,120}")||id.equals(".")||id.equals("..")||!ids.add(id))
+        throw new IllegalArgumentException("invalid or duplicate source layout module ID");
+      for(JsonElement root:module.getAsJsonArray("sourceRoots")){
+        String text=jsonString(root);
+        if(text.indexOf('\\')>=0||text.indexOf('\0')>=0)throw new IllegalArgumentException("invalid source layout source root");
+        Path path=source;
+        for(String part:text.split("/",-1)){
+          if(part.isEmpty()||part.equals(".")||part.equals(".."))throw new IllegalArgumentException("invalid source layout source root");
+          path=path.resolve(part);
+          if(Files.isSymbolicLink(path))throw new IllegalArgumentException("source layout root contains a symlink");
+        }
+        if(!Files.isDirectory(path))throw new IllegalArgumentException("invalid source layout source root");
+        Path resolved=path.toRealPath();
+        if(!resolved.startsWith(source)||roots.stream().anyMatch(other->resolved.startsWith(other.path)||other.path.startsWith(resolved)))
+          throw new IllegalArgumentException("source layout roots must be inside the source and must not overlap");
+        for(Path part:source.relativize(resolved))if(part.equals(GIT_METADATA_DIRECTORY))
+          throw new IllegalArgumentException("source layout roots must not select .git metadata");
+        roots.add(new SourceRoot(id,resolved));
+      }
+    }
+    return roots;
+  }
+
+  static List<Path> files(List<SourceRoot> roots,boolean explicit)throws Exception {
+    List<Path> result=explicit?layoutFiles(roots):legacyFiles(roots);
+    result.sort(Comparator.comparing(SourceIndex::relative));
+    return result;
+  }
+
+  static List<Path> legacyFiles(List<SourceRoot> roots)throws Exception {
+    List<Path> result=new ArrayList<>();
+    for(SourceRoot root:roots)try(Stream<Path> paths=Files.walk(root.path)){
+      paths.filter(Files::isRegularFile).filter(SourceIndex::legacySourcePath)
+          .filter(path->path.toString().endsWith(".java")).forEach(result::add);
+    }
+    return result;
+  }
+
+  static List<Path> layoutFiles(List<SourceRoot> roots)throws Exception {
+    List<Path> result=new ArrayList<>();
+    for(SourceRoot root:roots)Files.walkFileTree(root.path,new SimpleFileVisitor<>(){
+      @Override public FileVisitResult preVisitDirectory(Path dir,BasicFileAttributes attrs){
+        if(Files.isSymbolicLink(dir))throw new IllegalArgumentException("selected source symlink unavailable: "+relative(dir));
+        return GIT_METADATA_DIRECTORY.equals(dir.getFileName())?FileVisitResult.SKIP_SUBTREE:FileVisitResult.CONTINUE;
+      }
+      @Override public FileVisitResult visitFile(Path path,BasicFileAttributes attrs){
+        if(attrs.isSymbolicLink())throw new IllegalArgumentException("selected source symlink unavailable: "+relative(path));
+        if(attrs.isRegularFile()&&path.toString().endsWith(".java")){
+          for(Path part:source.relativize(path))if(part.toString().indexOf('\\')>=0)
+            throw new IllegalArgumentException("selected Java path contains a literal backslash");
+          result.add(path);
+        }
+        return FileVisitResult.CONTINUE;
+      }
+    });
+    return result;
+  }
+
+  static void validateSelectedFiles(List<SourceRoot> roots,List<Path> paths){
+    Set<String> emptyModules=roots.stream().map(SourceRoot::module).collect(Collectors.toCollection(TreeSet::new));
+    Map<String,Set<Path>> modulePaths=new HashMap<>();
+    for(Path path:paths){
+      SourceRoot root=root(path,roots);
+      emptyModules.remove(root.module);
+      if(!modulePaths.computeIfAbsent(root.module,ignored->new HashSet<>()).add(root.path.relativize(path)))
+        throw new IllegalArgumentException("duplicate package-relative Java path within module layout");
+    }
+    if(!emptyModules.isEmpty())throw new IllegalArgumentException("module-source-unavailable: "+emptyModules.iterator().next()+" has no Java source files");
+  }
+
+  static SourceRoot root(Path path,List<SourceRoot> roots){
+    for(SourceRoot root:roots)if(path.startsWith(root.path))return root;
+    throw new IllegalArgumentException("selected file is outside source roots");
+  }
+  static String relative(Path path){return source.relativize(path).toString().replace('\\','/');}
+  static String module(Path path,List<SourceRoot> roots){return root(path,roots).module;}
   static String digest(List<Path> ps)throws Exception{MessageDigest md=MessageDigest.getInstance("SHA-256");for(Path p:ps){frame(md,relative(p).getBytes(StandardCharsets.UTF_8));frame(md,Files.readAllBytes(p));}return HexFormat.of().formatHex(md.digest());}static void frame(MessageDigest md,byte[] b){md.update(ByteBuffer.allocate(8).putLong(b.length).array());md.update(b);}static boolean samePaths(List<Path>a,List<Path>b){return a.stream().map(SourceIndex::relative).toList().equals(b.stream().map(SourceIndex::relative).toList());}
   static String git(String...cmd){try{Process p=new ProcessBuilder(Stream.concat(Stream.of("git"),Arrays.stream(cmd)).toList()).directory(source.toFile()).redirectErrorStream(true).start();return new String(p.getInputStream().readAllBytes(),StandardCharsets.UTF_8).trim();}catch(Exception e){return"not-collected";}}
   static Map<String,String> arguments(String[] a){Map<String,String>m=new HashMap<>();for(int i=0;i<a.length;i+=2){if(i+1>=a.length||!a[i].startsWith("--"))throw new IllegalArgumentException("arguments are --name value pairs");m.put(a[i],a[i+1]);}return m;}static String req(Map<String,String>m,String k){if(!m.containsKey(k)||m.get(k).isBlank())throw new IllegalArgumentException("required "+k);return m.get(k);}static Map<String,Object> obj(Object...a){Map<String,Object>m=new LinkedHashMap<>();for(int i=0;i<a.length;i+=2)m.put((String)a[i],a[i+1]);return m;}record Unit(Path file,CompilationUnit cu,String module,String path){}
