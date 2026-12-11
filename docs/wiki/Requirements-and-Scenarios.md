@@ -41,3 +41,5 @@ BDD는 사용자의 행동과 기대 결과를 시나리오로 표현하는 방�
 [분석 작업 공통 계약](../requirements/ANALYSIS-JOB.md)과 BDD-UPD-013~018은 입력 버전·실행 시도·필수 단계·자원·완료·실패를 구분한다. 같은 내용의 단일 파일·분할 발행은 [로컬 계약 실험](../experiments/ANALYSIS-JOB-CONTRACT.md)에서 비교했으며 기존 Java·DB·화면 전환은 #68로 연결한다.
 
 [근거의 식별과 시간 모델](../requirements/EVIDENCE-MODEL.md)과 [BDD-MDL-001~013](../../specs/features/13-evidence-model.feature)은 같은 커밋의 다른 산출물, 모듈·서비스의 다대다, 롤링 배포, 자원 재생성·공유, 지연 수집·정정·충돌·조회 제한을 다룬다. #65의 하위 #76에서 작은 계약 실험과 기존 분석의 메타데이터 연결을 검증하며, 전체 도메인 수집·운영 권한 구현과 구분한다.
+
+[로컬 SBOM 입력 계약](../../tools/sbom_evidence/README.md)은 소프트웨어 자재 명세서(SBOM)에 선언된 구성요소·직접 관계와 출처를 기록한다. CycloneDX JSON 1.6과 SPDX JSON 2.3의 합성 입력으로 문서 바이트의 SHA-256을 기록하고, 로컬 산출물의 SHA-256을 호출자가 선언한 값과 대조하는 동작을 검증했다. 원본의 구성요소와 관계는 작성자의 선언으로 보존하며, 출처의 신뢰성 검증에는 별도 근거가 필요하다. 공백뿐인 대상 선언은 그대로 보존하며, 산출물 바이트의 해시가 일치해도 연결은 미확인(`UNKNOWN`)으로 남긴다. [#143](https://github.com/DDINGJOO/JJAM-TONG/issues/143) · [#152](https://github.com/DDINGJOO/JJAM-TONG/issues/152)
