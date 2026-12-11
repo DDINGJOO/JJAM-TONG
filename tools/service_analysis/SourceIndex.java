@@ -38,7 +38,8 @@ public final class SourceIndex {
     Path output=Path.of(req(args,"--output")); label=args.getOrDefault("--label","service");
     long started=System.nanoTime(); String revisionBefore=git("rev-parse","HEAD");
     List<Path> roots=roots(source), java=files(roots); String pre=digest(java); files=java.size();
-    ParserConfiguration parseCfg=new ParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21).setStoreTokens(false).setAttributeComments(false);
+    // Direct source parsing needs token ranges; type resolution reuses these ASTs without a second source parser.
+    ParserConfiguration parseCfg=new ParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21).setStoreTokens(true).setAttributeComments(false);
     MemoryTypeSolver memory=new MemoryTypeSolver();
     CombinedTypeSolver solver=new CombinedTypeSolver(memory,new ReflectionTypeSolver());
     JavaSymbolSolver resolver=new JavaSymbolSolver(solver); parseCfg.setSymbolResolver(resolver);
@@ -68,19 +69,21 @@ public final class SourceIndex {
     List<Map<String,Object>> modules=MODULE_FILES.keySet().stream().map(m->obj("id",m,"name",m,"sourceFiles",MODULE_FILES.get(m),"methods",(int)METHODS.values().stream().filter(x->m.equals(x.get("module"))).count(),"routes",(int)ROUTES.stream().filter(x->m.equals(x.get("module"))).count())).toList();
     Map<String,Object> metrics=obj("sourceFiles",files,"parsedFiles",parsed,"failedFiles",failed,"methodCount",METHODS.size(),"routeCount",ROUTES.size(),"edgeCount",EDGES.size(),"unresolvedCallCount",unresolved,"externalCallCount",externalCalls,"abstractDeclarations",abstractCount,"analysisSeconds",(System.nanoTime()-started)/1_000_000_000.0,"maxRssBytes",0);
     metrics.put("callSiteCount",CALLS.size());
-    Map<String,Object> out=obj("schema","jjamtong.service-source.v1","service",service,"metrics",metrics,"modules",modules,"limitations",limits(),"methods",new ArrayList<>(METHODS.values()),"endpoints",ROUTES,"edges",EDGES,"calls",CALLS,"diagnostics",diagnostics(),"provenance",obj("javaVersion",System.getProperty("java.version"),"parser","JavaParser 3.28.2","typePolicy","unique source AST declarations in memory; JDK reflection; no target dependency classpath","parsePolicy","JAVA_21; unsuccessful or partial parse rejected","guardPolicy","lexical branch guards only; not execution proof","snapshotPolicy","root-relative deterministic framed bytes; source-set and git revision rechecked"));
+    Map<String,Object> out=obj("schema","jjamtong.service-source.v1","service",service,"metrics",metrics,"modules",modules,"limitations",limits(),"methods",new ArrayList<>(METHODS.values()),"endpoints",ROUTES,"edges",EDGES,"calls",CALLS,"diagnostics",diagnostics(),"provenance",obj("javaVersion",System.getProperty("java.version"),"parser","JavaParser 3.28.2","typePolicy","unique source AST declarations in memory; JDK reflection; no target dependency classpath","parsePolicy","JAVA_21; token ranges retained; comment attribution disabled; unsuccessful or partial parse rejected","guardPolicy","lexical branch guards only; not execution proof","snapshotPolicy","root-relative deterministic framed bytes; source-set and git revision rechecked"));
     out.put("fileDiagnostics",FILE_DIAGNOSTICS);
     Path parent=output.toAbsolutePath().getParent(); if(parent==null)throw new IllegalArgumentException("output requires a parent directory"); Files.createDirectories(parent);
     Files.writeString(output,JSON.toJson(out)+"\n",StandardCharsets.UTF_8,StandardOpenOption.CREATE_NEW);
   }
   static void declarations(Unit u) {
     for(CallableDeclaration<?> d:u.cu.findAll(CallableDeclaration.class)) {
-      String cls=clazz(d), name=d instanceof ConstructorDeclaration?"<init>":d.getNameAsString(), sig=signature(d), id=stableId(u.module+":"+cls+"#"+name+sig+"@"+u.path+":"+line(d));
+      String cls=clazz(d), name=d instanceof ConstructorDeclaration?"<init>":d.getNameAsString(), sig=signature(d);
+      // Keep the identifier of previously collected declarations, which used the unknown line sentinel.
+      String id=stableId(u.module+":"+cls+"#"+name+sig+"@"+u.path+":0");
       CALLABLE_IDS.put(d,id);
       boolean abs=d instanceof MethodDeclaration m&&m.getBody().isEmpty()&&!m.isNative(); if(abs)abstractCount++;
       String visibility=d.isPublic()?"public":d.isProtected()?"protected":d.isPrivate()?"private":"package";
       List<String> noise=new ArrayList<>();if(d instanceof ConstructorDeclaration)noise.add("constructor");if(accessor(d))noise.add("simple-accessor");
-      METHODS.put(id,obj("id",id,"module",u.module,"className",cls,"name",name,"signature",sig,"path",u.path,"line",line(d),"kind",d instanceof ConstructorDeclaration?"constructor":"method","visibility",visibility,"abstract",abs,"static",d.isStatic(),"incoming",0,"outgoing",0,"noiseReasons",noise));
+      METHODS.put(id,obj("id",id,"module",u.module,"className",cls,"name",name,"signature",sig,"path",u.path,"line",line(d.getName()),"kind",d instanceof ConstructorDeclaration?"constructor":"method","visibility",visibility,"abstract",abs,"static",d.isStatic(),"incoming",0,"outgoing",0,"noiseReasons",noise));
       DECLARATIONS.computeIfAbsent(key(cls,name,sig),k->new ArrayList<>()).add(id); routes(u,d,id,cls);
     }
   }
@@ -118,16 +121,19 @@ public final class SourceIndex {
       if(ids.size()!=1){unresolved++;diag(src,"AMBIGUOUS_SOURCE_DECLARATION");record.put("resolution","AMBIGUOUS");return;} target=ids.get(0);
     } catch(Exception e) { unresolved++;diag(src,"UNRESOLVED_CALL");return; }
     record.put("resolution","SOURCE_DECLARATION");record.put("target",target);
-    EDGES.add(obj("source",src,"target",target,"kind","source-resolved","sites",List.of(obj("line",line(call),"conditions",record.get("conditions")))));
+    EDGES.add(obj("source",src,"target",target,"kind","source-resolved","sites",List.of(obj("line",record.get("line"),"conditions",record.get("conditions")))));
     METHODS.get(src).put("outgoing",((Number)METHODS.get(src).get("outgoing")).intValue()+1); METHODS.get(target).put("incoming",((Number)METHODS.get(target).get("incoming")).intValue()+1);
   }
   static Map<String,Object> callRecord(String src,Expression call,String resolution) {
     String expression;
+    Node position=call;
     if(call instanceof MethodCallExpr method) {
       String receiver=method.getScope().map(SourceIndex::scopeName).orElse("");
       expression=(receiver.isEmpty()?"":receiver+".")+method.getNameAsString()+"(…)";
+      position=method.getName();
     } else expression="new "+((ObjectCreationExpr)call).getType().getNameAsString()+"(…)";
-    return obj("id",src+":call:"+line(call)+":"+call.getRange().map(x->x.begin.column).orElse(0),"source",src,"path",METHODS.get(src).get("path"),"line",line(call),"expression",expression,"resolution",resolution,"conditions",guards(call));
+    int sourceLine=line(position);
+    return obj("id",src+":call:"+sourceLine+":"+position.getBegin().map(x->x.column).orElse(0),"source",src,"path",METHODS.get(src).get("path"),"line",sourceLine,"expression",expression,"resolution",resolution,"conditions",guards(call));
   }
   static String scopeName(Expression scope) {
     if(scope instanceof NameExpr name)return name.getNameAsString();
@@ -138,24 +144,44 @@ public final class SourceIndex {
     return "<expression>";
   }
   static void routes(Unit u,CallableDeclaration<?> d,String id,String cls) {
-    if(!(d instanceof MethodDeclaration))return; Mapping base=mapping(ownerClass(d)), own=mapping(d);
-    if(!own.present)return; if(!own.known||base.present&&!base.known){limit("ROUTE_MAPPING_UNSUPPORTED");return;}
+    if(!(d instanceof MethodDeclaration))return;
+    Mapping own=mapping(d);
+    if(own.status==MappingStatus.ABSENT)return;
     ClassOrInterfaceDeclaration owner=ownerClass(d);
+    Mapping base=mapping(owner);
+    if(own.status==MappingStatus.STACKED||base.status==MappingStatus.STACKED){limit("ROUTE_MULTIPLE_MAPPINGS_UNSUPPORTED");return;}
+    if(own.status==MappingStatus.UNSUPPORTED||base.status==MappingStatus.UNSUPPORTED){limit("ROUTE_MAPPING_UNSUPPORTED");return;}
     if(owner!=null&&(!owner.getExtendedTypes().isEmpty()||!owner.getImplementedTypes().isEmpty()))limit("ROUTE_INHERITANCE_UNSUPPORTED");
     if(own.verbs.isEmpty()){limit("ROUTE_HTTP_METHOD_UNKNOWN");return;}
-    Set<String> verbs=new TreeSet<>(own.verbs);if(base.present&&!base.verbs.isEmpty())verbs.retainAll(base.verbs);if(verbs.isEmpty())return;
-    for(String b:base.present?base.paths:List.of(""))for(String p:own.paths)for(String v:verbs) {
+    Set<String> verbs=new TreeSet<>(own.verbs);if(!base.verbs.isEmpty())verbs.retainAll(base.verbs);if(verbs.isEmpty())return;
+    for(String b:base.paths)for(String p:own.paths)for(String v:verbs) {
       boolean template=b.contains("{")||p.contains("{");
       String resolution=(b.equals("{unresolved}")||p.equals("{unresolved}"))?"unresolved":"literal";
-      ROUTES.add(obj("id",id+":route:"+ROUTES.size(),"module",u.module,"httpMethod",v,"path",join(b,p),"controller",cls,"handlerId",id,"source",obj("path",u.path,"line",line(d)),"resolution",resolution,"pathKind",template?"template":"literal","notes",resolution.equals("unresolved")?List.of("Mapping expression was not evaluated."):List.of()));
+      ROUTES.add(obj("id",id+":route:"+ROUTES.size(),"module",u.module,"httpMethod",v,"path",join(b,p),"controller",cls,"handlerId",id,"source",obj("path",u.path,"line",own.line),"resolution",resolution,"pathKind",template?"template":"literal","notes",resolution.equals("unresolved")?List.of("Mapping expression was not evaluated."):List.of()));
     }
   }
-  record Mapping(boolean present,boolean known,List<String> paths,Set<String> verbs){}
+  enum MappingStatus { ABSENT, SUPPORTED, UNSUPPORTED, STACKED }
+  record Mapping(MappingStatus status,List<String> paths,Set<String> verbs,int line) {
+    static Mapping withoutEvidence(MappingStatus status){return new Mapping(status,List.of(""),Set.of(),0);}
+  }
   static Mapping mapping(Node n) {
-    if(n==null)return new Mapping(false,true,List.of(),Set.of()); List<String> paths=new ArrayList<>();Set<String> verbs=new TreeSet<>();boolean present=false;
-    if(!(n instanceof com.github.javaparser.ast.nodeTypes.NodeWithAnnotations<?> annotated))return new Mapping(false,true,List.of(),Set.of()); boolean known=true;
-    for(AnnotationExpr a:annotated.getAnnotations()) {String s=a.getName().getIdentifier();if(!mappingAnnotation(a,s)){if(s.endsWith("Mapping")){present=true;known=false;limit("ROUTE_MAPPING_UNSUPPORTED");}continue;}present=true;paths.addAll(mappingPaths(a));verbs.addAll(mappingVerbs(a,s));if(a instanceof NormalAnnotationExpr normal&&normal.getPairs().stream().anyMatch(p->Set.of("params","headers","consumes","produces").contains(p.getNameAsString())))limit("ROUTE_CONDITIONS_UNSUPPORTED");}
-    return new Mapping(present,known,paths.isEmpty()?List.of(""):paths,verbs);
+    if(!(n instanceof com.github.javaparser.ast.nodeTypes.NodeWithAnnotations<?> annotated))return Mapping.withoutEvidence(MappingStatus.ABSENT);
+    AnnotationExpr selected=null;
+    boolean unsupported=false;
+    for(AnnotationExpr annotation:annotated.getAnnotations()) {
+      String name=annotation.getName().getIdentifier();
+      if(!mappingAnnotation(annotation,name)){
+        if(name.endsWith("Mapping"))unsupported=true;
+        continue;
+      }
+      if(selected!=null)return Mapping.withoutEvidence(MappingStatus.STACKED);
+      selected=annotation;
+    }
+    if(unsupported)return Mapping.withoutEvidence(MappingStatus.UNSUPPORTED);
+    if(selected==null)return Mapping.withoutEvidence(MappingStatus.ABSENT);
+    if(selected instanceof NormalAnnotationExpr normal&&normal.getPairs().stream().anyMatch(p->Set.of("params","headers","consumes","produces").contains(p.getNameAsString())))limit("ROUTE_CONDITIONS_UNSUPPORTED");
+    List<String> paths=mappingPaths(selected);
+    return new Mapping(MappingStatus.SUPPORTED,paths.isEmpty()?List.of(""):paths,mappingVerbs(selected,selected.getName().getIdentifier()),line(selected));
   }
   static boolean mappingAnnotation(AnnotationExpr a,String s){return Set.of("RequestMapping","GetMapping","PostMapping","PutMapping","DeleteMapping","PatchMapping").contains(s)&&spring(a,s);}
   static boolean spring(AnnotationExpr annotation, String simpleName) {
@@ -249,17 +275,17 @@ public final class SourceIndex {
     List<Map<String,Object>> g=new ArrayList<>();Node child=node;int depth=0;
     for(Node p=node.getParentNode().orElse(null);p!=null;p=p.getParentNode().orElse(null)) {
       if(p instanceof CallableDeclaration<?>||p instanceof LambdaExpr)break;if(depth++>=MAX_GUARD_DEPTH){limit("GUARD_DEPTH_LIMIT");break;}
-      if(p instanceof IfStmt x){if(inside(child,x.getThenStmt()))g.add(guard("if",x.getCondition(),"then"));else if(inside(child,x.getElseStmt().orElse(null)))g.add(guard("if",x.getCondition(),"else"));}
-      else if(p instanceof ForStmt x){if(inside(child,x.getBody()))g.add(guard("for",x.getCompare().orElse(null),"body"));}
-      else if(p instanceof ForEachStmt x){if(inside(child,x.getBody()))g.add(guard("for-each",x.getIterable(),"body"));}
-      else if(p instanceof WhileStmt x){if(inside(child,x.getBody()))g.add(guard("while",x.getCondition(),"body"));}
-      else if(p instanceof DoStmt x){if(inside(child,x.getBody()))g.add(obj("kind","do","expression","","branch","body-no-precondition"));}
-      else if(p instanceof SwitchEntry x){g.add(obj("kind","switch","expression",x.getLabels().stream().map(SourceIndex::clean).collect(Collectors.joining(",")),"branch",x.getLabels().isEmpty()?"default":"case"));limit("SWITCH_FALLTHROUGH_UNSUPPORTED");}
-      else if(p instanceof ConditionalExpr x){if(inside(child,x.getThenExpr()))g.add(guard("ternary",x.getCondition(),"true"));else if(inside(child,x.getElseExpr()))g.add(guard("ternary",x.getCondition(),"false"));}
+      if(p instanceof IfStmt x){if(inside(child,x.getThenStmt()))g.add(guard("if",x.getCondition(),"then",x));else if(inside(child,x.getElseStmt().orElse(null)))g.add(guard("if",x.getCondition(),"else",x));}
+      else if(p instanceof ForStmt x){if(inside(child,x.getBody()))g.add(guard("for",x.getCompare().orElse(null),"body",x));}
+      else if(p instanceof ForEachStmt x){if(inside(child,x.getBody()))g.add(guard("for-each",x.getIterable(),"body",x));}
+      else if(p instanceof WhileStmt x){if(inside(child,x.getBody()))g.add(guard("while",x.getCondition(),"body",x));}
+      else if(p instanceof DoStmt x){if(inside(child,x.getBody()))g.add(guard("do",null,"body-no-precondition",x));}
+      else if(p instanceof SwitchEntry x){g.add(obj("kind","switch","expression",x.getLabels().stream().map(SourceIndex::clean).collect(Collectors.joining(",")),"branch",x.getLabels().isEmpty()?"default":"case","line",line(x)));limit("SWITCH_FALLTHROUGH_UNSUPPORTED");}
+      else if(p instanceof ConditionalExpr x){if(inside(child,x.getThenExpr()))g.add(guard("ternary",x.getCondition(),"true",x));else if(inside(child,x.getElseExpr()))g.add(guard("ternary",x.getCondition(),"false",x));}
       child=p;
     }return g;
   }
-  static Map<String,Object> guard(String kind,Expression e,String branch){return obj("kind",kind,"expression",clean(e),"branch",branch);}
+  static Map<String,Object> guard(String kind,Expression e,String branch,Node statement){return obj("kind",kind,"expression",clean(e),"branch",branch,"line",line(e==null?statement:e));}
   static boolean inside(Node n,Node ancestor){if(ancestor==null)return false;for(Node p=n;p!=null;p=p.getParentNode().orElse(null))if(p==ancestor)return true;return false;}
   static String clean(Expression e){if(e==null)return "";Expression c=e.clone();c.findAll(StringLiteralExpr.class).forEach(x->x.setString("<string>"));c.findAll(TextBlockLiteralExpr.class).forEach(x->x.setValue("<text-block>"));c.findAll(CharLiteralExpr.class).forEach(x->x.setChar('<'));String s=c.toString();return s.length()>MAX_GUARD_LENGTH?s.substring(0,MAX_GUARD_LENGTH)+"…":s;}
   static ClassOrInterfaceDeclaration ownerClass(Node n){for(Node p=n.getParentNode().orElse(null);p!=null;p=p.getParentNode().orElse(null))if(p instanceof ClassOrInterfaceDeclaration c)return c;return null;}
@@ -272,7 +298,7 @@ public final class SourceIndex {
   static Map<String,List<Map<String,Object>>> diagnostics(){Map<String,List<Map<String,Object>>> r=new TreeMap<>();DIAG_COUNTS.forEach((id,counts)->r.put(id,counts.entrySet().stream().map(e->obj("code",e.getKey(),"count",e.getValue(),"message",diagnosticMessage(e.getKey()))).toList()));return r;}
   static String diagnosticMessage(String c){return switch(c){case "EXTERNAL_BOUNDARY"->"Resolved call leaves the indexed source declarations; no dangling graph edge was emitted.";case "AMBIGUOUS_SOURCE_DECLARATION"->"Resolved declaration identity is duplicated across indexed modules; no arbitrary graph edge was emitted.";case "LAMBDA_CALL_OMITTED"->"Calls in lambda bodies are omitted rather than attributed to the enclosing callable.";default->"A source call could not be resolved conservatively.";};}
   static List<Map<String,Object>> limits(){return LIMIT_COUNTS.entrySet().stream().map(e->obj("code",e.getKey(),"count",e.getValue(),"message",limitMessage(e.getKey()))).toList();}
-  static String limitMessage(String c){return switch(c){case "PARSE_FAILURE"->"A Java source file could not be parsed completely.";case "GUARD_DEPTH_LIMIT"->"Nested guard collection is bounded and may omit outer guards.";case "SWITCH_FALLTHROUGH_UNSUPPORTED"->"Switch fallthrough is not modeled as a route or guard relationship.";case "ROUTE_HTTP_METHOD_UNKNOWN"->"RequestMapping without an explicit supported HTTP method is not emitted as an endpoint.";case "ROUTE_CONDITIONS_UNSUPPORTED"->"Mapping conditions such as headers, params, consumes, and produces are not modeled.";case "ROUTE_INHERITANCE_UNSUPPORTED"->"Controller inheritance is not followed for route discovery.";default->"A composed or unsupported mapping annotation was not guessed.";};}
+  static String limitMessage(String c){return switch(c){case "PARSE_FAILURE"->"A Java source file could not be parsed completely.";case "GUARD_DEPTH_LIMIT"->"Nested guard collection is bounded and may omit outer guards.";case "SWITCH_FALLTHROUGH_UNSUPPORTED"->"Switch fallthrough is not modeled as a route or guard relationship.";case "ROUTE_HTTP_METHOD_UNKNOWN"->"RequestMapping without an explicit supported HTTP method is not emitted as an endpoint.";case "ROUTE_CONDITIONS_UNSUPPORTED"->"Mapping conditions such as headers, params, consumes, and produces are not modeled.";case "ROUTE_INHERITANCE_UNSUPPORTED"->"Controller inheritance is not followed for route discovery.";case "ROUTE_MULTIPLE_MAPPINGS_UNSUPPORTED"->"Multiple Spring mapping annotations on one declaration prevent resolving the handler route.";default->"A composed or unsupported mapping annotation was not guessed.";};}
   static boolean safe(Path p){Path rel=source.relativize(p);Path current=source;for(Path part:rel){current=current.resolve(part);if(Files.isSymbolicLink(current))return false;String n=part.toString();if(n.equals(".git")||n.equals("build")||n.equals(".gradle")||n.equals("node_modules"))return false;}return p.normalize().startsWith(source);}
   static List<Path> roots(Path s)throws Exception{try(Stream<Path>x=Files.walk(s)){return x.filter(Files::isDirectory).filter(SourceIndex::safe).filter(p->p.endsWith("src/main/java")).sorted().toList();}}
   static List<Path> files(List<Path> roots)throws Exception{List<Path> r=new ArrayList<>();for(Path root:roots)try(Stream<Path>x=Files.walk(root)){x.filter(Files::isRegularFile).filter(SourceIndex::safe).filter(p->p.toString().endsWith(".java")).forEach(r::add);}r.sort(Comparator.comparing(SourceIndex::relative));return r;}
