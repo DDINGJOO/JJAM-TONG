@@ -44,3 +44,30 @@ python3 -m experiments.build_inventory_lab.run --output /absolute/output/build-i
 ```
 
 실험은 합성 바이트 파일과 명시적인 의존 관계를 사용한다. 이미 보존된 공개 대상의 산출물과 분석본을 추가로 읽는 방법은 [실험실](../../experiments/build_inventory_lab/README.md)에 있다. 대상 업무 코드를 이 저장소에 복사하지 않는다.
+
+## Explicit evaluated source-root bridge (#151)
+
+`source_layout.to_source_layout(declaration, selection, allowed_root)` accepts a
+separate `jjamtong.gradle-evaluated-source-roots.v1` declaration. Each declared
+module has `id` and `sourceSets`. Each set has `name`, `status`, and `directories`
+containing explicit repository-relative `path` and owner-declared `origin`.
+The caller selects module IDs and source-set names with
+`{"modules":[{"id":"component","sourceSets":["custom"]}]}`. Selection requires
+the caller's explicit choices and directory declarations.
+
+The caller root must be absolute and must not cross a root or ancestor symlink.
+Only selected `complete` sets with nonempty existing directories produce the
+existing `jjamtong.source-layout.v1` payload for `tools.service_analysis.collect`.
+A missing, ambiguous, or non-complete selected set raises `ValueError`.
+Malformed paths, symlinks, `.git` metadata roots, and duplicate or overlapping
+directories also raise `ValueError`, even when unselected. Directory checks use
+filesystem identity, including aliases on case-insensitive filesystems. Sets
+marked `unknown`, `unresolved`, or `partial` require an empty directory list.
+
+Preserve the declaration and its checkout/build version separately. The output
+contains only module IDs and paths. The existing evaluated-model v1 converter
+preserves the declared file list and hashes.
+
+`python3 -m unittest tools.build_inventory.test_source_layout -v` exercises
+custom and generated layouts using the real source-only collector. The bridge
+converts an owner-supplied declaration locally without running Gradle.
