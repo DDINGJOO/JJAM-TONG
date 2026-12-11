@@ -81,12 +81,14 @@ class ScopePromotionTests(unittest.TestCase):
         self.write(self.approval_path, {"schema": promotion.APPROVAL_SCHEMA, "decision": decision,
                                         "review_sha256": hashlib.sha256(self.review_path.read_bytes()).hexdigest()})
 
-    def client(self, *, issue=None, extra=(), blockers=None, children=None, observations=None):
+    def client(self, *, issue=None, extra=(), blockers=None, children=None, observations=None, ready_first=False):
         issue = self.issue if issue is None else issue
+        siblings = [roadmap_ticket(FIRST, "ready", parent=ROOT)] if ready_first else []
         if observations is None:
-            observations = ([self.root, issue, *extra],)
+            root = roadmap_ticket(ROOT, "backlog", children=len(siblings) + 1, kind="story")
+            observations = ([root, issue, *siblings, *extra],)
         if children is None:
-            children = {ROOT: [issue]}
+            children = {ROOT: [issue, *siblings]}
         return FakeGitHub(*observations, children=children, blockers=blockers)
 
     def promote(self, *, client=None, apply=False):
@@ -102,9 +104,11 @@ class ScopePromotionTests(unittest.TestCase):
         before = sorted(self.outer.rglob("*"))
         lock = self.outer / "coordinator.lock"
         before_lock = lock.read_bytes()
-        client = self.client()
+        client = self.client(ready_first=True)
+        before_selection = automation.precheck(automation.load_config(self.profile), self.client(ready_first=True))
+        self.assertEqual((before_selection["status"], before_selection["issue"]), ("ready", FIRST))
         with patch.object(automation.runner, "run") as run, patch.object(automation.dispatch, "reserve") as reserve:
-            self.assertEqual(self.promote()["status"], "preview")
+            self.assertEqual(self.promote(client=self.client(ready_first=True))["status"], "preview")
             self.assertEqual(self.profile.read_bytes(), self.original_bytes)
             self.assertEqual(sorted(self.outer.rglob("*")), before)
             result = self.promote(client=client, apply=True)
@@ -116,9 +120,11 @@ class ScopePromotionTests(unittest.TestCase):
         self.assertEqual(json.loads(self.profile.read_bytes()), expected)
         applied = self.profile.read_bytes()
         with patch.object(automation, "_write", side_effect=AssertionError("retry wrote a profile")):
-            self.assertEqual(self.promote(apply=True)["status"], "already_applied")
+            self.assertEqual(self.promote(client=self.client(ready_first=True), apply=True)["status"], "already_applied")
         self.assertEqual(self.profile.read_bytes(), applied)
         self.assertEqual(lock.read_bytes(), before_lock)
+        self.assertEqual(automation.precheck(automation.load_config(self.profile), self.client(ready_first=True)),
+                         before_selection)
 
         self.git("commit", "--allow-empty", "-qm", "New dispatch base")
         self.git("update-ref", BASE_REF, "HEAD")
@@ -162,11 +168,12 @@ class ScopePromotionTests(unittest.TestCase):
         self.git("update-ref", BASE_REF, "HEAD")
         self.assert_rejected("reviewed base is stale", apply=True)
         self.git("update-ref", BASE_REF, self.base)
-        self.assert_rejected("reviewed issue content", client=self.client(issue=dict(self.issue, body="new scope")), apply=True)
-        self.assert_rejected("open_dependencies", client=self.client(blockers={SECOND: [related_ticket(571, "open")]}),
-                             apply=True)
+        self.assert_rejected("reviewed issue content", client=self.client(issue=dict(self.issue, body="new scope"),
+                                                                         ready_first=True), apply=True)
+        self.assert_rejected("open_dependencies", client=self.client(blockers={SECOND: [related_ticket(571, "open")]},
+                                                                    ready_first=True), apply=True)
         other_owner = dict(self.issue, assignees=[{"login": "other-reviewer"}])
-        self.assert_rejected("another_owner", client=self.client(issue=other_owner), apply=True)
+        self.assert_rejected("another_owner", client=self.client(issue=other_owner, ready_first=True), apply=True)
 
     def test_current_descendant_and_reserved_parent_directory_prevent_grant(self):
         parent = dict(self.issue, sub_issues_summary={"total": 1, "completed": 0})
@@ -176,23 +183,52 @@ class ScopePromotionTests(unittest.TestCase):
         automation.dispatch.reserve(self.outer, FIRST, "a" * 64, self.base, "b" * 64,
                                     repository=REPO, issue_id=10000 + FIRST,
                                     scopes=[str(Path(SECOND_PATH).parent)])
-        other = roadmap_ticket(FIRST, "in-review", parent=ROOT)
-        root = dict(self.root, sub_issues_summary={"total": 2, "completed": 0})
-        client = self.client(observations=([root, other, self.issue],), children={ROOT: [other, self.issue]})
-        self.assert_rejected("scope_owned_by_open_dispatch", client=client, apply=True)
+        self.assert_rejected("scope_owned_by_open_dispatch", client=self.client(ready_first=True), apply=True)
 
     def test_ready_candidate_still_needs_current_same_repository_roadmap(self):
         ready = dict(self.issue, labels=[{"name": "status:ready"}, {"name": "kind:task"}])
         self.assertEqual(self.promote(client=self.client(issue=ready))["status"], "preview")
         foreign = dict(ready, repository_url="https://api.github.com/repos/elsewhere/elsewhere")
-        self.assert_rejected("no longer a leaf in its roadmap", client=self.client(issue=foreign), apply=True)
-        ready_first = roadmap_ticket(FIRST, "ready", parent=ROOT)
-        root = dict(self.root, sub_issues_summary={"total": 2, "completed": 0})
-        client = self.client(observations=([root, ready_first, ready],), children={ROOT: [ready_first, ready]})
-        self.assert_rejected("another_issue_is_next", client=client, apply=True)
+        self.assert_rejected("no longer a leaf in its roadmap",
+                             client=self.client(issue=foreign, ready_first=True), apply=True)
+        self.assertEqual(self.promote(client=self.client(issue=ready, ready_first=True))["status"], "preview")
+        non_task = roadmap_ticket(SECOND, "ready", parent=ROOT, kind="story", body=self.issue["body"])
+        self.assert_rejected("task_kind_required", client=self.client(issue=non_task, ready_first=True), apply=True)
+        mismatched = dict(ready, id=ready["id"] + 1)
+        siblings = [roadmap_ticket(FIRST, "ready", parent=ROOT), mismatched]
+        self.assert_rejected("roadmap ancestry does not match",
+                             client=self.client(issue=ready, children={ROOT: siblings}, ready_first=True), apply=True)
+
+    def test_closed_or_in_progress_candidate_stays_ineligible_behind_a_ready_issue(self):
+        in_progress = roadmap_ticket(SECOND, "in-progress", parent=ROOT, body=self.issue["body"])
+        for current in (dict(self.issue, state="closed"), in_progress):
+            with self.subTest(state=current["state"], labels=current["labels"]):
+                self.assert_rejected("not currently dispatchable",
+                                     client=self.client(issue=current, ready_first=True), apply=True)
+
+    def test_higher_priority_reservation_keeps_its_claim_during_scope_approval(self):
+        config = automation.load_config(self.profile)
+        decision, _, (task, identity, issue, _) = automation._check_queue(config, self.client(ready_first=True))
+        self.assertEqual(decision["issue"], FIRST)
+        saved = automation.dispatch.reserve(self.outer, FIRST, identity, self.base, automation.runner.identity(task),
+                                            repository=REPO, issue_id=issue["id"], scopes=[FIRST_PATH])
+        self.assertEqual(self.promote(client=self.client(ready_first=True), apply=True)["status"], "applied")
+        self.assertEqual(automation.dispatch.reservations(self.outer), [saved])
+        self.assertEqual(automation.precheck(automation.load_config(self.profile), self.client(ready_first=True)),
+                         decision)
+
+    def test_existing_reservation_cannot_transfer_control_to_the_new_approval(self):
+        config = automation.load_config(self.profile)
+        staged = dict(config, task_scopes={**config["task_scopes"], str(SECOND): [SECOND_PATH]})
+        decision, _, (task, identity, _, _) = automation._check_queue(staged, self.client())
+        self.assertEqual(decision["issue"], SECOND)
+        automation.dispatch.reserve(self.outer, SECOND, identity, self.base, automation.runner.identity(task),
+                                    repository=REPO, issue_id=self.issue["id"], scopes=[SECOND_PATH])
+        self.assert_rejected("reviewed issue already has a dispatch reservation", apply=True)
 
     def test_confirmed_inputs_and_lock_are_required_for_apply(self):
         with automation.runner.CoordinatorLock(self.outer):
+            self.assert_rejected("coordinator is already running")
             self.assert_rejected("coordinator is already running", apply=True)
         changed = dict(self.issue, body="changed during confirmation")
         client = self.client(observations=([self.root, self.issue], [self.root, changed]))
