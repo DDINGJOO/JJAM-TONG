@@ -111,6 +111,35 @@ GitHub의 착수 가능 이슈를 읽고, 열린 하위 이슈가 없는 작업�
 작업자가 종료한 뒤에는 기준 커밋과 추적·미추적 변경 경로, 변경 파일 수와 크기 한도를 확인한다.
 실행 결과와 변경 파일은 독립 코드 검토와 인수 검증의 입력으로 사용한다. [격리 배정 #222](https://github.com/DDINGJOO/JJAM-TONG/issues/222)
 
+### 검토한 작업 경로를 로컬 설정에 등록하기
+
+조율자는 로드맵 인계의 `needs_trusted_scope`에 포함된 이슈 하나를 검토 파일에 적는다.
+검토 파일의 `schema`는 `jjamtong.issue-automation.scope-review.v1`이다. `repository`에는
+소문자로 쓴 저장소 이름(`owner/repo`), `profile`에는 적용할 설정 파일의 절대 경로를 넣는다.
+`handoff_id`는 인계 파일의 식별자다. `issue`와 `issue_id`에는 GitHub 이슈 번호와 고유 ID를 넣고,
+`issue_sha256`은 조회한 이슈 JSON에서 `issue_scope_promotion.issue_revision`으로 계산한다.
+`base_ref`와 `base`에는 설정에 지정한 Git 참조와 확인한 커밋을 넣는다. 정렬한 상대 경로 목록을
+`paths`에 넣고, 독립 검토에 필요한 근거를 `evidence`에 남긴다.
+
+승인자는 검토 파일을 확인한 후 별도 JSON 파일에 `schema`를
+`jjamtong.issue-automation.scope-approval.v1`, `decision`을 `approved`로 적는다.
+`review_sha256`에는 검토 파일 원본 바이트의 SHA-256을 넣는다. 설정·검토·승인 파일은 Git이
+무시하는 소스 저장소의 `.local/`에 둔다. 이 도구는 로컬 조율자가 경로를 명시하고 호출하는
+경계에서 동작한다. GitHub 본문과 댓글은 검토할 근거로만 쓰인다.
+
+```sh
+python3 tools/issue_scope_promotion.py --config .local/profile.json \
+  --review .local/scope-review.json --approval .local/scope-approval.json
+```
+
+기본 실행은 다음 배정 후보와 경로·기준 커밋·선행 조건의 근거를 보여준다. 같은 명령에 `--apply`를
+붙이면 기존 조율기 잠금을 확보해 이슈와 로컬 파일을 다시 대조한 뒤 `task_scopes`에 항목 하나를
+추가한다. 같은 이슈에 승인한 경로가 이미 등록돼 있으면 재적용을 건너뛴다.
+이슈 내용의 해시와 기준 커밋은 등록할 때 검토한 입력이 최신인지 확인하는 데 쓰인다. 등록한 경로는
+해당 이슈의 `task_scopes`에 남는다. 이후 실제 배정에서 조율기는 그때의 GitHub 상태·선행 조건과 Git
+기준을 다시 확인하고 등록된 경로만 사용한다. 이슈 본문에 경로를 추가해도 작업 범위는 바뀌지 않는다.
+[검토한 작업 범위 등록 #237](https://github.com/DDINGJOO/JJAM-TONG/issues/237)
+
 실제 실행은 [기존 개선 실행기](../../tools/improvement_runner.py)의 잠금·입력 식별·시간 제한과
 재시도 기록을 재사용한다. 조율 명령은 최대 600초 동안 실행한다. 격리 실행을 설정하지 않은 경우
 같은 입력에 최초 실행과 재작업 두 번을 허용한다. 이전 실행의 종료를 확인할 수 없으면 복구가 필요하다는 상태를
