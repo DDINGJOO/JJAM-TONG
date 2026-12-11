@@ -54,20 +54,34 @@ final class WalaAnalysis {
                 var sites = node.iterateCallSites();
                 while (sites.hasNext()) {
                     var site = sites.next();
-                    String declaredClass = site.getDeclaredTarget().getDeclaringClass().getName().toString().substring(1).replace('/', '.');
-                    String declaredName = site.getDeclaredTarget().getName().toString();
+                    var declared = site.getDeclaredTarget();
+                    String declaredClass = declared.getDeclaringClass().getName().toString().substring(1).replace('/', '.');
+                    String declaredName = declared.getName().toString();
                     if (JavaParserAnalysis.reflection(declaredClass, declaredName)) unresolved.add(Model.obj("caller", caller, "reason", "reflection-target-not-inferred", "bytecodeIndex", site.getProgramCounter()));
                     var targets = graph.getPossibleTargets(node, site);
-                    boolean includedTarget = false;
                     for (var targetNode : targets) {
                         var target = targetNode.getMethod();
-                        if (!application(target)) continue;
-                        if (config.included(className(target))) {
+                        String reason = exclusionReason(config, target);
+                        if (reason == null) {
                             calls.add(Model.obj("caller", caller, "target", key(config, target), "kind", "possible-call", "bytecodeIndex", site.getProgramCounter()));
-                            includedTarget = true;
-                        } else if (config.excluded(className(target))) unresolved.add(Model.obj("caller", caller, "target", key(config, target), "reason", "excluded-package-call", "bytecodeIndex", site.getProgramCounter()));
+                        } else {
+                            excluded.add(Model.obj("caller", caller, "target", key(config, target), "reason", reason, "bytecodeIndex", site.getProgramCounter()));
+                        }
                     }
-                    if (!includedTarget && config.included(declaredClass)) unresolved.add(Model.obj("caller", caller, "reason", "no-included-CHA-target", "bytecodeIndex", site.getProgramCounter()));
+                    if (targets.isEmpty()) {
+                        // The application-only graph omits library nodes. Check for a known
+                        // declaration before interpreting an empty candidate set as a gap.
+                        var declaration = hierarchy.resolveMethod(declared);
+                        String reason = declaration == null ? null : exclusionReason(config, declaration);
+                        if (reason == null) {
+                            unresolved.add(Model.obj("caller", caller, "target", Model.key(config.module(), declaredClass,
+                                    declaredName, declared.getDescriptor().toString()), "reason", "no-included-CHA-target",
+                                    "bytecodeIndex", site.getProgramCounter()));
+                        } else {
+                            excluded.add(Model.obj("caller", caller, "target", key(config, declaration), "reason", reason,
+                                    "bytecodeIndex", site.getProgramCounter()));
+                        }
+                    }
                 }
             }
             for (var type : hierarchy) {
@@ -81,7 +95,7 @@ final class WalaAnalysis {
                     var definition = new java.util.TreeMap<String, Object>(methodKey);
                     definition.putAll(Model.obj("native", method.isNative(), "abstract", method.isAbstract(), "hasBody", !method.isNative() && !method.isAbstract(), "reachable", reachable.contains(methodKey)));
                     methods.add(definition);
-                    if (method.isNative() || method.isAbstract()) unresolved.add(Model.obj("method", methodKey, "reason", method.isNative() ? "native-body-unavailable" : "no-body-declaration"));
+                    if (method.isNative()) unresolved.add(Model.obj("method", methodKey, "reason", "native-body-unavailable"));
                 }
             }
             if (methods.isEmpty() || calls.isEmpty()) throw new IllegalStateException("WALA produced no included methods or calls");
@@ -89,6 +103,12 @@ final class WalaAnalysis {
         } finally {
             for (JarFile library : libraries) library.close();
         }
+    }
+    private static String exclusionReason(Config config, IMethod method) {
+        String name = className(method);
+        if (config.excluded(name)) return "excluded-package-call";
+        if (!config.included(name)) return "outside-include-package-call";
+        return application(method) ? null : "non-application-call";
     }
     private static boolean application(IMethod method) { return method.getDeclaringClass().getClassLoader().getReference().equals(ClassLoaderReference.Application); }
     private static String className(IMethod method) { return method.getDeclaringClass().getName().toString().substring(1).replace('/', '.'); }
