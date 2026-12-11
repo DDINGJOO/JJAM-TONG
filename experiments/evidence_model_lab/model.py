@@ -75,6 +75,7 @@ _RULES = {
     RelationKind.STATIC_CALL: ({(EntityKind.METHOD_VERSION, EntityKind.METHOD_VERSION)}, frozenset({EvidenceMode.STATIC_CANDIDATE}), "many"),
     RelationKind.EQUIVALENT_TO: (set(), frozenset({EvidenceMode.DECLARED, EvidenceMode.INFERRED}), "many"),
 }
+_APPLICABILITY_RELATION = RelationKind.HAS_POD
 
 
 def _text(value: str, field: str) -> None:
@@ -283,6 +284,12 @@ class ClaimLog:
     def append_applicability(self, item: ApplicabilityEvidence) -> None:
         if not isinstance(item, ApplicabilityEvidence):
             raise ValueError("applicability evidence must be typed")
+        if item.relation is not _APPLICABILITY_RELATION:
+            raise ValueError(f"applicability is only supported for {_APPLICABILITY_RELATION.value}")
+        pairs, _, _ = _RULES[item.relation]
+        if item.applicable and not any(item.subject.kind is source_kind for source_kind, _ in pairs):
+            raise ValueError(f"positive applicability subject must match a relation source endpoint for {item.relation.value}, "
+                             f"got {item.subject.kind.value}")
         records = self._applicability.setdefault((item.subject, item.relation), {})
         if item.evidence in records:
             raise ValueError("applicability evidence ref already recorded for subject and relation")
@@ -347,7 +354,7 @@ class ClaimLog:
     def _empty_result(self, request: QueryRequest) -> QueryResult:
         no_match = "NO_MATCH_IN_KNOWN_EVIDENCE"
         _, modes, _ = _RULES[request.relation]
-        if request.relation is not RelationKind.HAS_POD or not modes <= request.modes:
+        if request.relation is not _APPLICABILITY_RELATION or not modes <= request.modes:
             return QueryResult(no_match, (), (), (no_match,))
 
         records = self._applicability.get((request.subject, request.relation), {})
