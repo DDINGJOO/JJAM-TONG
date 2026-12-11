@@ -239,18 +239,113 @@ class AutomationTests(unittest.TestCase):
                     current_config = self._configured(coordinator_argv=[sys.executable, "-c", "raise SystemExit(7)", "{prompt}"], state_dir=config["state_dir"], max_files=config["max_files"] + 1)
                 else:
                     queue = [initial, issue(999, ready=False, updated_at="2026-11-19T00:00:00Z")]
-                result = automation.precheck(current_config, FakeGitHub(queue if change == "queue" else [current], {number: [], 999: []}))
+                client = FakeGitHub(queue if change == "queue" else [current])
+                state_dir = Path(current_config["state_dir"])
+                before = {path: path.read_bytes() for path in state_dir.rglob("*") if path.is_file()}
+                result = automation.precheck(current_config, client)
                 self.assertEqual(result["reason"], "historical_interruption_requires_review")
                 self.assertEqual(result["issue"], number)
                 self.assertEqual(result["recorded_task_identity"], recorded)
                 self.assertRegex(result["current_task_identity"], r"^[0-9a-f]{64}$")
                 self.assertNotEqual(result["current_task_identity"], recorded)
-                self.assertEqual(automation.run(current_config, client=FakeGitHub(queue if change == "queue" else [current])), result)
+                self.assertEqual(automation.run(current_config, dry_run=True, client=client), result)
+                self.assertEqual({path: path.read_bytes() for path in state_dir.rglob("*") if path.is_file()}, before)
                 self.assertEqual(self._pm_handoffs(current_config), [])
+                client.calls.clear()
+                with patch.object(automation.runner, "run") as runner:
+                    actual = automation.run(current_config, client=client)
+                    runner.assert_not_called()
+                self.assertTrue(actual.pop("pm_review_handoff")["created"])
+                self.assertEqual(actual, result)
+                self.assertEqual(sum("/issues?state=open" in call for call in client.calls), 2)
+                handoff, = self._pm_handoffs(current_config)
+                record = json.loads(handoff.read_bytes())
+                self.assertEqual((record["reason"], record["interrupted_issue"], record["recorded_task_identity"]),
+                                 (result["reason"], number, recorded))
+                self.assertNotIn("current_task_identity", record)
+                self.assertNotIn(result["current_task_identity"], handoff.read_text())
+                self.assertFalse((state_dir / "issue-automation" / "inputs").exists())
+
+    def test_historical_handoff_ignores_comment_churn_without_rewriting_artifact(self):
+        current = issue(313, labels=[{"name": "status:in-progress"}], comments=1)
+        self._interrupted_terminal_record(313, "e" * 64)
+        with patch.object(automation.runner, "run") as runner:
+            first = automation.run(self.config, client=FakeGitHub([current]))
+            churned = dict(current, updated_at="2026-11-30T00:00:00Z", comments=2)
+            with patch.object(automation, "_write", side_effect=AssertionError("handoff rewritten")):
+                repeated = automation.run(self.config, client=FakeGitHub([churned]))
+            runner.assert_not_called()
+        self.assertNotEqual(first["current_task_identity"], repeated["current_task_identity"])
+        self.assertEqual(repeated["pm_review_handoff"], dict(first["pm_review_handoff"], created=False))
+        self.assertEqual(len(self._pm_handoffs()), 1)
+
+    def test_historical_handoff_distinguishes_issue_edits_and_ownership_changes(self):
+        current = issue(313, labels=[{"name": "status:in-progress"}], assignees=[{"login": "first-owner"}])
+        self._interrupted_terminal_record(313, "e" * 64)
+        first = automation.run(self.config, client=FakeGitHub([current]))["pm_review_handoff"]
+        for revised in (dict(current, body="Updated review context"),
+                        dict(current, assignees=[{"login": "other-owner"}])):
+            with self.subTest(revised=revised):
+                handoff = automation.run(self.config, client=FakeGitHub([revised]))["pm_review_handoff"]
+                self.assertTrue(handoff["created"])
+                self.assertNotEqual(handoff["id"], first["id"])
+        self.assertEqual(len(self._pm_handoffs()), 3)
+
+    def test_historical_handoff_is_blocked_by_lower_priority_current_interruption(self):
+        historical = issue(8, labels=[{"name": "status:in-progress"}])
+        current = issue(312, labels=[{"name": "status:in-progress"}])
+        queue = [historical, current]
+        config = self._configured(coordinator_argv=[sys.executable, "-c", "raise SystemExit(7)", "{prompt}"])
+        self._actual_failed_runner_record(config, current, queue)
+        self._interrupted_terminal_record(8, "e" * 64, config=config)
+        expected = {"ok": True, "status": "skipped", "reason": "interrupted_recovery_required", "issue": 312}
+        self.assertEqual(automation.precheck(config, FakeGitHub(queue)), expected)
+        self.assertEqual(automation.run(config, dry_run=True, client=FakeGitHub(queue)), expected)
+        with patch.object(automation.runner, "run") as runner:
+            result = automation.run(config, client=FakeGitHub(queue))
+            runner.assert_not_called()
+        self.assertEqual(result, expected)
+        self.assertEqual(self._pm_handoffs(config), [])
+
+    def test_historical_handoff_requires_complete_candidate_and_confirmation_reads(self):
+        historical = issue(8, labels=[{"name": "status:in-progress"}])
+        self._interrupted_terminal_record(8, "e" * 64)
+        secondary = issue(312, labels=[{"name": "status:in-progress"}],
+                          sub_issues_summary={"total": 1, "completed": 1})
+        self._interrupted_terminal_record(312, "f" * 64)
+        ready = issue(313, sub_issues_summary={"total": 1, "completed": 1})
+        unavailable = FakeGitHub([])
+        unavailable.get_page = Mock(side_effect=[([historical], False), ([], False),
+                                                  ([historical], False), ValueError("GitHub authentication unavailable")])
+        malformed_assignee = FakeGitHub([dict(historical, assignees=[{"login": None}])])
+        for client, message in ((FakeGitHub([historical, secondary]), "incomplete GitHub sub-issue data"),
+                                (FakeGitHub([historical, ready]), "incomplete GitHub sub-issue data"),
+                                (malformed_assignee, "invalid GitHub issue assignee record"),
+                                (unavailable, "GitHub authentication unavailable")):
+            with self.subTest(message=message), patch.object(automation.runner, "run") as runner:
+                with self.assertRaisesRegex(ValueError, message):
+                    automation.run(self.config, client=client)
+                runner.assert_not_called()
+                self.assertEqual(self._pm_handoffs(), [])
+
+    def test_historical_handoff_discards_confirmation_when_queue_structure_changes(self):
+        historical = issue(8, labels=[{"name": "status:in-progress"}])
+        self._interrupted_terminal_record(8, "e" * 64)
+        for added in (issue(312, ready=False), issue(312)):
+            with self.subTest(added=added["labels"]), patch.object(automation.runner, "run") as runner:
+                client = FakeGitHub([])
+                client.get_page = Mock(side_effect=[([historical], False), ([], False),
+                                                     ([historical, added], False), ([], False)])
+                result = automation.run(self.config, client=client)
+                self.assertEqual(result, {"ok": True, "status": "skipped", "reason": "queue_changed"})
+                self.assertEqual(self._pm_handoffs(), [])
+                runner.assert_not_called()
+
     def test_active_foreign_owner_precedes_terminal_diagnostics_without_side_effects(self):
         current = issue(311, labels=[{"name": "status:in-progress"}])
         config = self._configured(coordinator_argv=[sys.executable, "-c", "raise SystemExit(7)", "{prompt}"])
         self._actual_failed_runner_record(config, current, [current])
+        current["updated_at"] = "2026-11-30T00:00:00Z"
         state_dir = Path(config["state_dir"]) / "runner"
         for active_state in ("running", "recovery_needed"):
             with self.subTest(active_state=active_state):
@@ -269,8 +364,13 @@ class AutomationTests(unittest.TestCase):
         self._interrupted_terminal_record(311, "5" * 64)
         parent = issue(310, labels=[{"name": "status:in-progress"}])
         child = issue(312)
-        result = automation.precheck(self.config, FakeGitHub([parent, child, issue(311, labels=[{"name": "status:in-progress"}])], {310: [{"number": 312, "state": "open"}], 311: [], 312: []}))
+        client = FakeGitHub([parent, child, issue(311, labels=[{"name": "status:in-progress"}])],
+                            {310: [{"number": 312, "state": "open"}]})
+        result = automation.precheck(self.config, client)
         self.assertEqual((result["status"], result["issue"]), ("ready", 312))
+        result = automation.run(self.config, client=client)
+        self.assertEqual((result["status"], result["issue"]), ("succeeded", 312))
+        self.assertEqual(self._pm_handoffs(), [])
     def test_parent_success_receipt_does_not_authorize_an_in_progress_child(self):
         self._successful_resume_record(420, "7" * 64)
         parent = issue(420, labels=[{"name": "status:in-progress"}])
@@ -748,6 +848,10 @@ Path(sys.argv[1]).write_text(json.dumps(context,sort_keys=True))
         self.assertEqual(second["pm_review_handoff"], dict(first["pm_review_handoff"], created=False))
         handoff, = self._pm_handoffs()
         self.assertEqual(json.loads(handoff.read_bytes())["open_issue_count"], 1)
+        legacy_queue_sha256 = automation._queue_digest([reordered])
+        legacy_id = automation._digest({"repository_owner": "owner", "repository_name": "repo", "gh_account": "account",
+                                        "queue_sha256": legacy_queue_sha256})
+        self.assertEqual(handoff.stem, legacy_id)
 
     def test_handoff_identity_separates_repository_account_and_queue_changes(self):
         initial = automation.run(self.config, client=FakeGitHub([]))["pm_review_handoff"]
