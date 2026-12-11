@@ -7,6 +7,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from contextlib import closing
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -457,6 +458,96 @@ class GitHubRetryTests(unittest.TestCase):
                         self.assertIsNone(store.state()["error"])
                     finally:
                         store.close()
+
+    def test_expired_current_claim_persists_access_hold_until_resume(self):
+        cases = ((401, "authentication_failed", "shop/catalog", "src/product.ts"),
+                 (403, "access_denied", "science/weather", "lib/forecast.rs"))
+        for status, error, repo, path in cases:
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
+                source = GitHub(repo, config=settings((path.split("/")[0] + "/",)))
+                database = Path(directory) / "work.sqlite"
+                replies = self.snapshot_responses("a" * 40, "b" * 40, path)
+                replies += [self.failure(status, {})]
+                replies += self.snapshot_responses("d" * 40, "e" * 40, path)
+                with patch("urllib.request.OpenerDirector.open", side_effect=replies) as http:
+                    with closing(Store(database, source.source, source.config)) as store:
+                        store.request()
+                        self.assertEqual(work(store, source, 0)["status"], "published")
+                        confirmed = store.current()
+                        last_good = store.state()
+                        store.request("late-hint", "synthetic")
+                        failed = work(store, source, 11, clock=lambda: 42)
+                        self.assertEqual((failed["status"], failed["error"], failed["retry_after"]),
+                                         ("failed", error, None))
+                    with closing(Store(database, source.source, source.config)) as store:
+                        state = store.state()
+                        self.assertEqual((state["access_blocked"], state["error"], state["retry_at"]),
+                                         (1, error, 0))
+                        self.assertEqual((state["token"], state["lease_until"]), (None, 0))
+                        for key in ("current_id", "cache", "checked_at", "completed"):
+                            self.assertEqual(state[key], last_good[key], key)
+                        self.assertEqual(store.current(), confirmed)
+                        self.assertEqual(work(store, source, 43)["status"], "idle")
+                        self.assertEqual(work(store, source, 100)["status"], "idle")
+                        self.assertEqual(http.call_count, 3)
+                        self.assertTrue(store.resume_access())
+                        self.assertEqual(work(store, source, 101)["status"], "published")
+                        self.assertEqual(http.call_count, 5)
+                        self.assertEqual(http.call_args_list[-2].args[0].get_header("If-none-match"),
+                                         '"' + "a" * 40 + '"')
+                        self.assertEqual(store.current()["revision"], "d" * 40)
+                        self.assertEqual(store.state()["completed"], state["requested"])
+
+    def test_late_access_failure_is_fenced_after_claim_or_authority_changes(self):
+        for change in ("new_claim", "revoke", "reconfigure"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as directory:
+                source = GitHub("example/extensions", config=settings(("modules/",)))
+                database = Path(directory) / "work.sqlite"
+                with closing(Store(database, source.source, source.config)) as store, \
+                        closing(Store(database, source.source, source.config)) as other:
+                    store.request()
+                    replies = self.snapshot_responses("a" * 40, "b" * 40, "modules/parser.rb")
+                    with patch("urllib.request.OpenerDirector.open", side_effect=replies):
+                        self.assertEqual(work(store, source, 0)["status"], "published")
+                    confirmed = store.current()
+                    store.request()
+                    state_after_change = {}
+
+                    def fail_after_change(_request, timeout):
+                        if change == "new_claim":
+                            self.assertIsNotNone(other.claim(41))
+                        elif change == "revoke":
+                            other.revoke()
+                        else:
+                            other.reconfigure(settings(("engines/",)))
+                        state_after_change.update(other.state())
+                        raise self.failure(403, {})
+
+                    with patch("urllib.request.OpenerDirector.open", side_effect=fail_after_change):
+                        result = work(store, source, 11, clock=lambda: 42)
+                    self.assertEqual(store.state(), state_after_change)
+                    self.assertEqual(store.current(), confirmed)
+                    self.assertEqual(result["status"], "fenced")
+                    self.assertNotIn("retry_after", result)
+
+    def test_expired_claim_still_fences_success_and_timed_failure(self):
+        for outcome in ("success", "rate_limit"):
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as directory:
+                source = GitHub("public/reader", config=settings(("src/",)))
+                with closing(Store(Path(directory) / "work.sqlite", source.source, source.config)) as store:
+                    store.request()
+                    if outcome == "success":
+                        replies = self.snapshot_responses("a" * 40, "b" * 40, "src/importer.ts")
+                    else:
+                        replies = [self.failure(429, {"Retry-After": "120"})]
+                    with patch("urllib.request.OpenerDirector.open", side_effect=replies):
+                        result = work(store, source, 11, clock=lambda: 41)
+                    state = store.state()
+                    self.assertEqual((state["completed"], state["access_blocked"], state["retry_at"]), (0, 0, 0))
+                    self.assertIsNone(state["error"])
+                    self.assertIsNone(store.current())
+                    self.assertEqual(result["status"], "fenced")
+                    self.assertNotIn("retry_after", result)
 
     def test_rate_limit_signals_keep_timed_retry(self):
         cases = (
