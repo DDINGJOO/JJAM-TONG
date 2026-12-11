@@ -17,14 +17,14 @@ Notion, company repositories, credentials or global agent settings. Do not add d
 
 The coordinator process is forcibly bounded to 600 seconds. Aim to finish a small slice
 within 480 seconds, leaving time to save evidence. Do not launch persistent background
-workers or another schedule. Start at most two independent implementation roles and one
-independent reviewer; each agent owns one leaf and an explicit file scope. Use an installed
+workers or another schedule. Start at most two independent implementation roles and, in
+a legacy cycle, one independent reviewer. Each agent owns one leaf and an explicit file scope. Use an installed
 role with the project's requested model. General Codex roles use `gpt-6.2-sol` and `xhigh`.
 The JJAM-TONG PM keeps its configured `ultra` effort. If a native role has a fixed incompatible
 model, use the installed role instructions through the local CLI. Do not invent tool parameters.
 If a meaningful independent review cannot finish in this cycle, retain it as pending.
 
-For a CLI role fallback, inspect the installed CLI help and prepend the installed
+For a legacy CLI role fallback, inspect the installed CLI help and prepend the installed
 role's instructions to the bounded task. For general roles the local pattern is
 `codex exec -m gpt-6.2-sol -c 'model_reasoning_effort="xhigh"'`
 with the task on stdin, an explicit source `--cd`, separate local output log and
@@ -58,9 +58,12 @@ Use only the declared paths for changes. Run focused local validation and disabl
 build or test caches that write outside those paths. Do not request network access, edit GitHub,
 start a nested scheduler, create an issue, or write to the original checkout. Do not write the
 legacy resume checkpoint. A local reservation and process record provide the ownership evidence.
-Return the changes, exact validation command and result, and the remaining independent review
-in the final output. Use the remaining guidance for verification and evidence, skipping the
-legacy GitHub and checkpoint instructions.
+The separate PM schedule owns independent review. Do not start an independent reviewer,
+either as a native child role or through a local CLI, inside this isolated dispatch. Return
+the changes, exact validation commands and results, and independent review pending in the
+final output. The enclosing validator records the exact changed bytes for the PM.
+Use the remaining guidance for verification and evidence, skipping the legacy GitHub
+and checkpoint instructions.
 
 1. Re-fetch the selected issue and its parent, sub-issues, dependency links and relevant
    comments using the configured account. The snapshot only nominated a candidate.

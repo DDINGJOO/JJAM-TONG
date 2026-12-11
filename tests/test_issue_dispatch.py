@@ -1,6 +1,7 @@
 """Exercise the scheduled dispatch boundary with local Git and synthetic GitHub reads."""
 
 import copy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -374,6 +375,155 @@ Path(sys.argv[1]).write_text('dispatched issue ' + sys.argv[2] + '\\n')
         self.assert_dispatch(result, FIRST, FIRST_PATH)
         self.assertEqual((self.source / FIRST_PATH).read_text(), "committed baseline\n")
 
+    def test_terminal_dispatch_keeps_exact_change_pending_for_review(self):
+        config = self.config()
+        client = FakeGitHub([ticket(FIRST)])
+        result = automation.run(config, client=client)
+        workspace = self.assert_dispatch(result, FIRST, FIRST_PATH)
+        outer = self.state_dir / "issue-automation"
+        pending = automation.read_dispatch_review(outer, FIRST)
+        summary = result["dispatch_review"]
+        self.assertEqual(summary, {key: pending[key] for key in summary})
+        self.assertEqual(summary["id"], pending["id"])
+        self.assertEqual(pending["implementation_state"], "succeeded")
+        self.assertEqual(pending["reason"], "separate_pm_review_required")
+        self.assertEqual(pending["review_state"], "pending")
+        self.assertEqual(pending["base"], self.base)
+        self.assertEqual(pending["input_identity"], result["input_identity"])
+        self.assertEqual(pending["task_identity"], result["runner"]["identity"])
+        self.assertEqual(pending["attempt"], result["runner"]["attempt"])
+        expected = hashlib.sha256((workspace / FIRST_PATH).read_bytes()).hexdigest()
+        self.assertEqual(pending["changes"]["files"][0]["sha256"], expected)
+        self.assertEqual(pending["changes"]["files"][0]["path"], FIRST_PATH)
+        self.assertEqual(pending["scope_validation"], {"outcome": "exit", "exit_code": 0})
+        self.assertRegex(pending["terminal_evidence_sha256"], r"^[0-9a-f]{64}$")
+        receipt = outer / "dispatch-review-handoffs" / (result["input_identity"] + ".json")
+        saved = receipt.read_bytes()
+        with patch.object(automation, "_review_runner_state", return_value={"history": {pending["task_identity"]: {"state": "running"}}}):
+            self.assertIsNone(automation.read_dispatch_review(outer, FIRST))
+        self.assertEqual(automation.run(config, client=client)["status"], "skipped")
+        self.assertEqual(receipt.read_bytes(), saved)
+        self.assertEqual(automation.read_dispatch_review(outer, FIRST), pending)
+
+        self.git("add", FIRST_PATH, cwd=workspace)
+        with self.assertRaisesRegex(ValueError, "changed since validation"):
+            automation.read_dispatch_review(outer, FIRST)
+        self.git("restore", "--staged", FIRST_PATH, cwd=workspace)
+        (workspace / FIRST_PATH).write_text("changed after validation\n")
+        with self.assertRaisesRegex(ValueError, "changed since validation"):
+            automation.read_dispatch_review(outer, FIRST)
+
+    def test_dispatch_review_rejects_forged_limits_types_and_manifest(self):
+        result = automation.run(self.config(), client=FakeGitHub([ticket(FIRST)]))
+        outer = self.state_dir / "issue-automation"
+        identity = result["input_identity"]
+        receipt = outer / "dispatch-review-handoffs" / (identity + ".json")
+        original = receipt.read_bytes()
+        for substitute_limits in (True, False):
+            with self.subTest(substitute_limits=substitute_limits):
+                proof = json.loads(original)
+                if substitute_limits:
+                    proof["limits"]["max_files"] += 1
+                    proof.pop("id")
+                    proof["id"] = automation._digest(proof)
+                else:
+                    proof["scope_validation"]["exit_code"] = False
+                receipt.write_text(json.dumps(proof))
+                with self.assertRaisesRegex(ValueError, "changed since validation"):
+                    automation.read_dispatch_review(outer, FIRST)
+        receipt.write_bytes(original)
+        manifest = outer / "inputs" / (identity + ".json")
+        saved = manifest.read_bytes()
+        altered = json.loads(saved)
+        argv = altered["tasks"][0]["validation_argv"]
+        argv[argv.index("--max-files") + 1] = "10001"
+        manifest.write_text(json.dumps(altered))
+        with self.assertRaisesRegex(ValueError, "manifest does not match task identity"):
+            automation.read_dispatch_review(outer, FIRST)
+        manifest.write_bytes(saved)
+        self.assertEqual(automation.read_dispatch_review(outer, FIRST)["id"], json.loads(original)["id"])
+
+    def test_dispatch_review_rejects_symlinked_runner_state_evidence_and_manifest(self):
+        result = automation.run(self.config(), client=FakeGitHub([ticket(FIRST)]))
+        outer = self.state_dir / "issue-automation"
+        runner = self.state_dir / "runner"
+        for path in (runner, runner / "state.json", runner / "evidence", Path(result["runner"]["evidence_path"]),
+                     outer / "inputs" / (result["input_identity"] + ".json")):
+            with self.subTest(path=path.name):
+                backup = path.with_name(path.name + ".native")
+                path.rename(backup)
+                path.symlink_to(backup)
+                try:
+                    with self.assertRaisesRegex(ValueError, "invalid dispatch review.*(file|directory)"):
+                        automation.read_dispatch_review(outer, FIRST)
+                finally:
+                    path.unlink()
+                    backup.rename(path)
+        self.assertEqual(automation.read_dispatch_review(outer, FIRST)["review_state"], "pending")
+
+    def test_dispatch_review_rejects_runner_directory_swapped_during_open(self):
+        automation.run(self.config(), client=FakeGitHub([ticket(FIRST)]))
+        outer = self.state_dir / "issue-automation"
+        runner = self.state_dir / "runner"
+        alternate = runner.with_name("runner-backup")
+        state = runner / "state.json"
+        real_open, real_lstat = os.open, Path.lstat
+        swaps = []
+
+        def restore():
+            if runner.is_symlink():
+                runner.unlink()
+                alternate.rename(runner)
+
+        def swap_at_open(path, flags, mode=0o777, *, dir_fd=None):
+            if str(path) in {str(state), state.name} and not swaps:
+                runner.rename(alternate)
+                runner.symlink_to(alternate)
+                swaps.append(True)
+            return real_open(path, flags, mode, dir_fd=dir_fd)
+
+        def restore_after_absolute_stat(path):
+            metadata = real_lstat(path)
+            if path == state:
+                restore()
+            return metadata
+
+        try:
+            with patch.object(os, "open", side_effect=swap_at_open), patch.object(
+                    Path, "lstat", restore_after_absolute_stat):
+                with self.assertRaisesRegex(ValueError, "review runner state directory"):
+                    automation.read_dispatch_review(outer, FIRST)
+        finally:
+            restore()
+        self.assertEqual(swaps, [True])
+        self.assertEqual(automation.read_dispatch_review(outer, FIRST)["review_state"], "pending")
+
+    def test_dispatch_review_publish_never_follows_replaced_directory(self):
+        outer = self.state_dir / "issue-automation"
+        destination = outer / "dispatch-review-handoffs"
+        destination.mkdir(parents=True)
+        held = destination.with_name("proof-backup")
+        redirected = self.fixture / "redirected-proofs"
+        redirected.mkdir()
+        identity = "a" * 64
+        real_link = os.link
+
+        def replace_at_link(src, dst, **kwargs):
+            destination.rename(held)
+            destination.symlink_to(redirected)
+            return real_link(src, dst, **kwargs)
+
+        try:
+            with patch.object(os, "link", side_effect=replace_at_link):
+                with self.assertRaisesRegex(ValueError, "review proof directory changed"):
+                    automation.dispatch.persist_review_proof(outer, identity, {"synthetic": True})
+            self.assertEqual(list(redirected.iterdir()), [])
+        finally:
+            if destination.is_symlink():
+                destination.unlink()
+                held.rename(destination)
+        self.assertEqual(list(destination.glob(".dispatch-review-*")), [])
+
     def test_dispatch_worker_runs_fake_codex_without_github_tokens_and_validates_scope(self):
         binaries = self.fixture / "fake-bin"
         binaries.mkdir()
@@ -396,6 +546,7 @@ verified = prefix.split('VERIFIED LOCAL LAUNCH CONTEXT:\\n', 1)[1]
 assert Path(json.loads(verified)['dispatch']['workspace']).resolve() == worktree
 ticket = json.loads(issue)
 Path("gateway/contracts/wire.json").write_text('dispatched issue ' + str(ticket['number']) + '\\n')
+Path(args[args.index('--output-last-message') + 1]).write_text('reported reviewer start: Operation not permitted\\n')
 print(json.dumps({'workspace': str(worktree), 'worker_pid': os.getpid()}))
 """)
         codex.chmod(0o755)
@@ -417,8 +568,13 @@ print(json.dumps({'workspace': str(worktree), 'worker_pid': os.getpid()}))
         self.assertEqual((started["task_id"], started["input_identity"], started["workspace"]),
                          (f"issue-{FIRST}", identity, str(workspace)))
         self.assertEqual(observed, {"workspace": str(workspace), "worker_pid": started["worker_pid"]})
+        proof = automation.read_dispatch_review(self.state_dir / "issue-automation", FIRST)
+        reported = (inputs / (identity + ".last.md")).read_bytes()
+        self.assertEqual(proof["worker_report_sha256"], hashlib.sha256(reported).hexdigest())
+        self.assertEqual((proof["review_state"], proof["reason"]), ("pending", "separate_pm_review_required"))
         self.assertEqual(breach["status"], "failed")
         self.assertEqual(breach["runner"]["command_result"]["outcome"], "validation_failed")
+        self.assertIsNone(automation.read_dispatch_review(self.state_dir / "issue-automation", SECOND))
         self.assertEqual((self.source / FIRST_PATH).read_text(), "committed baseline\n")
 
     def test_second_observation_cannot_replace_the_candidate_and_launch(self):

@@ -1,9 +1,12 @@
 """Local dispatch reservations and detached worktrees for trusted callers."""
 
+from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import secrets
 import stat
 import subprocess
 import tempfile
@@ -13,6 +16,8 @@ SCHEMA = "jjamtong.issue-automation.dispatch-reservation.v1"
 MAX_RESERVATION_BYTES = 256 * 1024
 MAX_RESERVATION_ENTRIES = 512
 MAX_RESERVATION_SCOPES = 128
+MAX_REVIEW_PROOF_BYTES = 4 * 1024 * 1024
+MAX_WORKER_REPORT_BYTES = 256 * 1024
 DEFAULT_MAX_SCOPE_FILES = 10_000
 DEFAULT_MAX_SCOPE_BYTES = 64 * 1024 * 1024
 IDENTITY = re.compile(r"[0-9a-f]{64}")
@@ -127,30 +132,54 @@ def _unique_fields(pairs):
     return result
 
 
-def reservation(outer_state, issue):
-    """Return an existing immutable reservation, or None for an absent record."""
-    name = _issue(issue)
-    path = _state_subdir(outer_state, "reservations") / (name + ".json")
+def _read_bytes(path, limit, kind):
+    if path.parent.resolve() != path.parent:
+        raise ValueError("invalid dispatch " + kind + " directory")
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
         return None
     except OSError as exc:
-        raise ValueError("invalid dispatch reservation file") from exc
+        raise ValueError("invalid dispatch " + kind + " file") from exc
     try:
         with os.fdopen(fd, "rb") as stream:
             opened = os.fstat(stream.fileno())
-            if not stat.S_ISREG(opened.st_mode) or opened.st_size > MAX_RESERVATION_BYTES:
-                raise ValueError("invalid dispatch reservation file")
-            payload = stream.read(MAX_RESERVATION_BYTES + 1)
+            if not stat.S_ISREG(opened.st_mode) or opened.st_size > limit:
+                raise ValueError("invalid dispatch " + kind + " file")
+            payload = stream.read(limit + 1)
             current = path.lstat()
-            if (len(payload) != opened.st_size or current.st_size != opened.st_size
+            if (path.parent.resolve() != path.parent or len(payload) != opened.st_size or current.st_size != opened.st_size
                     or not os.path.samestat(opened, current)
                     or opened.st_mtime_ns != current.st_mtime_ns or opened.st_ctime_ns != current.st_ctime_ns):
-                raise ValueError("dispatch reservation changed during read")
-        return _record(json.loads(payload, object_pairs_hook=_unique_fields), issue)
-    except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as exc:
-        raise ValueError("invalid dispatch reservation file") from exc
+                raise ValueError("dispatch " + kind + " changed during read")
+        return payload
+    except OSError as exc:
+        raise ValueError("invalid dispatch " + kind + " file") from exc
+
+
+def _read_record(path, limit, kind):
+    payload = _read_bytes(path, limit, kind)
+    return _decode_record(payload, kind)
+
+
+def _decode_record(payload, kind):
+    if payload is None:
+        return None
+    try:
+        record = json.loads(payload, object_pairs_hook=_unique_fields)
+        if not isinstance(record, dict):
+            raise ValueError("invalid dispatch " + kind + " record")
+        return record
+    except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError("invalid dispatch " + kind + " file") from exc
+
+
+def reservation(outer_state, issue):
+    """Return an existing immutable reservation, or None for an absent record."""
+    name = _issue(issue)
+    path = _state_subdir(outer_state, "reservations") / (name + ".json")
+    value = _read_record(path, MAX_RESERVATION_BYTES, "reservation")
+    return None if value is None else _record(value, issue)
 
 
 def reservations(outer_state):
@@ -182,6 +211,147 @@ def _sync_directory(path):
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+def _review_name(identity):
+    if not isinstance(identity, str) or not IDENTITY.fullmatch(identity):
+        raise ValueError("invalid dispatch review input identity")
+    return identity + ".json"
+
+
+@contextmanager
+def _pinned_directory(path, kind, *, create=False):
+    # The coordinator already requires POSIX locking. Review paths also require dirfd operations.
+    if os.name != "posix" or path.anchor != "/" or ".." in path.parts:
+        raise ValueError("invalid dispatch " + kind + " directory")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fds = [os.open("/", flags)]
+    parts = path.parts[1:]
+    try:
+        for index, part in enumerate(parts):
+            if create and index == len(parts) - 1:
+                try:
+                    os.mkdir(part, mode=0o700, dir_fd=fds[-1])
+                except FileExistsError:
+                    pass
+                else:
+                    os.fsync(fds[-1])
+            try:
+                fds.append(os.open(part, flags, dir_fd=fds[-1]))
+            except FileNotFoundError:
+                raise
+            except OSError as exc:
+                raise ValueError("invalid dispatch " + kind + " directory") from exc
+        yield fds[-1]
+        for part, parent, child in zip(parts, fds, fds[1:]):
+            try:
+                current = os.stat(part, dir_fd=parent, follow_symlinks=False)
+                if not os.path.samestat(current, os.fstat(child)):
+                    raise ValueError("invalid dispatch " + kind + " directory changed during access")
+            except OSError as exc:
+                raise ValueError("invalid dispatch " + kind + " directory changed during access") from exc
+    finally:
+        for fd in reversed(fds):
+            os.close(fd)
+
+
+def _read_review_file_at(directory, name, limit, kind):
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    except FileNotFoundError:
+        return None, None
+    except OSError as exc:
+        raise ValueError("invalid dispatch " + kind + " file") from exc
+    try:
+        with os.fdopen(fd, "rb") as stream:
+            opened = os.fstat(stream.fileno())
+            if not stat.S_ISREG(opened.st_mode) or opened.st_size > limit:
+                raise ValueError("invalid dispatch " + kind + " file")
+            payload = stream.read(limit + 1)
+            current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+            if (len(payload) != opened.st_size or current.st_size != opened.st_size
+                    or not os.path.samestat(opened, current)
+                    or opened.st_mtime_ns != current.st_mtime_ns or opened.st_ctime_ns != current.st_ctime_ns):
+                raise ValueError("dispatch " + kind + " changed during read")
+        return payload, opened
+    except OSError as exc:
+        raise ValueError("invalid dispatch " + kind + " file") from exc
+
+
+def _read_review_file(path, limit, kind):
+    try:
+        with _pinned_directory(path.parent, kind) as directory:
+            return _read_review_file_at(directory, path.name, limit, kind)
+    except FileNotFoundError:
+        return None, None
+
+
+def _read_review_record(path, limit, kind):
+    payload, _ = _read_review_file(path, limit, kind)
+    return _decode_record(payload, kind)
+
+
+def read_review_reservation(outer_state, issue):
+    path = outer_state / "reservations" / (_issue(issue) + ".json")
+    record = _read_review_record(path, MAX_RESERVATION_BYTES, "review reservation")
+    return None if record is None else _record(record, issue)
+
+
+def read_review_proof(outer_state, identity):
+    path = outer_state / "dispatch-review-handoffs" / _review_name(identity)
+    return _read_review_record(path, MAX_REVIEW_PROOF_BYTES, "review proof")
+
+
+def read_review_manifest(outer_state, identity, limit):
+    path = outer_state / "inputs" / _review_name(identity)
+    return _read_review_record(path, limit, "review manifest")
+
+
+def read_review_runner_state(outer_state):
+    path = outer_state.parent / "runner" / "state.json"
+    return _read_review_record(path, 4 * 1024 * 1024, "review runner state")
+
+
+def read_review_runner_evidence(outer_state, issue, identity, attempt):
+    if not isinstance(identity, str) or not IDENTITY.fullmatch(identity) or type(attempt) is not int or attempt < 1:
+        raise ValueError("invalid dispatch review runner identity")
+    path = outer_state.parent / "runner" / "evidence" / (f"{_issue(issue)}-{identity}-{attempt}.json")
+    return path, _read_review_record(path, MAX_WORKER_REPORT_BYTES, "review runner evidence")
+
+
+def worker_report_sha256(outer_state, identity):
+    if not isinstance(identity, str) or not IDENTITY.fullmatch(identity):
+        raise ValueError("invalid dispatch report input identity")
+    report = outer_state / "inputs" / (identity + ".last.md")
+    data, _ = _read_review_file(report, MAX_WORKER_REPORT_BYTES, "review worker report")
+    return hashlib.sha256(data).hexdigest() if data is not None else None
+
+
+def persist_review_proof(outer_state, identity, proof):
+    name = _review_name(identity)
+    parent = outer_state / "dispatch-review-handoffs"
+    payload = json.dumps(proof, sort_keys=True, separators=(",", ":")).encode("ascii")
+    if len(payload) > MAX_REVIEW_PROOF_BYTES:
+        raise ValueError("dispatch review proof exceeds byte limit")
+    kind = "review proof"
+    with _pinned_directory(parent, kind, create=True) as directory:
+        temporary = ".dispatch-review-" + secrets.token_hex(16)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        fd = os.open(temporary, flags, 0o600, dir_fd=directory)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                os.link(temporary, name, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
+            except FileExistsError:
+                existing, _ = _read_review_file_at(directory, name, MAX_REVIEW_PROOF_BYTES, kind)
+                if existing != payload:
+                    raise ValueError("dispatch review proof already records different inputs")
+        finally:
+            os.unlink(temporary, dir_fd=directory)
+        os.fsync(directory)
 
 
 def reserve(outer_state, issue, input_identity, base, task_identity, *, repository, issue_id, scopes):
@@ -441,3 +611,32 @@ def verify_changes(workspace, scopes, base, *, max_files=DEFAULT_MAX_SCOPE_FILES
         size_bytes += max(size, staged_sizes.get(name, 0))
         _check_limits(len(changed), size_bytes, max_files, max_bytes)
     return tuple(changed)
+
+
+def review_snapshot(workspace, scopes, base, *, max_files, max_bytes):
+    """Fingerprint the validated working files and any staged differences."""
+    root = Path(workspace)
+    limits = {"max_files": max_files, "max_bytes": max_bytes}
+    changed = verify_changes(root, scopes, base, **limits)
+    index_args = ("diff", "--cached", "--raw", "--no-abbrev", "-z", "--no-ext-diff",
+                  "--no-textconv", "--no-renames", base, "--")
+    staged = _git(root, *index_args)
+    files, consumed = [], 0
+    for name in changed:
+        relative = _scope_path(name)
+        before = _check_scope_path(root, relative)
+        if before is None:
+            files.append({"path": name, "deleted": True})
+            continue
+        if not stat.S_ISREG(before.st_mode) or before.st_size > max_bytes - consumed:
+            raise ValueError("invalid file in dispatch review scope")
+        data, opened = _read_review_file(root / relative, max_bytes - consumed, "review scope file")
+        if (opened is None or not os.path.samestat(before, opened) or before.st_size != opened.st_size
+                or before.st_mtime_ns != opened.st_mtime_ns or before.st_ctime_ns != opened.st_ctime_ns):
+            raise ValueError("dispatch review file changed during read")
+        consumed += len(data)
+        files.append({"path": name, "sha256": hashlib.sha256(data).hexdigest(),
+                      "mode": stat.S_IMODE(before.st_mode)})
+    if changed != verify_changes(root, scopes, base, **limits) or staged != _git(root, *index_args):
+        raise ValueError("dispatch review scope changed during snapshot")
+    return {"files": files, "staged_sha256": hashlib.sha256(staged).hexdigest()}

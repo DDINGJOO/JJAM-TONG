@@ -20,6 +20,7 @@ SCHEMA = "jjamtong.issue-automation.v1"
 RESUME_CHECKPOINT_SCHEMA = "jjamtong.issue-automation.resume.v1"
 MANAGED_RECEIPT_SCHEMA = "jjamtong.issue-automation.managed-receipt.v1"
 PM_REVIEW_HANDOFF_SCHEMA = "jjamtong.issue-automation.pm-review-handoff.v1"
+DISPATCH_REVIEW_SCHEMA = "jjamtong.issue-automation.dispatch-review.v1"
 PM_REVIEW_REASONS = {"no_eligible_leaf", "historical_interruption_requires_review"}
 MAX_CONFIG_BYTES = 64 * 1024
 MAX_PM_HANDOFF_BYTES, MAX_PM_HANDOFF_REFS = 16 * 1024, 20
@@ -540,8 +541,8 @@ def _task(config, issue, snapshot):
     task = {"id": "issue-" + str(issue_input["number"]), "ticket": "#" + str(issue_input["number"]), "owner": config["gh_account"], "scopes": scopes, "dependencies": [], "argv": argv, "timeout_seconds": runner.MAX_TIMEOUT, "input_key": "github-issue", "input_revision": revision, "input_fingerprint": input_identity}
     if "dispatch_base_ref" in config:
         task["validation_argv"] = [sys.executable, "-B", str(Path(__file__).resolve()), "validate-dispatch",
-                                   "--base", snapshot["head"], *["--scope=" + scope for scope in scopes],
-                                   "--max-files", str(declaration["max_files"]), "--max-bytes", str(declaration["max_bytes"])]
+                                   *_review_validation_args(prompt_path.parent.parent, issue_input["number"],
+                                                            input_identity, snapshot["head"], scopes, declaration)]
     return task, input_identity, issue_input, prompt
 
 
@@ -1106,6 +1107,121 @@ def trusted_launch(prompt_path, command):
     return subprocess.run(command, input=_verified_launch_context(prompt_path), check=False).returncode
 
 
+def _review_validation_args(outer, issue, identity, base, scopes, limits):
+    return ["--base", base, *["--scope=" + scope for scope in scopes],
+            "--max-files", str(limits["max_files"]), "--max-bytes", str(limits["max_bytes"]),
+            "--review-outer", str(outer), "--review-issue", str(issue), "--review-input", identity]
+
+
+def _review_manifest_limits(outer, saved):
+    manifest = dispatch.read_review_manifest(outer, saved["input_identity"], runner.MAX_MANIFEST_BYTES)
+    runner.validate_manifest(manifest)
+    if len(manifest["tasks"]) != 1:
+        _fail("dispatch review requires one bound task")
+    task = manifest["tasks"][0]
+    if (task["id"] != "issue-" + str(saved["issue"]) or task["input_fingerprint"] != saved["input_identity"]
+            or task["scopes"] != saved["scopes"] or runner.identity(task) != saved["task_identity"]):
+        _fail("dispatch review manifest does not match task identity")
+    argv = task.get("validation_argv", [])
+    limit_start = 4 + 2 + len(saved["scopes"])
+    values = argv[limit_start + 1:limit_start + 4:2]
+    if len(values) != 2 or any(re.fullmatch(r"[1-9][0-9]*", value) is None for value in values):
+        _fail("invalid dispatch review validator limits")
+    limits = dict(zip(("max_files", "max_bytes"), map(int, values)))
+    if (not Path(argv[0]).is_absolute() or argv[1] != "-B" or not Path(argv[2]).is_absolute()
+            or Path(argv[2]).name != "issue_automation.py" or argv[3] != "validate-dispatch"
+            or argv[4:] != _review_validation_args(outer, saved["issue"], saved["input_identity"],
+                                                    saved["base"], saved["scopes"], limits)):
+        _fail("dispatch review validator arguments do not match reservation")
+    return limits
+
+
+def _review_runner_state(outer):
+    state = dispatch.read_review_runner_state(outer)
+    if (not isinstance(state, dict) or state.get("schema") != runner.SCHEMA
+            or not isinstance(state.get("tasks"), dict) or not isinstance(state.get("history"), dict)):
+        _fail("invalid dispatch review runner state")
+    return state
+
+
+def _dispatch_review_record(outer, saved, attempt_record, limits):
+    task_id = "issue-" + str(saved["issue"])
+    workspace = outer / "worktrees" / task_id
+    if workspace.resolve(strict=True) != workspace:
+        _fail("invalid dispatch review workspace")
+    changes = dispatch.review_snapshot(workspace, saved["scopes"], saved["base"], **limits)
+    if not changes["files"]:
+        _fail("dispatch worker produced no scoped changes")
+    proof = {key: saved[key] for key in ("repository", "issue", "issue_id", "input_identity",
+                                        "task_identity", "base", "scopes")}
+    proof.update(schema=DISPATCH_REVIEW_SCHEMA, attempt=attempt_record["attempt"], limits=limits, changes=changes,
+                 attempt_token_sha256=hashlib.sha256(attempt_record["token"].encode("utf-8")).hexdigest(),
+                 worker_report_sha256=dispatch.worker_report_sha256(outer, saved["input_identity"]),
+                 scope_validation={"outcome": "exit", "exit_code": 0}, review_state="pending",
+                 reason="separate_pm_review_required")
+    return dict(proof, id=_digest(proof))
+
+
+def _seal_dispatch_review(outer, issue, identity, base, scopes, limits):
+    if outer.resolve(strict=True) != outer:
+        _fail("invalid dispatch review state directory")
+    _held_lock(outer / "coordinator.lock")
+    saved = dispatch.read_review_reservation(outer, issue)
+    task_id = "issue-" + str(issue)
+    if (not saved or (identity, base, scopes) != (saved["input_identity"], saved["base"], saved["scopes"])
+            or Path.cwd() != outer / "worktrees" / task_id):
+        _fail("dispatch review does not match reservation")
+    if limits != _review_manifest_limits(outer, saved):
+        _fail("dispatch review limits do not match manifest")
+    state = _review_runner_state(outer)
+    active = state["tasks"].get(task_id, {})
+    if (not isinstance(active, dict) or active.get("state") != "running"
+            or active.get("identity") != saved["task_identity"] or type(active.get("attempt")) is not int
+            or active["attempt"] < 1 or not isinstance(active.get("token"), str) or not active["token"]):
+        _fail("dispatch review does not match running task")
+    proof = _dispatch_review_record(outer, saved, active, limits)
+    dispatch.persist_review_proof(outer, identity, proof)
+
+
+def read_dispatch_review(outer, issue):
+    """Read pending isolated review evidence only after the matching terminal receipt."""
+    outer = Path(outer)
+    if outer.resolve(strict=True) != outer:
+        _fail("invalid dispatch review state directory")
+    saved = dispatch.read_review_reservation(outer, issue)
+    if saved is None:
+        return None
+    proof = dispatch.read_review_proof(outer, saved["input_identity"])
+    if proof is None:
+        return None
+    ledger = _review_runner_state(outer)
+    history = ledger["history"].get(saved["task_identity"], {})
+    if not isinstance(history, dict):
+        _fail("invalid dispatch review terminal state")
+    if history.get("state") != "succeeded":
+        return None
+    attempt = history.get("attempt")
+    evidence_path, evidence = dispatch.read_review_runner_evidence(outer, issue, saved["task_identity"], attempt)
+    result = evidence.get("command_result") if isinstance(evidence, dict) else None
+    validation = result.get("validation") if isinstance(result, dict) else None
+    if (type(history.get("attempts")) is not int or history["attempts"] != attempt
+            or not isinstance(history.get("token"), str) or not history["token"]
+            or history.get("evidence_path") != str(evidence_path) or not isinstance(result, dict)
+            or result.get("outcome") != "exit" or type(result.get("exit_code")) is not int or result["exit_code"] != 0
+            or not isinstance(validation, dict) or validation.get("outcome") != "exit"
+            or type(validation.get("exit_code")) is not int or validation["exit_code"] != 0
+            or evidence.get("identity") != saved["task_identity"] or evidence.get("state") != "succeeded"
+            or type(evidence.get("attempt")) is not int or evidence["attempt"] != attempt
+            or evidence.get("token") != history["token"] or evidence.get("evidence_path") != str(evidence_path)
+            or history.get("evidence_digest") != _digest(evidence)):
+        _fail("invalid dispatch review terminal evidence")
+    limits = _review_manifest_limits(outer, saved)
+    expected = _dispatch_review_record(outer, saved, history, limits)
+    if _canonical(expected) != _canonical(proof):
+        _fail("dispatch review evidence changed since validation")
+    return dict(proof, implementation_state="succeeded", terminal_evidence_sha256=history["evidence_digest"])
+
+
 def run(config, dry_run=False, client=None):
     if dry_run:
         return precheck(config, client)
@@ -1198,8 +1314,12 @@ def run(config, dry_run=False, client=None):
             outcome["pm_review"] = checked["pm_review"]
             outcome["dispatch"] = supervision["dispatch"]
             if record.get("state") == "succeeded":
-                outcome["dispatch"]["changed_paths"] = list(dispatch.verify_changes(
-                    workspace, task["scopes"], saved["base"], **_dispatch_limits(config)))
+                proof = read_dispatch_review(outer_state, checked["issue"])
+                if proof is None:
+                    _fail("successful isolated dispatch is missing review proof")
+                outcome["dispatch"]["changed_paths"] = [item["path"] for item in proof["changes"]["files"]]
+                outcome["dispatch_review"] = {key: proof[key] for key in (
+                    "id", "implementation_state", "review_state", "reason", "terminal_evidence_sha256")}
         return outcome
 
 
@@ -1216,11 +1336,19 @@ def main(argv=None):
     validate.add_argument("--scope", action="append", required=True)
     validate.add_argument("--max-files", type=int, required=True)
     validate.add_argument("--max-bytes", type=int, required=True)
+    validate.add_argument("--review-outer", type=Path)
+    validate.add_argument("--review-issue", type=int)
+    validate.add_argument("--review-input")
     args = parser.parse_args(argv)
     try:
         if args.command == "validate-dispatch":
-            if not dispatch.verify_changes(Path.cwd(), args.scope, args.base,
-                                           max_files=args.max_files, max_bytes=args.max_bytes):
+            review = (args.review_outer, args.review_issue, args.review_input)
+            limits = {"max_files": args.max_files, "max_bytes": args.max_bytes}
+            if any(value is not None for value in review):
+                if not all(value is not None for value in review):
+                    _fail("incomplete dispatch review context")
+                _seal_dispatch_review(*review, args.base, args.scope, limits)
+            elif not dispatch.verify_changes(Path.cwd(), args.scope, args.base, **limits):
                 _fail("dispatch worker produced no scoped changes")
             return 0
         if args.command == "trusted-launch": return trusted_launch(args.prompt, args.launch_command)
