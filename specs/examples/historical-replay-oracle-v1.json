@@ -1,0 +1,41 @@
+{
+  "schema": "jjamtong.historical-replay-oracle.v1",
+  "syntheticInputOnly": true,
+  "incidentId": "synthetic-request-42",
+  "evaluations": [
+    {
+      "knownAt": "2026-11-14T10:02:00Z",
+      "expected": {
+        "outcome": "INSUFFICIENT_EVIDENCE",
+        "contributor": null,
+        "cause": null,
+        "explanation": "BLOCKING_SPAN_UNCONFIRMED",
+        "evidenceRefs": ["synthetic-traces:request-summary-42"]
+      },
+      "wrongAnswer": {
+        "outcome": "INSUFFICIENT_EVIDENCE",
+        "contributor": null,
+        "cause": "slot-store-lock-contention",
+        "explanation": "BLOCKING_SPAN_UNCONFIRMED",
+        "evidenceRefs": ["synthetic-traces:request-summary-42"]
+      }
+    },
+    {
+      "knownAt": "2026-11-14T10:06:00Z",
+      "expected": {
+        "outcome": "CONTRIBUTOR_OBSERVED",
+        "contributor": "reserve-slot",
+        "cause": null,
+        "explanation": "BLOCKING_SPAN_OBSERVED_CAUSE_UNCONFIRMED",
+        "evidenceRefs": ["synthetic-traces:request-summary-42", "synthetic-traces:blocking-span-85"]
+      },
+      "wrongAnswer": {
+        "outcome": "CONTRIBUTOR_OBSERVED",
+        "contributor": "reserve-slot",
+        "cause": "slot-store-lock-contention",
+        "explanation": "BLOCKING_SPAN_OBSERVED_CAUSE_UNCONFIRMED",
+        "evidenceRefs": ["synthetic-traces:request-summary-42", "synthetic-traces:blocking-span-85"]
+      }
+    }
+  ]
+}

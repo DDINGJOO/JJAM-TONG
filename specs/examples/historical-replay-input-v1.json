@@ -1,0 +1,57 @@
+{
+  "schema": "jjamtong.historical-replay-input.v1",
+  "syntheticInputOnly": true,
+  "incident": {
+    "incidentId": "synthetic-request-42",
+    "tenantId": "synthetic-coast",
+    "buildId": "synthetic-relay-build-37",
+    "occurredAt": "2026-11-14T10:00:00Z",
+    "question": "Which operation contributed to this request's delay, and can its underlying cause be established?"
+  },
+  "snapshots": [
+    {
+      "knownAt": "2026-11-14T10:02:00Z",
+      "evidence": [
+        {
+          "originalRef": "synthetic-traces:request-summary-42",
+          "incidentId": "synthetic-request-42",
+          "tenantId": "synthetic-coast",
+          "buildId": "synthetic-relay-build-37",
+          "occurredAt": "2026-11-14T10:00:00Z",
+          "knownAt": "2026-11-14T10:01:00Z",
+          "collectionState": "PARTIAL",
+          "kind": "REQUEST_SUMMARY",
+          "durationMs": 940
+        }
+      ]
+    },
+    {
+      "knownAt": "2026-11-14T10:06:00Z",
+      "evidence": [
+        {
+          "originalRef": "synthetic-traces:request-summary-42",
+          "incidentId": "synthetic-request-42",
+          "tenantId": "synthetic-coast",
+          "buildId": "synthetic-relay-build-37",
+          "occurredAt": "2026-11-14T10:00:00Z",
+          "knownAt": "2026-11-14T10:01:00Z",
+          "collectionState": "PARTIAL",
+          "kind": "REQUEST_SUMMARY",
+          "durationMs": 940
+        },
+        {
+          "originalRef": "synthetic-traces:blocking-span-85",
+          "incidentId": "synthetic-request-42",
+          "tenantId": "synthetic-coast",
+          "buildId": "synthetic-relay-build-37",
+          "occurredAt": "2026-11-14T09:59:59.900Z",
+          "knownAt": "2026-11-14T10:06:00Z",
+          "collectionState": "COMPLETE",
+          "kind": "BLOCKING_SPAN",
+          "durationMs": 820,
+          "operation": "reserve-slot"
+        }
+      ]
+    }
+  ]
+}
