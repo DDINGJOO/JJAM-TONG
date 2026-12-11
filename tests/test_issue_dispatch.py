@@ -243,6 +243,7 @@ import sys
 tokens = {'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'}
 assert not tokens.intersection(os.environ)
 args = sys.argv[1:]
+assert args[0] == 'exec' and 'approval_policy="never"' in args
 worktree = Path.cwd().resolve()
 assert Path(args[args.index('--cd') + 1]).resolve() == worktree
 prompt = sys.stdin.read()
