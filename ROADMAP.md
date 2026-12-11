@@ -6,6 +6,8 @@
 
 [시나리오 인덱스](docs/requirements/README.md) · [프로젝트 정의](docs/PROJECT.md) · [설계 토론](docs/DISCUSSIONS.md) · [작업 규칙](CONTRIBUTING.md)
 
+[30일 개선 계획](docs/engineering/CONTINUOUS-IMPROVEMENT-30D.md)에서 이번 구간에 검증할 사용자 결과와 이어서 배정할 작업을 확인한다.
+
 실제 상태는 GitHub의 open/closed·단일 상태 라벨·Parent/Sub-issues·milestone이 기준이다. 아래 목록은 바로가기이며 상태를 중복 관리하지 않는다.
 
 | 보기 | GitHub |
