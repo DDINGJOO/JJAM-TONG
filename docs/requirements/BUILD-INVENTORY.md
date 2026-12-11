@@ -12,6 +12,18 @@ Maven에서는 루트와 하위 POM의 문자 그대로 적힌 모듈 경로를 
 
 이 후보를 곧바로 검증 명세로 승격하지 않는다. 소유자가 실제 빌드에서 얻은 입력·산출물을 별도의 공통 명세로 제공하고, 도구는 명시한 루트 아래의 파일을 읽어 SHA-256 해시를 확인한다. SHA-256 일치는 읽은 파일의 내용에 대한 검사다. 컴파일러 입력의 완전성, 소스에서 JAR로 이어지는 신뢰 가능한 출처나 과거 수집 시각의 증명은 아니다.
 
+Gradle 소유자 평가 출력은 `jjamtong.gradle-evaluated-model.v1` 교환 형식으로 먼저 검증한 뒤 기존 명세로 변환할 수 있다. 프로젝트 경로, `projectDir`, `buildFileName`, 소스 집합(source set), 생성 소스, 산출물, classpath, 조건, Gradle/Wrapper 버전을 보존한다. `partial`·`unresolved` 모듈은 기본 소스 경로로 바꾸지 않으며 완전 명세에는 남길 수 없다. 이 변환은 이미 실행한 빌드의 출력을 읽을 뿐 대상 저장소의 Gradle을 실행하지 않는다. Maven 혼합과 composite `includeBuild`는 별도 어댑터·검증 범위다.
+
+Gradle의 논리 프로젝트 경로(`:`는 루트)와 물리 위치인 `projectDir`는 별도로 보존한다.
+빈 `projectDir`는 호출자가 허용한 체크아웃의 루트를 뜻하며, 루트 프로젝트도 체크아웃 안의
+다른 디렉터리에 있을 수 있다. `buildFileName`은 디렉터리를 포함하지 않는 파일명이다.
+논리 경로 중복은 거부하고, 소스 집합 일부를 확인하지 못하면 명세의 소스 입력은
+`unavailable`로 남긴다. 그때도 이미 확인한 파일 선언과 각 집합의 상태는 출처 보조 파일의
+`sourceSets`에 보존한다. 위치 변경이 유효한 Gradle 구성이라는 근거는
+[ProjectDescriptor API](https://docs.gradle.org/current/javadoc/org/gradle/api/initialization/ProjectDescriptor.html)와
+[Gradle 9.x 변경 안내](https://docs.gradle.org/current/userguide/upgrading_version_9.html)에 있다.
+이 변환 시험은 해당 Gradle 버전의 실제 실행 호환성을 검증한 결과가 아니다.
+
 ## 공통 형식
 
 명세 schema는 `jjamtong.build-manifest.v1`이다.

@@ -4,6 +4,8 @@ Maven·Gradle의 모듈 후보를 읽고, 소유자가 제공한 공통 명세�
 
 명세와 제한은 [빌드 명세 계약](../../docs/requirements/BUILD-INVENTORY.md), 선택 이유는 [ADR 0013](../../docs/decisions/0013-build-inventory-baselines.md)에 있다. 실제 입력을 생산할 Maven·Gradle 플러그인, 분석 작업 자동 예약, 웹 화면 연결은 별도 구현 대상이다.
 
+소유자가 이미 실행한 Gradle 빌드·CI의 평가 출력은 `jjamtong.gradle-evaluated-model.v1`으로 내보낸다. `tools.build_inventory.evaluated_gradle.to_build_manifest()`는 이를 기존 명세와 출처 정보를 담은 보조 파일(sidecar)로 변환하며 Gradle을 실행하지 않는다. `projectDir`·`buildFileName`, 프로젝트 경로, 소스 집합(source set), Gradle/Wrapper 버전을 보존한다. 평가 출력의 산출물 경로와 해시는 소유자가 선언한 값이다. 변환만으로 실제 산출물 바이트를 검증하지 않으며, 기존 명세 검증 단계에서 해당 파일을 읽어 SHA-256을 확인한다. 부분·미해결 모델은 관례적인 기본 소스 경로로 보완하지 않는다. Maven 혼합과 composite `includeBuild`는 이 형식의 지원 범위가 아니다.
+
 ```sh
 python3 -m tools.build_inventory --help
 python3 -m tools.build_inventory discover --root /absolute/authorized/repo --adapter gradle
