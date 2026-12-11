@@ -91,14 +91,137 @@ class ScopePromotionTests(unittest.TestCase):
             children = {ROOT: [issue, *siblings]}
         return FakeGitHub(*observations, children=children, blockers=blockers)
 
-    def promote(self, *, client=None, apply=False):
+    def promote(self, *, client=None, apply=False, candidate_receipt=None):
+        receipt_arg = {} if candidate_receipt is None else {"candidate_receipt_path": candidate_receipt}
         return promotion.promote_scope(self.profile, self.review_path, self.approval_path,
-                                       apply=apply, client=client or self.client())
+                                       apply=apply, client=client or self.client(), **receipt_arg)
 
     def assert_rejected(self, message, **kwargs):
         with self.assertRaisesRegex(ValueError, message):
             self.promote(**kwargs)
         self.assertEqual(self.profile.read_bytes(), self.original_bytes)
+
+    def discover_output(self, client):
+        output = io.StringIO()
+        with redirect_stdout(output), patch.object(automation, "GhClient", return_value=client):
+            self.assertEqual(promotion.main(["discover", "--config", str(self.profile)]), 0)
+        return output.getvalue()
+
+    def approve_discovery(self, output):
+        receipt = self.source / ".local" / "candidate.json"
+        receipt.write_bytes(output.encode("ascii"))
+        self.write(self.review_path, dict(self.proposal, handoff_id=json.loads(output)["id"]))
+        self.approve()
+        return receipt
+
+    def test_discover_approve_and_dispatch_in_existing_order(self):
+        config = automation.load_config(self.profile)
+        before_selection = automation.precheck(config, self.client(ready_first=True))
+        self.assertEqual(before_selection["issue"], FIRST)
+        before = {p: p.read_bytes() for p in self.outer.rglob("*") if p.is_file()}
+        with patch.object(automation.runner, "run") as run, patch.object(automation.dispatch, "reserve") as reserve:
+            output = self.discover_output(self.client(ready_first=True))
+            record = json.loads(output)
+            self.assertEqual((record["status"], record["issue"], record["issue_id"]),
+                             ("needs_trusted_scope", SECOND, self.issue["id"]))
+            self.assertNotEqual(record["id"], self.handoff)
+            self.assertNotIn("unexpected.txt", output)
+            self.assertEqual(self.discover_output(self.client()), output)
+            self.assertEqual(self.profile.read_bytes(), self.original_bytes)
+            self.assertEqual({p: p.read_bytes() for p in self.outer.rglob("*") if p.is_file()}, before)
+            receipt = self.approve_discovery(output)
+            ready = roadmap_ticket(SECOND, "ready", parent=ROOT, body=self.issue["body"])
+            preview = self.promote(client=self.client(issue=ready, ready_first=True), candidate_receipt=receipt)
+            self.assertEqual(preview["status"], "preview")
+            applied = self.promote(client=self.client(ready_first=True), apply=True, candidate_receipt=receipt)
+            self.assertEqual((applied["status"], applied["handoff_id"]), ("applied", record["id"]))
+            run.assert_not_called()
+            reserve.assert_not_called()
+        config = automation.load_config(self.profile)
+        self.assertEqual(automation.precheck(config, self.client(ready_first=True)), before_selection)
+        closed_first = related_ticket(FIRST, "closed")
+        root = dict(self.root, sub_issues_summary={"total": 2, "completed": 1})
+        after = self.client(observations=([root, self.issue],), children={ROOT: [closed_first, self.issue]})
+        self.assertEqual(automation.precheck(config, after)["issue"], SECOND)
+
+    def test_candidate_receipt_rejects_reparented_leaf_and_changed_closed_prerequisites(self):
+        prior = {SECOND: [related_ticket(571, "closed")]}
+        output = self.discover_output(self.client(ready_first=True, blockers=prior))
+        receipt = self.approve_discovery(output)
+        changed = {SECOND: [related_ticket(572, "closed")]}
+        self.assert_rejected("scope candidate prerequisites changed",
+                             client=self.client(ready_first=True, blockers=changed),
+                             apply=True, candidate_receipt=receipt)
+        branch = roadmap_ticket(886, "in-progress", parent=ROOT, children=1, kind="story")
+        reparented = dict(self.issue, parent_issue_url=branch["repository_url"] + "/issues/886")
+        first = roadmap_ticket(FIRST, "ready", parent=ROOT)
+        root = roadmap_ticket(ROOT, "backlog", children=2, kind="story")
+        moved = self.client(observations=([root, first, branch, reparented],), blockers=prior,
+                            children={ROOT: [first, branch], 886: [reparented]})
+        self.assert_rejected("scope candidate ancestry changed", client=moved, apply=True, candidate_receipt=receipt)
+        receipt.write_bytes(output.encode("ascii") + b" ")
+        self.assert_rejected("invalid scope candidate receipt", apply=True, candidate_receipt=receipt)
+
+    def test_discovery_rejects_duplicate_scope_declarations_before_reading_github(self):
+        duplicate = json.dumps({"task_scopes": {str(SECOND): [SECOND_PATH]}}).encode()
+        self.profile.write_bytes(duplicate[:-1] + b"," + self.original_bytes.lstrip()[1:])
+        client = self.client(ready_first=True)
+        with self.assertRaisesRegex(ValueError, "duplicate local scope promotion fields"):
+            promotion.discover_scope(self.profile, client=client)
+        self.assertEqual(client.queue_reads, 0)
+
+    def test_discovery_validates_unscoped_issue_before_emitting_a_receipt(self):
+        owned = dict(self.issue, assignees=[{"login": "other-reviewer"}])
+        title_only = dict(self.issue, labels=[{"name": "status:backlog"}], title="[TASK] Synthetic")
+        nonleaf = roadmap_ticket(SECOND, "backlog", parent=ROOT, children=1)
+        child = roadmap_ticket(871, "in-progress", parent=SECOND)
+        first = roadmap_ticket(FIRST, "ready", parent=ROOT)
+        cases = (
+            self.client(issue=owned, ready_first=True),
+            self.client(issue=title_only, ready_first=True),
+            self.client(ready_first=True, blockers={SECOND: [related_ticket(571, "open")]}),
+            self.client(issue=nonleaf, extra=[child], ready_first=True,
+                        children={ROOT: [first, nonleaf], SECOND: [child]}),
+        )
+        for client in cases:
+            with self.subTest(client=client):
+                result = json.loads(self.discover_output(client))
+                self.assertEqual(result["status"], "no_scope_candidate")
+                self.assertNotIn("id", result)
+        mismatched = self.client(ready_first=True, children={ROOT: [first, dict(self.issue, id=1)]})
+        with self.assertRaisesRegex(ValueError, "roadmap ancestry does not match"):
+            promotion.discover_scope(self.profile, client=mismatched)
+        with patch.object(automation, "MAX_ROADMAP_PAGES", 2):
+            with self.assertRaisesRegex(ValueError, "verification exceeded GitHub page limit"):
+                promotion.discover_scope(self.profile, client=self.client(ready_first=True))
+
+    def test_discovery_uses_trusted_root_and_explicit_priority_order(self):
+        alternate_root, alternate_issue = 1998, 1999
+        other_root = roadmap_ticket(alternate_root, "in-progress", children=1, kind="epic")
+        other = roadmap_ticket(alternate_issue, "backlog", parent=alternate_root)
+        queue = [self.root, self.issue, other, other_root]
+        children = {ROOT: [self.issue], alternate_root: [other]}
+        config = dict(self.original, roadmap_root_issue_numbers=[alternate_root, ROOT])
+        self.write(self.profile, config)
+        result = promotion.discover_scope(self.profile, client=FakeGitHub(queue, children=children))
+        self.assertEqual(result["ancestry"][0][0], alternate_root)
+        self.write(self.profile, dict(config, priority_issue_numbers=[SECOND, FIRST]))
+        result = promotion.discover_scope(self.profile, client=FakeGitHub(queue, children=children))
+        self.assertEqual(result["issue"], SECOND)
+
+    def test_discovery_cannot_use_a_running_or_reserved_candidate_and_never_creates_a_lock(self):
+        lock = self.outer / "coordinator.lock"
+        with automation.runner.CoordinatorLock(self.outer):
+            with self.assertRaisesRegex(ValueError, "coordinator is already running"):
+                promotion.discover_scope(self.profile, client=self.client(ready_first=True))
+        lock.unlink()
+        self.assertEqual(promotion.discover_scope(self.profile, client=self.client(ready_first=True))["issue"], SECOND)
+        self.assertFalse(lock.exists())
+        saved = automation.dispatch.reserve(self.outer, SECOND, "a" * 64, self.base, "b" * 64,
+                                            repository=REPO, issue_id=self.issue["id"], scopes=[SECOND_PATH])
+        result = promotion.discover_scope(self.profile, client=self.client(ready_first=True))
+        self.assertEqual(result["status"], "no_scope_candidate")
+        self.assertEqual(automation.dispatch.reservations(self.outer), [saved])
 
     def test_preview_apply_and_retry_reuse_scheduler_without_running_a_worker(self):
         before = sorted(self.outer.rglob("*"))

@@ -1,7 +1,7 @@
-"""Preview or explicitly apply one independently reviewed local issue scope."""
+"""Discover, preview or explicitly apply a local issue scope."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import fcntl
 import hashlib
 import json
@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess
+import sys
 import tempfile
 
 if __package__:
@@ -20,6 +21,7 @@ else:
 
 REVIEW_SCHEMA = "jjamtong.issue-automation.scope-review.v1"
 APPROVAL_SCHEMA = "jjamtong.issue-automation.scope-approval.v1"
+CANDIDATE_SCHEMA = "jjamtong.issue-automation.scope-candidate.v1"
 REVIEW_FIELDS = {"schema", "repository", "profile", "handoff_id", "issue", "issue_id", "issue_sha256",
                  "base_ref", "base", "paths", "evidence"}
 APPROVAL_FIELDS = {"schema", "decision", "review_sha256"}
@@ -113,6 +115,87 @@ def issue_revision(issue):
     return automation._digest({key: issue.get(key) for key in ("number", "id", "title", "body")})
 
 
+def _candidate_context(config, profile):
+    return {"schema": CANDIDATE_SCHEMA, "status": "needs_trusted_scope",
+            "repository": (config["repository_owner"] + "/" + config["repository_name"]).casefold(),
+            "gh_account": config["gh_account"].casefold(), "profile": str(profile),
+            "roots": config["roadmap_root_issue_numbers"], "base_ref": config["dispatch_base_ref"]}
+
+
+def _lock_path(config, inputs):
+    outer = Path(config["state_dir"]) / "issue-automation"
+    lock_path = outer / "coordinator.lock"
+    if outer.resolve() != outer or lock_path in inputs:
+        raise ValueError("invalid scope promotion lock path")
+    return lock_path
+
+
+def _ancestry_ids(ancestry):
+    identities = [[number, identity] for number, identity, _ in ancestry]
+    if any(value >= 2**63 for row in identities for value in row):
+        raise ValueError("scope candidate ancestry identity exceeds limit")
+    return identities
+
+
+def _scope_candidate(config, client, profile, base):
+    state = automation.runner.read_state(Path(config["state_dir"]) / "runner")
+    open_issues = {row["number"]: row for row in automation._open_queue(automation._open_issues(client, config))}
+    reservations, recovery = automation._dispatch_reservations(config, state, open_issues)
+    if recovery is not None:
+        return {"status": "no_scope_candidate", "reason": "recovery_required"}
+    leaves, _, _ = automation._roadmap_index(config, open_issues)
+    priorities = {number: index for index, number in enumerate(config["priority_issue_numbers"])}
+    roots = {number: index for index, number in enumerate(config["roadmap_root_issue_numbers"])}
+    before_page = automation._roadmap_read_budget()
+    verified_links = {}
+    excluded = {}
+    for number in sorted(leaves, key=lambda n: (priorities.get(n, len(priorities)), roots[leaves[n][0]], n)):
+        issue = open_issues[number]
+        if (number in roots or str(number) in config["task_scopes"]
+                or automation._statuses(issue) not in (["status:ready"], ["status:backlog"])
+                or [label for label in automation._labels(issue) if label.startswith("kind:")] != ["kind:task"]):
+            continue
+        if number in reservations or automation._terminal_interruption(config, issue, state):
+            excluded[number] = "previous_dispatch_requires_review"
+            continue
+        reason, evidence = automation._dispatch_prerequisites(config, client, issue, before_page=before_page)
+        if reason is not None:
+            excluded[number] = reason
+            continue
+        ancestry = automation._roadmap_ancestry(client, config, open_issues, leaves[number], before_page, verified_links)
+        candidate = {**_candidate_context(config, profile), "base": base, "issue": number,
+                     "issue_id": issue["id"], "issue_sha256": issue_revision(issue), "ancestry": _ancestry_ids(ancestry),
+                     "prerequisite_sha256": automation._digest(evidence)}
+        return dict(candidate, id=automation._digest(candidate))
+    return {"status": "no_scope_candidate", "excluded_count": len(excluded),
+            "exclusions": dict(list(excluded.items())[:automation.MAX_PM_HANDOFF_REFS])}
+
+
+def discover_scope(config_path, *, client=None):
+    """Return one candidate from the configured roadmap without writing local state."""
+    profile = Path(config_path).expanduser().absolute()
+    raw = _read_local(profile, automation.MAX_CONFIG_BYTES)
+    _object(raw)
+    config = _validated_config(raw)
+    _require_local_inputs(config, (profile,))
+    if not config.get("roadmap_root_issue_numbers"):
+        raise ValueError("scope discovery requires an isolated roadmap profile")
+    lock_path = _lock_path(config, (profile,))
+    lock = _lock_coordinator(lock_path) if os.path.lexists(lock_path) else nullcontext()
+    with lock as held_lock:
+        base = automation.dispatch.base_commit(config["source_root"], config["dispatch_base_ref"])
+        client = client or automation.GhClient(config["gh_account"], config["max_github_bytes"])
+        result = _scope_candidate(config, client, profile, base)
+        if len(automation._canonical(result)) + 1 > automation.MAX_PM_HANDOFF_BYTES:
+            raise ValueError("scope candidate receipt exceeds byte limit")
+        if (_read_local(profile, automation.MAX_CONFIG_BYTES) != raw
+                or automation.dispatch.base_commit(config["source_root"], config["dispatch_base_ref"]) != base
+                or (held_lock is None and os.path.lexists(lock_path))
+                or (held_lock is not None and not os.path.samestat(held_lock, _lock_file(lock_path)))):
+            raise ValueError("scope discovery inputs changed during observation")
+        return result
+
+
 def _review(review_bytes, approval_bytes, config, profile):
     review, approval = _object(review_bytes), _object(approval_bytes)
     if (approval.keys() != APPROVAL_FIELDS or approval["schema"] != APPROVAL_SCHEMA
@@ -129,6 +212,30 @@ def _review(review_bytes, approval_bytes, config, profile):
             or not isinstance(review["evidence"], str) or not review["evidence"].strip()):
         raise ValueError("scope review does not match this local profile")
     return review
+
+
+def _candidate_receipt(data, review, config, profile):
+    record = _object(data)
+    expected = _candidate_context(config, profile)
+    expected.update({key: review[key] for key in ("base", "issue", "issue_id", "issue_sha256")})
+    expected["id"] = review["handoff_id"]
+    ancestry, prerequisite = record.get("ancestry"), record.get("prerequisite_sha256")
+    if (record.keys() != expected.keys() | {"ancestry", "prerequisite_sha256"}
+            or any(record.get(key) != value for key, value in expected.items())
+            or any(type(record[key]) is not int for key in ("issue", "issue_id"))
+            or any(type(n) is not int for n in record["roots"])
+            or not isinstance(prerequisite, str) or not SHA256.fullmatch(prerequisite)
+            or not isinstance(ancestry, list) or not 2 <= len(ancestry) <= automation.MAX_ROADMAP_NODES
+            or any(not isinstance(row, list) or len(row) != 2
+                   or not all(type(n) is int and 0 < n < 2**63 for n in row) for row in ancestry)
+            or len({row[0] for row in ancestry}) != len(ancestry)
+            or len({row[1] for row in ancestry}) != len(ancestry)
+            or ancestry[0][0] not in expected["roots"]
+            or ancestry[-1] != [review["issue"], review["issue_id"]]
+            or data != (automation._canonical(record) + "\n").encode("ascii")
+            or record["id"] != automation._digest({key: value for key, value in record.items() if key != "id"})):
+        raise ValueError("invalid scope candidate receipt")
+    return record
 
 
 def _candidate_root(receipt, review, config):
@@ -149,7 +256,7 @@ def _candidate_root(receipt, review, config):
     return matching[0]["root"]
 
 
-def _confirmation(config, client, review, root, outer):
+def _confirmation(config, client, review, root, outer, candidate):
     number = review["issue"]
     if automation.dispatch.reservation(outer, number) is not None:
         raise ValueError("reviewed issue already has a dispatch reservation")
@@ -157,7 +264,7 @@ def _confirmation(config, client, review, root, outer):
     # the full queue, history and reservations to validate every prerequisite.
     key = str(number)
     candidate_config = dict(config, task_scopes={key: config["task_scopes"][key]})
-    decision, issues, prepared = automation._check_queue(candidate_config, client)
+    decision, issues, prepared = automation._check_queue(candidate_config, client, include_scope_proof=candidate is not None)
     if prepared is None or decision.get("issue") != number or decision["status"] != "ready":
         reasons = decision.get("pm_exclusions", {})
         reason = reasons.get(number, decision.get("reason", "not_selected"))
@@ -178,10 +285,15 @@ def _confirmation(config, client, review, root, outer):
                                                     automation._roadmap_read_budget(), {})
     if not ancestry or ancestry[0][0] != root:
         raise ValueError("reviewed issue is no longer a leaf in its roadmap")
+    if candidate is not None:
+        if _ancestry_ids(ancestry) != candidate["ancestry"]:
+            raise ValueError("scope candidate ancestry changed")
+        if decision["scope_prerequisite_sha256"] != candidate["prerequisite_sha256"]:
+            raise ValueError("scope candidate prerequisites changed")
     return decision, ancestry
 
 
-def promote_scope(config_path, review_path, approval_path, *, apply=False, client=None):
+def promote_scope(config_path, review_path, approval_path, *, apply=False, client=None, candidate_receipt_path=None):
     """Evaluate an explicit trusted local approval. Only apply writes a profile."""
     if approval_path is None:
         raise ValueError("scope promotion requires separate local approval")
@@ -192,21 +304,26 @@ def promote_scope(config_path, review_path, approval_path, *, apply=False, clien
     raw_profile = _read_local(profile, limits[0])
     original = _object(raw_profile)
     config = _validated_config(raw_profile)
-    _require_local_inputs(config, inputs)
+    receipt_path = Path(candidate_receipt_path).expanduser().absolute() if candidate_receipt_path is not None else None
+    local_inputs = inputs if receipt_path is None else (*inputs, receipt_path)
+    _require_local_inputs(config, local_inputs)
     if not config.get("roadmap_root_issue_numbers"):
         raise ValueError("scope promotion requires an isolated roadmap profile")
 
-    outer = Path(config["state_dir"]) / "issue-automation"
-    lock_path = outer / "coordinator.lock"
-    if outer.resolve() != outer or lock_path in inputs:
-        raise ValueError("invalid scope promotion lock path")
+    lock_path = _lock_path(config, local_inputs)
+    outer = lock_path.parent
     if os.path.lexists(lock_path):
         _lock_file(lock_path)
     snapshots = (raw_profile, _read_local(proposal, limits[1]), _read_local(approval, limits[2]))
     review = _review(snapshots[1], snapshots[2], config, profile)
-    handoff_path = outer / "pm-review-handoffs" / (review["handoff_id"] + ".json")
+    handoff_path = receipt_path or outer / "pm-review-handoffs" / (review["handoff_id"] + ".json")
     handoff = _read_local(handoff_path, automation.MAX_PM_HANDOFF_BYTES)
-    root = _candidate_root(automation.read_roadmap_handoff(handoff, handoff_path.stem), review, config)
+    candidate = None
+    if receipt_path is None:
+        root = _candidate_root(automation.read_roadmap_handoff(handoff, review["handoff_id"]), review, config)
+    else:
+        candidate = _candidate_receipt(handoff, review, config, profile)
+        root = candidate["ancestry"][0][0]
 
     def same_inputs():
         return (_read_local(handoff_path, automation.MAX_PM_HANDOFF_BYTES) == handoff
@@ -221,7 +338,7 @@ def promote_scope(config_path, review_path, approval_path, *, apply=False, clien
 
         number, paths = str(review["issue"]), review["paths"]
         result = {"ok": True, "status": "preview", "issue": review["issue"], "issue_id": review["issue_id"],
-                  "base": review["base"], "paths": paths, "handoff_id": handoff_path.stem,
+                  "base": review["base"], "paths": paths, "handoff_id": review["handoff_id"],
                   "review_sha256": hashlib.sha256(snapshots[1]).hexdigest()}
         current = config["task_scopes"].get(number)
         if current is not None:
@@ -235,11 +352,11 @@ def promote_scope(config_path, review_path, approval_path, *, apply=False, clien
             raise ValueError("scope review requires a normalized ordered path list")
 
         client = client or automation.GhClient(config["gh_account"], config["max_github_bytes"])
-        first = _confirmation(staged, client, review, root, outer)
+        first = _confirmation(staged, client, review, root, outer, candidate)
         decision, ancestry = first
         result.update(roadmap_ancestry=ancestry, prerequisite_sha256=decision["prerequisite_sha256"],
                       dependencies=decision["dependencies"], dependency_count=decision["dependency_count"])
-        if ((apply and first != _confirmation(staged, client, review, root, outer))
+        if ((apply and first != _confirmation(staged, client, review, root, outer, candidate))
                 or automation.dispatch.base_commit(config["source_root"], review["base_ref"]) != review["base"]
                 or not same_inputs() or not os.path.samestat(held_lock, _lock_file(lock_path))):
             raise ValueError("scope promotion inputs changed during confirmation")
@@ -251,14 +368,22 @@ def promote_scope(config_path, review_path, approval_path, *, apply=False, clien
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    argv = sys.argv[1:] if argv is None else argv
+    discover = bool(argv and argv[0] == "discover")
+    parser = argparse.ArgumentParser(description=__doc__, epilog="Discover a candidate with discover --config PROFILE.")
     parser.add_argument("--config", required=True)
-    parser.add_argument("--review", required=True)
-    parser.add_argument("--approval")
-    parser.add_argument("--apply", action="store_true")
-    args = parser.parse_args(argv)
+    if not discover:
+        parser.add_argument("--review", required=True)
+        parser.add_argument("--approval")
+        parser.add_argument("--candidate-receipt")
+        parser.add_argument("--apply", action="store_true")
+    args = parser.parse_args(argv[1:] if discover else argv)
     try:
-        result = promote_scope(args.config, args.review, args.approval, apply=args.apply)
+        if discover:
+            print(automation._canonical(discover_scope(args.config)))
+            return 0
+        result = promote_scope(args.config, args.review, args.approval, apply=args.apply,
+                               candidate_receipt_path=args.candidate_receipt)
     except (OSError, ValueError, RecursionError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}))
         return 2

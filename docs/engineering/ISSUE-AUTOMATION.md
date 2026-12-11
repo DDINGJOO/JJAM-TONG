@@ -141,6 +141,22 @@ python3 tools/issue_scope_promotion.py --config .local/profile.json \
 기준을 다시 확인하고 등록된 경로만 사용한다. 이슈 본문에 경로를 추가해도 작업 범위는 바뀌지 않는다.
 [검토한 작업 범위 등록 #237](https://github.com/DDINGJOO/JJAM-TONG/issues/237)
 
+다음에 배정할 작업이 정해져 있을 때도 `discover`로 다른 후보의 범위 검토를 준비할 수 있다.
+이 명령은 현재 범위가 없는 하위 작업 한 건을 찾아 저장소·이슈 식별자, 기준 커밋, 상위 관계와
+선행 조건의 근거를 JSON으로 출력한다. 저장소나 배정 설정은 바꾸지 않는다. 조율기가 잠금을
+보유하고 있으면 조회를 종료한다. 후보가 없으면 `no_scope_candidate`를 반환한다.
+
+```sh
+python3 tools/issue_scope_promotion.py discover --config .local/profile.json > .local/scope-candidate.json
+python3 tools/issue_scope_promotion.py --config .local/profile.json \
+  --candidate-receipt .local/scope-candidate.json --review .local/scope-review.json \
+  --approval .local/scope-approval.json
+```
+
+별도 검토를 마친 뒤 두 번째 명령에 `--apply`를 붙인다. 검토 파일의 `handoff_id`에는 후보 JSON의
+`id`를 사용한다. 상위 관계나 기준 커밋, 선행 근거가 바뀌면 후보를 다시 조회해 검토한다.
+[다음 작업 준비 #253](https://github.com/DDINGJOO/JJAM-TONG/issues/253)
+
 실제 실행은 [기존 개선 실행기](../../tools/improvement_runner.py)의 잠금·입력 식별·시간 제한과
 재시도 기록을 재사용한다. 조율 명령은 최대 600초 동안 실행한다. 격리 실행을 설정하지 않은 경우
 같은 입력에 최초 실행과 재작업 두 번을 허용한다. 이전 실행의 종료를 확인할 수 없으면 복구가 필요하다는 상태를
