@@ -166,29 +166,58 @@ class DeploymentRuntimeContractTests(unittest.TestCase):
                 self.assertEqual(expired.applicability_evidence, ())
 
     def test_applicability_requires_exact_subject_identity_and_relation(self):
-        request = self.request("vm-pod-applicability")
-        record = self.applicability["vm-pod-excluded"]
-        for changes in ({"provider": "on-prem:another-site"}, {"native_id": "vm-205"},
-                        {"incarnation": "vm-recreated"}, {"incarnation": ""}, {"kind": EntityKind.WORKLOAD}):
+        request = self.request("ecs-pod-excluded-without-match")
+        record = self.applicability["task-pod-excluded"]
+        for changes in ({"provider": "on-prem:another-site"}, {"native_id": "task-0457"},
+                        {"incarnation": "job-recreated"}, {"incarnation": ""}, {"kind": EntityKind.RESOURCE}):
             with self.subTest(changes=changes):
                 subject = replace(request.subject, **changes)
                 other = replace(request, subject=subject, allowed_refs=frozenset({subject}))
                 self.assertEqual(self.log.query(other), ClaimLog().query(other))
+        log = ClaimLog()
+        log.append_applicability(record)
         other_relation = replace(request, relation=RelationKind.HOSTS_RUNTIME)
-        self.assertEqual(self.log.query(other_relation), ClaimLog().query(other_relation))
+        self.assertEqual(log.query(other_relation), ClaimLog().query(other_relation))
 
         foreign = replace(request.subject, tenant="synthetic-tenant-b")
         foreign_ref = replace(record.evidence, tenant=foreign.tenant)
         foreign_request = replace(request, tenant=foreign.tenant, subject=foreign,
                                   allowed_refs=frozenset({foreign}),
                                   allowed_applicability_refs=frozenset({foreign_ref}))
-        log = ClaimLog()
-        log.append_applicability(record)
         self.assertEqual(log.query(foreign_request), ClaimLog().query(foreign_request))
         log.append_applicability(replace(record, subject=foreign, evidence=foreign_ref, applicable=True))
         self.assertEqual(log.query(foreign_request).reasons,
                          ("NO_MATCH_IN_KNOWN_EVIDENCE", "RELATION_APPLICABLE"))
         self.assertEqual(log.query(request).status, "NOT_APPLICABLE")
+
+    def test_applicability_write_rejects_unsupported_relation_for_either_assertion(self):
+        workload = EntityRef(EntityKind.WORKLOAD, TENANT, "edge-orchestrator:zone-d", "job:nightly", "run-7")
+        record = replace(self.applicability["task-pod-applicable"], subject=workload,
+                         relation=RelationKind.HOSTS_RUNTIME)
+        request = replace(self.request("ecs-pod-applicable-without-match"), subject=workload,
+                          relation=record.relation, allowed_refs=frozenset({workload}))
+        for applicable in (True, False):
+            with self.subTest(applicable=applicable):
+                log = ClaimLog()
+                with self.assertRaisesRegex(ValueError, "applicability is only supported for HAS_POD"):
+                    log.append_applicability(replace(record, applicable=applicable))
+                self.assertEqual(log.query(request), ClaimLog().query(request))
+
+    def test_positive_pod_applicability_requires_a_workload_subject(self):
+        resource = EntityRef(EntityKind.RESOURCE, TENANT, "edge-orchestrator:zone-d", "vm:cache", "boot-7")
+        record = replace(self.applicability["vm-pod-excluded"], subject=resource)
+        request = replace(self.request("vm-pod-applicability"), subject=resource,
+                          allowed_refs=frozenset({resource}))
+        log = ClaimLog()
+        with self.assertRaisesRegex(ValueError, "positive applicability subject must match a relation source endpoint"):
+            log.append_applicability(replace(record, applicable=True))
+        self.assertEqual(log.query(request), ClaimLog().query(request))
+
+        # The rejected positive did not reserve this evidence identity or manufacture a negative.
+        log.append_applicability(record)
+        confirmed = log.query(request)
+        self.assertEqual((confirmed.status, confirmed.reasons), ("NOT_APPLICABLE", ("RELATION_NOT_APPLICABLE",)))
+        self.assertEqual(confirmed.applicability_evidence, (record,))
 
     def test_only_authorized_applicability_sources_can_affect_status_or_provenance(self):
         self.assert_query("ecs-pod-excluded-without-match")
@@ -240,10 +269,16 @@ class DeploymentRuntimeContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "same-tenant evidence refs"):
             replace(self.request("vm-pod-applicability"),
                     allowed_applicability_refs=frozenset({replace(record.evidence, tenant="other")}))
+
+    def test_applicability_rejects_duplicate_source_for_a_valid_subject_and_relation(self):
+        record = self.applicability["task-pod-applicable"]
         log = ClaimLog()
         log.append_applicability(record)
-        with self.assertRaisesRegex(ValueError, "already recorded"):
-            log.append_applicability(replace(record, applicable=True))
+        for duplicate in (record, replace(record, applicable=False)):
+            with self.subTest(applicable=duplicate.applicable):
+                with self.assertRaisesRegex(ValueError, "already recorded"):
+                    log.append_applicability(duplicate)
+        self.assertEqual(log.query(self.request("ecs-pod-applicable-without-match")).applicability_evidence, (record,))
 
 
 class RuntimeHostingContractTests(unittest.TestCase):
