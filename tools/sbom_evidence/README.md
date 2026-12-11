@@ -67,3 +67,29 @@ The input cap is 10 MiB and the combined normalized component/relationship cap
 is 50,000 records. Accepted local artifact-byte checks stream files up to 2 GiB.
 Output replacement is atomic after a successful import, so a failed import does
 not replace an existing output file.
+
+## Select imported evidence by exact bytes
+
+The public pure helper `tools.sbom_evidence.select_evidence(record,
+document_sha256=..., artifact_sha256=...)` consumes one caller-provided normalized
+importer record. It requires both the exact imported document digest and a unique
+declared artifact subject whose local-byte verification is `VERIFIED` against
+the selected artifact digest. It never substitutes a package name, image tag,
+document identity, or optional Java-v1 metadata for either digest.
+
+A complete, consistent selection returns `MATCHED`; known incomplete facts remain
+`PARTIAL` with their component/relationship states and reasons. A malformed,
+ambiguous, unverified, declared-only, or mismatched selection returns `UNRESOLVED`.
+Unknown generator or creation metadata stays `PARTIAL` with the producer's
+reasons. An `ACCEPTED` record that contradicts either unknown source claim, or
+provides malformed source claims, returns `UNRESOLVED`.
+The selector treats the v1 importer's two standard notices, about license claims
+and what inventory evidence establishes, as informational. Document-specific
+import limitations remain `PARTIAL` with their reasons. If an `ACCEPTED` record
+carries those limitations, the selector returns `UNRESOLVED`.
+This helper validates the supplied record's consistency. It does not reread the
+artifact or attest that a stored record has not been edited, authorize a caller,
+serve a CLI/API/UI query, persist records, or prove package truth, vulnerabilities,
+runtime execution, reachability, or exploitability. Those remain separate
+requirements. Implementation and independent review are tracked in
+[#149](https://github.com/DDINGJOO/JJAM-TONG/issues/149).
