@@ -1,6 +1,7 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id), SVG = 'http://www.w3.org/2000/svg';
+  const queryContractHeader='X-JJAM-TONG-Query-Contract', queryContract='jjamtong.service-query.v1';
   const state = { module:'', q:'', tab:'endpoints', focus:'connected', includePrivate:true, endpoints:[], methods:[], endpointOffset:0, methodOffset:0, methodSnapshot:null, selected:null, graph:null, graphMethodId:null, selectedEdge:null, scale:1, revisions:{}, controllers:{}, didAutoSelect:false, selectedRoute:null };
   const text = value => value == null ? '—' : String(value), short = value => String(value || '').split('.').pop();
   function sourceLocation(file, line) {
@@ -12,13 +13,71 @@
   function setState(id, message, type='') { const node=$(id); node.className='list-state '+type; node.textContent=message; }
   function begin(slot) { state.revisions[slot]=(state.revisions[slot]||0)+1; state.controllers[slot]?.abort(); return state.revisions[slot]; }
   function current(slot, revision) { return state.revisions[slot]===revision; }
-  async function api(route, params, slot) { const controller=new AbortController(); state.controllers[slot]=controller; const query=new URLSearchParams(Object.entries(params||{}).filter(([,value])=>value!==''&&value!=null)); const response=await fetch(route+(query.size?'?'+query:''),{headers:{Accept:'application/json'},signal:controller.signal}); let data; try { data=await response.json(); } catch { throw new Error('서버 응답을 읽을 수 없습니다.'); } if (!response.ok) throw new Error(data.message||data.error||'조회에 실패했습니다.'); return data; }
+  class QueryContractError extends Error {
+    constructor(serverContract) {
+      super('화면과 조회 서버의 계약 버전이 호환되지 않습니다. '+
+        (serverContract?'같은 버전의 화면과 서버를 사용하세요.':'서버가 조회 계약 버전을 알려 주는지 확인하세요.'));
+    }
+  }
+  async function api(route, params, slot) {
+    const controller=new AbortController();
+    state.controllers[slot]=controller;
+    const query=new URLSearchParams(Object.entries(params).filter(([,value])=>value!==''&&value!=null));
+    const response=await fetch(route+(query.size?'?'+query:''),{
+      headers:{Accept:'application/json',[queryContractHeader]:queryContract},signal:controller.signal,
+    });
+    const serverContract=response.headers.get(queryContractHeader);
+    if (serverContract!==queryContract) throw new QueryContractError(serverContract);
+    let data;
+    try { data=await response.json(); } catch { throw new Error('서버 응답을 읽을 수 없습니다.'); }
+    if (!response.ok) {
+      if (data.error==='QUERY_CONTRACT_MISMATCH') throw new QueryContractError(serverContract);
+      throw new Error(data.message||data.error||'조회에 실패했습니다.');
+    }
+    return data;
+  }
+  function showPageError(error, slot) {
+    const page=$('pageState');
+    page.dataset.request=slot;
+    page.hidden=false;
+    page.className='page-state error';
+    page.textContent=error.message+($('workspace').hidden?'':' 마지막으로 확인한 근거를 표시합니다.');
+  }
   function metric(label,value) { return el('div',{},[el('dt',{text:label}),el('dd',{text:value??0})]); }
   function formatDate(value) { const date=new Date(value); return value&& !Number.isNaN(+date)?date.toLocaleString('ko-KR'):text(value||'수집 시각 없음'); }
   function notices(target, items=[]) { target.replaceChildren(); if (!items.length) return; const notice=item=>el('div',{class:'notice'},[el('strong',{text:item.code}),document.createTextNode((item.count!=null?' '+item.count+' · ':' ')+text(item.message))]); if (items.length>2) { const details=el('details',{class:'notice-summary'},[el('summary',{text:items.length+'개 분석 제한 사항'})]); items.forEach(item=>details.append(notice(item))); target.append(details); } else items.forEach(item=>target.append(notice(item))); }
   function clearSelection(message='목록에서 메서드 또는 API를 선택하세요.') { begin('methodDetail'); begin('graph'); state.selected=null; state.selectedRoute=null; state.graph=null; state.graphMethodId=null; state.selectedEdge=null; $('detailTitle').textContent='아직 선택되지 않음'; $('detailSummary').textContent=message; $('detailBody').hidden=true; $('graphTitle').textContent='메서드를 선택하세요'; setState('graphState',message); $('graphNodes').replaceChildren(); $('graphEdges').replaceChildren(); $('privateGraphLegend').hidden=true; $('graphNotes').replaceChildren(); $('callsiteList').replaceChildren(); $('callsiteState').textContent='그래프의 관계를 선택하면 선언된 분기 조건과 줄을 봅니다.'; $('callsiteDetail').replaceChildren(); $('callsiteDetail').hidden=true; $('retryGraph').hidden=true; }
   function retry(kind, visible) { $(kind==='graph'?'retryGraph':kind==='methods'?'retryMethods':'retryEndpoints').hidden=!visible; }
-  async function loadSummary() { const revision=begin('summary'); clearTimeout(searchTimer); begin('endpointsList'); begin('methodsList'); clearSelection('분석 정보를 갱신하는 중입니다.'); $('pageState').hidden=false; $('workspace').hidden=true; $('pageState').className='page-state loading'; $('pageState').textContent='서비스 분석 정보를 불러오는 중…'; try { const data=await api('/api/service/summary',{},'summary'); if (!current('summary',revision)) return; renderSummary(data); $('pageState').hidden=true; $('workspace').hidden=false; state.didAutoSelect=false; await loadList(state.tab,true); } catch (error) { if (current('summary',revision)&&error.name!=='AbortError') { $('pageState').className='page-state error'; $('pageState').textContent=error.message+' 다시 불러오기를 선택하세요.'; } } }
+  async function loadSummary() {
+    const revision=begin('summary'), tab=state.tab;
+    const viewSlots=[tab+'List','methodDetail','graph'];
+    const viewRevisions=viewSlots.map(slot=>state.revisions[slot]);
+    const viewUnchanged=()=>state.tab===tab&&
+      viewSlots.every((slot,index)=>state.revisions[slot]===viewRevisions[index]);
+    let loadingList=false;
+    $('pageState').dataset.request='summary';
+    $('pageState').hidden=false;
+    $('pageState').className='page-state loading';
+    $('pageState').textContent='서비스 분석 정보를 불러오는 중…';
+    try {
+      const data=await api('/api/service/summary',{},'summary');
+      if (!current('summary',revision)||!viewUnchanged()) return;
+      loadingList=true;
+      await loadList(tab,true,undefined,{data,revision});
+    } catch (error) {
+      if (!current('summary',revision)||error.name==='AbortError'||(!loadingList&&!viewUnchanged())) return;
+      if (!(error instanceof QueryContractError)) {
+        clearSelection();
+        $('workspace').hidden=true;
+      }
+      showPageError(error,'summary');
+    } finally {
+      const page=$('pageState');
+      if (current('summary',revision)&&page.dataset.request==='summary'&&page.className==='page-state loading') {
+        page.hidden=true;
+      }
+    }
+  }
   function renderSummary(data) { const service=data.service||{}, metrics=data.metrics||{}; $('serviceName').textContent=text(service.name||'서비스 소스 분석'); $('revision').textContent=text(service.revision||'소스 revision 없음'); $('serviceContext').textContent='소스 선언과 정적 호출 후보를 탐색합니다. 런타임 실행 기록은 수집되지 않았습니다.'; $('capturedAt').textContent='수집 '+formatDate(service.capturedAt); $('sourceMeta').textContent='범위 '+text(service.scope)+' · runtime '+text(service.runtime)+' · artifact '+text(service.artifact)+(service.dirty?' · 수집 당시 작업 트리 수정 있음':''); $('metrics').replaceChildren(metric('소스 파일',metrics.sourceFiles),metric('파싱됨',metrics.parsedFiles),metric('메서드',metrics.methodCount),metric('API',metrics.routeCount),metric('호출 후보',metrics.edgeCount),metric('미해결',metrics.unresolvedCallCount),metric('추상 선언',metrics.abstractDeclarations),metric('분석 시간',metrics.analysisSeconds==null?'—':Number(metrics.analysisSeconds).toFixed(2)+'s')); $('routeCount').textContent=metrics.routeCount??0; $('methodCount').textContent=metrics.methodCount??0; $('sourceDetails').replaceChildren(...[['revision',service.revision],['source sha256',service.sourceSha256],['captured at',service.capturedAt],['source revision',service.dirty?'수집 당시 Git 작업 트리에 수정 있음':'수집 당시 Git 작업 트리 수정 없음'],['schema',data.schema],['failed files',metrics.failedFiles],['max RSS (bytes)',metrics.maxRssBytes],...Object.entries(data.provenance||{})].map(([key,value])=>el('div',{},[el('dt',{text:key}),el('dd',{text:value})]))); const select=$('moduleFilter'); select.replaceChildren(el('option',{value:'',text:'전체 모듈'}),...(data.modules||[]).map(module=>el('option',{value:module.id,text:module.name+' · API '+module.routes+' · 메서드 '+module.methods}))); select.value=state.module; notices($('limitations'),[...(data.limitations||[]),...(data.fileDiagnostics||[]).map(item=>({...item,message:item.path+' · '+item.message}))]); }
   function listParams(kind, offset) { return {module:state.module,q:state.q,offset,limit:80,...(kind==='methods'?{focus:state.focus,include_private:state.includePrivate}:{})}; }
   const methodSearchScope = el('details',{class:'helper'});
@@ -85,23 +144,52 @@
     methodSearchScope.hidden=false;
   }
 
-  async function loadList(kind, reset) {
-    clearTimeout(searchTimer);
-    const methods=kind==='methods', slot=kind+'List', revision=begin(slot);
+  async function loadList(kind, reset, selectionMessage, refresh) {
+    if (!refresh) clearTimeout(searchTimer);
+    const methods=kind==='methods', listSlot=kind+'List';
+    const slot=refresh?'summary':listSlot, revision=refresh?.revision??begin(slot);
+    const listRevision=state.revisions[listSlot];
     const stateId=methods?'methodState':'endpointState', offsetKey=methods?'methodOffset':'endpointOffset';
     const more=$(methods?'moreMethods':'moreEndpoints');
-    if (reset) {
-      $(methods?'methodList':'endpointList').replaceChildren();
-      state[kind]=[];
-      state[offsetKey]=0;
+    const list=$(methods?'methodList':'endpointList');
+    const detailRevision=state.revisions.methodDetail, graphRevision=state.revisions.graph;
+    const active=()=>current(slot,revision)&&(!refresh||(state.revisions[listSlot]===listRevision&&
+      state.tab===kind&&state.revisions.methodDetail===detailRevision&&state.revisions.graph===graphRevision));
+    function commitSummary() {
+      if (!refresh) return;
+      begin('endpointsList'); begin('methodsList');
+      clearSelection('분석 정보를 갱신하는 중입니다.');
+      renderSummary(refresh.data);
+      $('pageState').hidden=true; $('workspace').hidden=false;
+      state.didAutoSelect=false;
     }
-    if (methods) clearMethodSearchScope();
-    more.hidden=true;
-    retry(kind,false);
-    setState(stateId,'서버에서 검색하는 중…','loading');
+    function clearPreviousResults() {
+      if (reset) {
+        list.replaceChildren();
+        state[kind]=[];
+        state[offsetKey]=0;
+      }
+      if (methods) clearMethodSearchScope();
+      if (selectionMessage) clearSelection(selectionMessage);
+    }
+    if (reset&&!refresh) list.hidden=true;
+    if (methods&&!refresh) methodSearchScope.hidden=true;
+    if (selectionMessage) { begin('methodDetail'); begin('graph'); }
+    if (!refresh) {
+      more.hidden=true;
+      retry(kind,false);
+      setState(stateId,'서버에서 검색하는 중…','loading');
+    }
     try {
-      const data=await api('/api/service/'+kind,listParams(kind,state[offsetKey]),slot);
-      if (!current(slot,revision)) return;
+      const data=await api('/api/service/'+kind,listParams(kind,reset?0:state[offsetKey]),slot);
+      if (!active()) return;
+      const first=refresh&&!methods ? data.items?.[0] : null;
+      const selection=first ? await readSelection(first,slot,active) : null;
+      if (!active()) return;
+      commitSummary();
+      list.hidden=false;
+      retry(kind,false);
+      clearPreviousResults();
       if (methods) {
         const snapshot=methodSnapshotIdentity(data.snapshot);
         const identitiesKnown=snapshot!==null&&state.methodSnapshot!==null;
@@ -125,11 +213,22 @@
       more.hidden=!data.hasMore;
       if (!methods&&reset&&!state.didAutoSelect&&state.endpoints[0]) {
         state.didAutoSelect=true;
-        select(state.endpoints[0]);
+        if (selection) commitSelection(first,selection);
+        else select(state.endpoints[0]);
       }
     } catch (error) {
-      if (current(slot,revision)&&error.name!=='AbortError') {
-        setState(stateId,error.message,'error');
+      if (active()&&error.name!=='AbortError') {
+        if (refresh&&error instanceof QueryContractError) throw error;
+        list.hidden=false;
+        if (error instanceof QueryContractError) {
+          if (methods) methodSearchScope.hidden=!methodSearchScope.children.length;
+          setState(stateId,error.message+' 이전 조회 결과가 있으면 그대로 표시합니다.','error');
+        } else {
+          commitSummary();
+          more.hidden=true;
+          clearPreviousResults();
+          setState(stateId,error.message,'error');
+        }
         retry(kind,true);
       }
     }
@@ -142,7 +241,54 @@
   function row(cls,item,children) { const button=el('button',{type:'button',class:'result '+cls+((state.selected?.id===item.id||state.selectedRoute?.id===item.id)?' selected':'')},children); button.addEventListener('click',()=>select(item)); return button; }
   function endpointRow(route) { const handler=route.handlerId?short(route.controller)+' · handler 연결됨':'handler 연결 불가 · 추정하지 않음'; return row('endpoint',route,[el('span',{class:'verb '+(route.resolution==='unresolved'?'unresolved':'').trim(),text:route.httpMethod}),el('span',{},[el('b',{text:route.path}),el('small',{text:handler+' · '+sourceLocation(route.source?.path,route.source?.line)})]),el('span',{class:'counts',text:route.module})]); }
   function methodRow(method) { const flags=[method.visibility,method.kind==='constructor'?'constructor':'',method.abstract?'abstract':'',method.static?'static':''].filter(Boolean).join(' · '); return row('method',method,[el('span',{class:'verb',text:method.kind==='constructor'?'new':'ƒ'}),el('span',{},[el('b',{text:short(method.className)+'.'+method.name}),el('small',{text:(flags?flags+' · ':'')+sourceLocation(method.path,method.line)})]),el('span',{class:'counts',text:'in '+(method.incoming??0)+' · out '+(method.outgoing??0)})]); }
-  async function select(item, preserveRoute=false) { const previousRoute=state.selectedRoute; clearSelection('선택한 선언을 조회하는 중입니다.'); state.selectedRoute=item.httpMethod?item:(preserveRoute?previousRoute:null); const revision=begin('methodDetail'), id=item.httpMethod?item.handlerId:item.id; try { if (!id) throw new Error('handler 연결 정보를 사용할 수 없습니다. 메서드를 추정하지 않습니다.'); const data=await api('/api/service/method',{id},'methodDetail'); if (current('methodDetail',revision)) renderDetail(data.method,data.diagnostics||[]); } catch (error) { if (current('methodDetail',revision)&&error.name!=='AbortError') renderDetail(null,[],error.message); } }
+  async function readSelection(item,slot,active) {
+    const id=item.httpMethod?item.handlerId:item.id;
+    if (!id) return {failure:'handler 연결 정보를 사용할 수 없습니다. 메서드를 추정하지 않습니다.'};
+    let data;
+    try { data=await api('/api/service/method',{id},slot); }
+    catch (error) {
+      if (error instanceof QueryContractError||error.name==='AbortError') throw error;
+      return {failure:error.message};
+    }
+    if (!active()||!data.method) return {data};
+    try { return {data,graph:await fetchGraph(data.method.id,slot)}; }
+    catch (error) {
+      if (error instanceof QueryContractError||error.name==='AbortError') throw error;
+      return {data,graphError:error};
+    }
+  }
+  function commitSelection(route, {data,graph,graphError,failure}) {
+    clearSelection();
+    state.selectedRoute=route;
+    const method=data?.method;
+    renderDetail(method,data?.diagnostics||[],failure);
+    if (!method) return;
+    state.graphMethodId=method.id;
+    $('graphTitle').textContent=(route?route.httpMethod+' '+route.path+' · ':'')+
+      '호출 후보 · '+short(method.className)+'.'+method.name;
+    if (graphError) {
+      setState('graphState',graphError.message,'error');
+      retry('graph',true);
+    } else {
+      state.graph=graph;
+      renderGraph(graph);
+    }
+  }
+  async function select(item, preserveRoute=false) {
+    const route=item.httpMethod?item:(preserveRoute?state.selectedRoute:null);
+    const slot='methodDetail', revision=begin(slot);
+    const active=()=>current(slot,revision);
+    try {
+      const selection=await readSelection(item,slot,active);
+      if (!active()) return;
+      if ($('pageState').dataset.request===slot) $('pageState').hidden=true;
+      commitSelection(route,selection);
+    } catch (error) {
+      if (!active()||error.name==='AbortError') return;
+      if (error instanceof QueryContractError) showPageError(error,slot);
+      else commitSelection(route,{failure:error.message});
+    }
+  }
   function renderDetail(method, diagnostics, failure) {
     const route=state.selectedRoute;
     const mapping=route ? sourceLocation(route.source?.path,route.source?.line) : null;
@@ -164,9 +310,26 @@
     $('identifier').textContent=JSON.stringify({id:method.id,signature:method.signature,path:method.path,line:method.line},null,2);
     renderList(state.tab);
     notices($('graphNotes'),diagnostics);
-    loadGraph(method.id);
   }
-  async function loadGraph(id) { const revision=begin('graph'); state.graphMethodId=id; $('graphTitle').textContent=(state.selectedRoute?state.selectedRoute.httpMethod+' '+state.selectedRoute.path+' · ':'')+'호출 후보 · '+short(state.selected?.className)+'.'+state.selected?.name; setState('graphState','호출 후보를 조회하는 중…','loading'); $('graphNodes').replaceChildren(); $('graphEdges').replaceChildren(); $('callsiteList').replaceChildren(); retry('graph',false); try { const data=await api('/api/service/graph',{method_id:id,depth:4,nodes:80,edges:200},'graph'); if (current('graph',revision)) { state.graph=data; renderGraph(data); } } catch (error) { if (current('graph',revision)&&error.name!=='AbortError') { setState('graphState',error.message,'error'); retry('graph',true); } } }
+  function fetchGraph(id,slot) {
+    return api('/api/service/graph',{method_id:id,depth:4,nodes:80,edges:200},slot);
+  }
+  async function loadGraph(id) {
+    const revision=begin('graph');
+    setState('graphState','호출 후보를 조회하는 중…','loading');
+    retry('graph',false);
+    try {
+      const data=await fetchGraph(id,'graph');
+      if (!current('graph',revision)) return;
+      state.graph=data;
+      renderGraph(data);
+    } catch (error) {
+      if (current('graph',revision)&&error.name!=='AbortError') {
+        setState('graphState',error.message,'error');
+        retry('graph',true);
+      }
+    }
+  }
   function layout(methods,edges,root) { const outgoing=new Map(methods.map(method=>[method.id,[]])); edges.forEach(edge=>outgoing.get(edge.source)?.push(edge.target)); const distance=new Map([[root,0]]), queue=[root]; for(let index=0;index<queue.length;index+=1) (outgoing.get(queue[index])||[]).forEach(target=>{if(!distance.has(target)){distance.set(target,distance.get(queue[index])+1);queue.push(target);}}); let next=Math.max(-1,...distance.values())+1; methods.filter(method=>!distance.has(method.id)).sort((a,b)=>a.id.localeCompare(b.id)).forEach(method=>distance.set(method.id,next++)); const columns=new Map(); methods.forEach(method=>{const col=distance.get(method.id);if(!columns.has(col))columns.set(col,[]);columns.get(col).push(method);}); const positions=new Map(), rows=Math.max(1,...[...columns.values()].map(items=>items.length)); [...columns.entries()].sort(([a],[b])=>a-b).forEach(([col,items])=>items.sort((a,b)=>a.id.localeCompare(b.id)).forEach((method,row)=>positions.set(method.id,{x:28+col*225,y:35+row*110}))); return {positions,width:Math.max(620,columns.size*225+35),height:Math.max(310,rows*110+45)}; }
   function renderGraph(data) {
     state.selectedEdge=null;
@@ -301,7 +464,7 @@
   }
   function applyScale(value){state.scale=Math.max(.5,Math.min(1.7,value));$('graphPlane').style.transform='scale('+state.scale+')';}
   function fitGraph(){const view=$('graphViewport'),plane=$('graphPlane'),width=parseFloat(plane.style.width)||900,height=parseFloat(plane.style.height)||580;applyScale(Math.max(.85,Math.min(1,(view.clientWidth-24)/width,(view.clientHeight-24)/height)));view.scrollTo({left:0,top:0,behavior:'smooth'});}
-  function reset(message){clearTimeout(searchTimer);state.q=$('search').value;clearSelection(message);loadList(state.tab,true);}
+  function reset(message){clearTimeout(searchTimer);state.q=$('search').value;loadList(state.tab,true,message);}
   function activateTab(tab){state.tab=tab;document.querySelectorAll('.tab').forEach(button=>{const active=button.dataset.tab===tab;button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));});$('endpointsPane').hidden=tab!=='endpoints';$('methodsPane').hidden=tab!=='methods';$('search').placeholder=tab==='methods'?'클래스 · 메서드 · 시그니처 검색':'API 경로 · HTTP 메서드 · 컨트롤러 검색';reset('탐색 범위가 바뀌었습니다. 목록에서 다시 선택하세요.');}
   let searchTimer;
   function queueSearch() {
@@ -309,14 +472,14 @@
     state.q=$('search').value;
     begin(state.tab+'List');
     const methods=state.tab==='methods';
-    $(methods?'methodList':'endpointList').replaceChildren();
+    $(methods?'methodList':'endpointList').hidden=true;
     $(methods?'moreMethods':'moreEndpoints').hidden=true;
-    if (methods) clearMethodSearchScope();
+    if (methods) methodSearchScope.hidden=true;
     retry(state.tab,false);
     setState(methods?'methodState':'endpointState','서버에서 검색하는 중…','loading');
-    clearSelection('검색 조건이 바뀌었습니다. 목록에서 다시 선택하세요.');
-    searchTimer=setTimeout(()=>loadList(state.tab,true),220);
+    begin('methodDetail'); begin('graph');
+    searchTimer=setTimeout(()=>loadList(state.tab,true,'검색 조건이 바뀌었습니다. 목록에서 다시 선택하세요.'),220);
   }
-  function bind(){ $('retryAll').addEventListener('click',loadSummary);$('retryEndpoints').addEventListener('click',()=>loadList('endpoints',true));$('retryMethods').addEventListener('click',()=>loadList('methods',true));$('retryGraph').addEventListener('click',()=>state.graphMethodId&&loadGraph(state.graphMethodId));$('moduleFilter').addEventListener('change',event=>{state.module=event.target.value;reset('모듈 범위가 바뀌었습니다. 목록에서 다시 선택하세요.');});$('search').addEventListener('input',queueSearch);$('includePrivate').addEventListener('change',event=>{state.includePrivate=event.target.checked;if(state.graph)renderGraph(state.graph);if(state.tab==='methods')loadList('methods',true);});document.querySelectorAll('.tab').forEach(button=>button.addEventListener('click',()=>activateTab(button.dataset.tab)));document.querySelectorAll('[data-focus]').forEach(button=>button.addEventListener('click',()=>{state.focus=button.dataset.focus;document.querySelectorAll('[data-focus]').forEach(candidate=>candidate.setAttribute('aria-pressed',String(candidate===button)));clearSelection('메서드 범위가 바뀌었습니다. 목록에서 다시 선택하세요.');loadList('methods',true);}));$('moreEndpoints').addEventListener('click',()=>loadList('endpoints',false));$('moreMethods').addEventListener('click',()=>loadList('methods',false));$('zoomIn').addEventListener('click',()=>applyScale(state.scale+.1));$('zoomOut').addEventListener('click',()=>applyScale(state.scale-.1));$('fitGraph').addEventListener('click',fitGraph);$('rootGraph').addEventListener('click',()=>document.querySelector('.graph-node.root')?.scrollIntoView({behavior:'smooth',block:'center',inline:'center'}));$('navigateMethod').addEventListener('click',()=>{activateTab('methods');document.querySelector('.result.selected')?.focus();});const view=$('graphViewport');let drag;const stop=()=>{drag=null;view.classList.remove('dragging');};view.addEventListener('pointerdown',event=>{if(event.target!==view&&event.target!==$('graphPlane')&&event.target!==$('graphEdges'))return;drag={id:event.pointerId,x:event.clientX,y:event.clientY,left:view.scrollLeft,top:view.scrollTop};view.classList.add('dragging');view.setPointerCapture(event.pointerId);});view.addEventListener('pointermove',event=>{if(!drag||drag.id!==event.pointerId)return;view.scrollLeft=drag.left-(event.clientX-drag.x);view.scrollTop=drag.top-(event.clientY-drag.y);});view.addEventListener('pointerup',stop);view.addEventListener('pointercancel',stop); }
+  function bind(){ $('retryAll').addEventListener('click',loadSummary);$('retryEndpoints').addEventListener('click',()=>loadList('endpoints',true));$('retryMethods').addEventListener('click',()=>loadList('methods',true));$('retryGraph').addEventListener('click',()=>state.graphMethodId&&loadGraph(state.graphMethodId));$('moduleFilter').addEventListener('change',event=>{state.module=event.target.value;reset('모듈 범위가 바뀌었습니다. 목록에서 다시 선택하세요.');});$('search').addEventListener('input',queueSearch);$('includePrivate').addEventListener('change',event=>{state.includePrivate=event.target.checked;if(state.graph)renderGraph(state.graph);if(state.tab==='methods')loadList('methods',true);});document.querySelectorAll('.tab').forEach(button=>button.addEventListener('click',()=>activateTab(button.dataset.tab)));document.querySelectorAll('[data-focus]').forEach(button=>button.addEventListener('click',()=>{state.focus=button.dataset.focus;document.querySelectorAll('[data-focus]').forEach(candidate=>candidate.setAttribute('aria-pressed',String(candidate===button)));loadList('methods',true,'메서드 범위가 바뀌었습니다. 목록에서 다시 선택하세요.');}));$('moreEndpoints').addEventListener('click',()=>loadList('endpoints',false));$('moreMethods').addEventListener('click',()=>loadList('methods',false));$('zoomIn').addEventListener('click',()=>applyScale(state.scale+.1));$('zoomOut').addEventListener('click',()=>applyScale(state.scale-.1));$('fitGraph').addEventListener('click',fitGraph);$('rootGraph').addEventListener('click',()=>document.querySelector('.graph-node.root')?.scrollIntoView({behavior:'smooth',block:'center',inline:'center'}));$('navigateMethod').addEventListener('click',()=>{activateTab('methods');document.querySelector('.result.selected')?.focus();});const view=$('graphViewport');let drag;const stop=()=>{drag=null;view.classList.remove('dragging');};view.addEventListener('pointerdown',event=>{if(event.target!==view&&event.target!==$('graphPlane')&&event.target!==$('graphEdges'))return;drag={id:event.pointerId,x:event.clientX,y:event.clientY,left:view.scrollLeft,top:view.scrollTop};view.classList.add('dragging');view.setPointerCapture(event.pointerId);});view.addEventListener('pointermove',event=>{if(!drag||drag.id!==event.pointerId)return;view.scrollLeft=drag.left-(event.clientX-drag.x);view.scrollTop=drag.top-(event.clientY-drag.y);});view.addEventListener('pointerup',stop);view.addEventListener('pointercancel',stop); }
   bind();new ResizeObserver(()=>{if(state.graph)fitGraph();}).observe($('graphViewport'));loadSummary();
 })();
