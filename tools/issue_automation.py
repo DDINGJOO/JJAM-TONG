@@ -1,4 +1,13 @@
-"""Fail-closed local scheduler for GitHub issue tasks and PM review handoffs."""
+"""Fail-closed local scheduler for GitHub issue tasks and PM review handoffs.
+
+To enable scope preflight for a real run, an isolated roadmap profile can set
+scope_preflight with receipts_dir, review_dir, current_pointer and release.
+The three paths are absolute and Git ignored under source_root/.local. The
+trusted operator supplies the exact release OID. The cycle uses the current
+quarter-hour UTC slot and runs before the scheduler takes its worker lock.
+Rejected review inputs are reported in the run result. Ordinary dispatch then
+checks that the trusted profile is unchanged before selecting any scoped work.
+"""
 import argparse
 import errno
 import fcntl
@@ -11,6 +20,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import improvement_runner as runner
@@ -23,6 +33,7 @@ PM_REVIEW_HANDOFF_SCHEMA = "jjamtong.issue-automation.pm-review-handoff.v1"
 DISPATCH_REVIEW_SCHEMA = "jjamtong.issue-automation.dispatch-review.v1"
 PM_REVIEW_REASONS = {"no_eligible_leaf", "historical_interruption_requires_review"}
 MAX_CONFIG_BYTES = 64 * 1024
+SCOPE_PREFLIGHT_FIELDS = {"receipts_dir", "review_dir", "current_pointer", "release"}
 MAX_PM_HANDOFF_BYTES, MAX_PM_HANDOFF_REFS = 16 * 1024, 20
 MAX_ROADMAP_ROOTS, MAX_ROADMAP_NODES, MAX_ROADMAP_PAGES = 16, 128, 48
 DEFAULT_MAX_FILES, DEFAULT_MAX_BYTES, DEFAULT_MAX_GH_BYTES, DEFAULT_MAX_PAGES = 10_000, 64 * 1024 * 1024, 4 * 1024 * 1024, 100
@@ -99,6 +110,14 @@ def load_config(path):
                 or not all(_valid_issue_number(number) and number < 2**63 for number in roots)
                 or len(set(roots)) != len(roots)):
             _fail("invalid roadmap_root_issue_numbers for isolated dispatch")
+    if "scope_preflight" in value:
+        preflight = value["scope_preflight"]
+        if (not value.get("roadmap_root_issue_numbers") or not isinstance(preflight, dict)
+                or preflight.keys() != SCOPE_PREFLIGHT_FIELDS
+                or any(not isinstance(item, str) or not item or "\0" in item for item in preflight.values())
+                or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", preflight["release"])
+                or any(not Path(preflight[key]).is_absolute() for key in SCOPE_PREFLIGHT_FIELDS - {"release"})):
+            _fail("scope_preflight requires an isolated roadmap, three absolute paths and an exact release OID")
     value["_raw_digest"] = hashlib.sha256(raw).hexdigest()
     return value
 
@@ -1242,11 +1261,13 @@ def read_dispatch_review(outer, issue):
     return dict(proof, implementation_state="succeeded", terminal_evidence_sha256=history["evidence_digest"])
 
 
-def run(config, dry_run=False, client=None):
+def run(config, dry_run=False, client=None, *, verify_profile=None):
     if dry_run:
         return precheck(config, client)
     outer_state = Path(config["state_dir"]) / "issue-automation"
     with runner.CoordinatorLock(outer_state):
+        if verify_profile is not None:
+            verify_profile()
         client = client or GhClient(config["gh_account"], config["max_github_bytes"])
         checked, issues, prepared = _check_queue(config, client)
         isolated = "dispatch_base_ref" in config
@@ -1343,6 +1364,50 @@ def run(config, dry_run=False, client=None):
         return outcome
 
 
+def _run_scope_preflight(config_path, config):
+    # Import after issue_automation is initialized. Standalone uploads and
+    # package invocations both use the sibling scope tools from this release.
+    if __package__:
+        from . import issue_scope_cycle as cycle
+    else:
+        import issue_scope_cycle as cycle
+
+    settings = config["scope_preflight"]
+    profile = Path(config_path).expanduser().absolute()
+    expected = config["_raw_digest"]
+    now = int(time.time())
+    slot = now - now % cycle.SLOT_SECONDS
+    try:
+        result = cycle.run_cycle(profile, settings["receipts_dir"], review_dir=settings["review_dir"],
+                                 pointer_path=settings["current_pointer"], slot=slot, release=settings["release"],
+                                 expected_profile_sha256=expected)
+    except (cycle.ScopeOutputBlocked, cycle.promotion.ScopeReviewRejected) as exc:
+        result = {"status": "blocked", "reason": exc.reason}
+    except ValueError as exc:
+        if not (isinstance(exc.__cause__, BlockingIOError) and str(exc) == "local coordinator is already running"):
+            raise ValueError("scope preflight: " + str(exc)) from exc
+        result = {"status": "busy", "reason": "coordinator_locked"}
+
+    if result["status"] == "applied":
+        expected = result["profile_sha256"]
+        config = load_config(profile)
+        if config["_raw_digest"] != expected:
+            _fail("scope preflight profile changed after promotion")
+
+    def verify_profile():
+        raw = cycle.promotion._read_local(profile, MAX_CONFIG_BYTES)
+        cycle.promotion._require_profile_digest(raw, expected)
+
+    summary = {"status": result["status"]}
+    if "reason" in result:
+        summary["reason"] = result["reason"]
+    if "receipt" in result:
+        summary.update(candidate_id=result["receipt"]["id"], issue=result["receipt"]["issue"])
+    if "current_pointer" in result:
+        summary["current_pointer"] = result["current_pointer"]
+    return summary, config, verify_profile
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(); subs = parser.add_subparsers(dest="command", required=True)
     for name in ("precheck", "run"):
@@ -1360,6 +1425,7 @@ def main(argv=None):
     validate.add_argument("--review-issue", type=int)
     validate.add_argument("--review-input")
     args = parser.parse_args(argv)
+    scope_preflight = None
     try:
         if args.command == "validate-dispatch":
             review = (args.review_outer, args.review_issue, args.review_input)
@@ -1373,11 +1439,22 @@ def main(argv=None):
             return 0
         if args.command == "trusted-launch": return trusted_launch(args.prompt, args.launch_command)
         config = load_config(args.config)
-        value = precheck(config) if args.command == "precheck" else run(config, args.dry_run)
+        if args.command == "precheck":
+            value = precheck(config)
+        elif not args.dry_run and "scope_preflight" in config:
+            scope_preflight, config, verify_profile = _run_scope_preflight(args.config, config)
+            value = run(config, verify_profile=verify_profile)
+        else:
+            value = run(config, args.dry_run)
+        if scope_preflight is not None:
+            value["scope_preflight"] = scope_preflight
         print(_canonical(value))
         return 1 if args.command == "precheck" and value["status"] == "skipped" else 0 if value.get("ok") else 2
     except (ValueError, OSError) as exc:
-        print(_canonical({"ok": False, "error": str(exc)})); return 2
+        value = {"ok": False, "error": str(exc)}
+        if scope_preflight is not None:
+            value["scope_preflight"] = scope_preflight
+        print(_canonical(value)); return 2
 
 
 if __name__ == "__main__": raise SystemExit(main())

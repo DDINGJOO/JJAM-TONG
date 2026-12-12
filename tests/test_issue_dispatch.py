@@ -1,21 +1,26 @@
 """Exercise the scheduled dispatch boundary with local Git and synthetic GitHub reads."""
 
 import copy
+from contextlib import redirect_stdout
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from tools import issue_automation as automation
+from tools import issue_scope_cycle as scope_cycle
 
 
 FIRST, SECOND = 207, 514
+PREFLIGHT_NOW = 1_800_000_007
 API_REPOSITORY = "https://api.github.com/repos/sample-org/sample-project"
 API_PATH = "/repos/sample-org/sample-project/issues"
 FIRST_PATH = "gateway/contracts/wire.json"
@@ -123,6 +128,267 @@ class DispatchTests(unittest.TestCase):
         config.update(overrides)
         self.config_path.write_text(json.dumps(config))
         return automation.load_config(self.config_path)
+
+    def scheduled_scope_profile(self, *, include_ready=False):
+        local = self.source / ".local"
+        local.mkdir()
+        self.config_path = local / "scope-profile.json"
+        inbox = local / "independent reviews"
+        inbox.mkdir(mode=0o700)
+        settings = {"receipts_dir": str(local / "candidate receipts"), "review_dir": str(inbox),
+                    "current_pointer": str(local / scope_cycle.POINTER_NAME), "release": self.base}
+        root_number = 311
+        leaves = [roadmap_ticket(SECOND, "backlog", parent=root_number)]
+        if include_ready:
+            leaves.insert(0, roadmap_ticket(FIRST, "ready", parent=root_number))
+        root = roadmap_ticket(root_number, "backlog", children=len(leaves), kind="story")
+        config = self.config(scopes={str(FIRST): [FIRST_PATH]}, roadmap_root_issue_numbers=[root["number"]],
+                             scope_preflight=settings)
+        client = FakeGitHub([root, *leaves], children={root_number: leaves})
+        self.assertEqual(config["scope_preflight"], settings)
+        return settings, client
+
+    def invoke_coordinator(self, client, *, command="run", dry_run=False, code=0):
+        args = [command, "--config", str(self.config_path)]
+        if dry_run:
+            args.append("--dry-run")
+        output = io.StringIO()
+        with patch.object(automation, "GhClient", return_value=client), \
+                patch.object(time, "time", return_value=PREFLIGHT_NOW), redirect_stdout(output):
+            self.assertEqual(automation.main(args), code, output.getvalue())
+        return json.loads(output.getvalue())
+
+    def write_scope_approval(self, settings, identity):
+        promotion = scope_cycle.promotion
+        receipt = Path(settings["receipts_dir"]) / (identity + ".json")
+        candidate = json.loads(receipt.read_bytes())
+        inbox = Path(settings["review_dir"])
+        review = {key: candidate[key] for key in ("repository", "profile", "issue", "issue_id", "issue_sha256",
+                                                   "base_ref", "base")}
+        review.update(schema=promotion.REVIEW_SCHEMA, handoff_id=identity, paths=[SECOND_PATH],
+                      evidence="Independent test fixture review")
+        data = (automation._canonical(review) + "\n").encode("ascii")
+        (inbox / (identity + ".review.json")).write_bytes(data)
+        (inbox / (identity + ".approval.json")).write_text(json.dumps({
+            "schema": promotion.APPROVAL_SCHEMA, "decision": "approved", "review_sha256": hashlib.sha256(data).hexdigest(),
+        }))
+
+    def test_configured_preflight_publishes_before_run_and_dispatches_after_approved_profile_reload(self):
+        settings, client = self.scheduled_scope_profile()
+        first = self.invoke_coordinator(client)
+        self.assertEqual(first["reason"], "no_eligible_leaf")
+        scope = first["scope_preflight"]
+        pointer_path = Path(settings["current_pointer"])
+        pointer = json.loads(pointer_path.read_bytes())
+        self.assertEqual((scope["status"], scope["current_pointer"], scope["candidate_id"]),
+                         ("awaiting_review", str(pointer_path), pointer["candidate_id"]))
+        self.assertEqual(pointer["slot"], 1_800_000_000)
+        self.assertEqual((pointer["release"], pointer["base"]), (self.base, self.base))
+        self.write_scope_approval(settings, pointer["candidate_id"])
+        second = self.invoke_coordinator(client)
+        self.assertEqual((second["status"], second["issue"], second["scope_preflight"]["status"]),
+                         ("succeeded", SECOND, "applied"))
+        saved = json.loads(self.config_path.read_bytes())
+        self.assertEqual(saved["scope_preflight"], settings)
+        self.assertEqual(saved["task_scopes"][str(SECOND)], [SECOND_PATH])
+        self.assertNotIn("current_pointer", second["scope_preflight"])
+        self.assertEqual((self.source / SECOND_PATH).read_text(), "committed baseline\n")
+
+    def test_opted_in_dry_run_and_precheck_remain_read_only(self):
+        settings, client = self.scheduled_scope_profile()
+        before = self.config_path.read_bytes()
+        for command, dry_run, code in (("precheck", False, 1), ("run", True, 0)):
+            with self.subTest(command=command):
+                result = self.invoke_coordinator(client, command=command, dry_run=dry_run, code=code)
+                self.assertEqual(result["reason"], "no_eligible_leaf")
+                self.assertNotIn("scope_preflight", result)
+        self.assertFalse(Path(settings["current_pointer"]).exists())
+        self.assertFalse(Path(settings["receipts_dir"]).exists())
+        self.assertFalse(self.state_dir.exists())
+        self.assertEqual(self.config_path.read_bytes(), before)
+
+    def test_scope_preflight_busy_and_no_candidate_keep_ordinary_run_outcomes(self):
+        settings, client = self.scheduled_scope_profile()
+        outer = self.state_dir / "issue-automation"
+        with automation.runner.CoordinatorLock(outer):
+            busy = self.invoke_coordinator(client, code=2)
+        self.assertEqual(busy["scope_preflight"], {"status": "busy", "reason": "coordinator_locked"})
+        self.assertEqual(busy["error"], "local coordinator is already running")
+        self.assertEqual(client.queue_reads, 0)
+        empty = self.invoke_coordinator(FakeGitHub([]))
+        self.assertEqual(empty["scope_preflight"], {"status": "no_scope_candidate"})
+        self.assertEqual(empty["reason"], "no_eligible_leaf")
+        self.assertFalse(Path(settings["receipts_dir"]).exists())
+        self.assertFalse(Path(settings["current_pointer"]).exists())
+
+    def test_scope_preflight_requires_its_complete_local_settings_and_roadmap(self):
+        settings, client = self.scheduled_scope_profile()
+        original = json.loads(self.config_path.read_bytes())
+        invalid = ({"scope_preflight": {}}, {"scope_preflight": dict(settings, release="main")},
+                   {"scope_preflight": dict(settings, review_dir="relative/inbox")},
+                   {"scope_preflight": dict(settings, extra="unexpected")}, {"roadmap_root_issue_numbers": []})
+        for override in invalid:
+            with self.subTest(override=override):
+                self.config_path.write_text(json.dumps(dict(original, **override)))
+                self.assertIn("scope_preflight requires", self.invoke_coordinator(client, code=2)["error"])
+        self.assertEqual(client.queue_reads, 0)
+        self.assertFalse(self.state_dir.exists())
+
+    def test_bad_optional_approval_does_not_starve_an_already_scoped_ready_leaf(self):
+        settings, client = self.scheduled_scope_profile(include_ready=True)
+        original = self.config_path.read_bytes()
+        candidate = scope_cycle.run_cycle(self.config_path, settings["receipts_dir"], client=client)["receipt"]["id"]
+        self.write_scope_approval(settings, candidate)
+        approval = Path(settings["review_dir"]) / (candidate + ".approval.json")
+        invalid = json.loads(approval.read_bytes())
+        invalid["review_sha256"] = "0" * 64
+        approval.write_text(json.dumps(invalid))
+
+        result = self.invoke_coordinator(client)
+        self.assertEqual((result["status"], result["issue"]), ("succeeded", FIRST))
+        self.assertEqual(result["scope_preflight"], {"status": "blocked", "reason": "approval_mismatch"})
+        retry = self.invoke_coordinator(client)
+        self.assertEqual(retry["scope_preflight"], result["scope_preflight"])
+        self.assertFalse(Path(settings["current_pointer"]).exists())
+        self.assertEqual(self.config_path.read_bytes(), original)
+        self.assertIsNone(automation.dispatch.reservation(self.state_dir / "issue-automation", SECOND))
+
+    def test_corrupt_current_pointer_blocks_scope_grant_without_starving_ready_leaf(self):
+        settings, client = self.scheduled_scope_profile(include_ready=True)
+        original = self.config_path.read_bytes()
+        candidate = scope_cycle.run_cycle(self.config_path, settings["receipts_dir"], client=client)["receipt"]["id"]
+        pointer = Path(settings["current_pointer"])
+        pointer.write_bytes(b"{}")
+
+        result = self.invoke_coordinator(client)
+        self.assertEqual((result["status"], result["issue"]), ("succeeded", FIRST))
+        self.assertEqual(result["scope_preflight"], {"status": "blocked", "reason": "invalid_current_pointer"})
+        self.write_scope_approval(settings, candidate)
+        retry = self.invoke_coordinator(client)
+        self.assertEqual(retry["scope_preflight"], result["scope_preflight"])
+        self.assertEqual(pointer.read_bytes(), b"{}")
+        self.assertEqual(self.config_path.read_bytes(), original)
+        self.assertIsNone(automation.dispatch.reservation(self.state_dir / "issue-automation", SECOND))
+
+    def test_corrupt_candidate_receipt_blocks_scope_grant_without_starving_ready_leaf(self):
+        settings, client = self.scheduled_scope_profile(include_ready=True)
+        original = self.config_path.read_bytes()
+        candidate = scope_cycle.run_cycle(self.config_path, settings["receipts_dir"], client=client)["receipt"]["id"]
+        self.write_scope_approval(settings, candidate)
+        receipt = Path(settings["receipts_dir"]) / (candidate + ".json")
+        receipt.write_bytes(b"{}")
+
+        result = self.invoke_coordinator(client)
+        self.assertEqual((result["status"], result["issue"]), ("succeeded", FIRST))
+        self.assertEqual(result["scope_preflight"], {"status": "blocked", "reason": "invalid_candidate_receipt"})
+        retry = self.invoke_coordinator(client)
+        self.assertEqual(retry["scope_preflight"], result["scope_preflight"])
+        self.assertEqual(receipt.read_bytes(), b"{}")
+        self.assertFalse(Path(settings["current_pointer"]).exists())
+        self.assertEqual(self.config_path.read_bytes(), original)
+        self.assertIsNone(automation.dispatch.reservation(self.state_dir / "issue-automation", SECOND))
+
+    def assert_oversized_scope_output_preserves_existing_work(self, *, pointer):
+        settings, client = self.scheduled_scope_profile(include_ready=True)
+        original = self.config_path.read_bytes()
+        candidate = scope_cycle.run_cycle(self.config_path, settings["receipts_dir"], client=client)["receipt"]["id"]
+        self.write_scope_approval(settings, candidate)
+        if pointer:
+            artifact = Path(settings["current_pointer"])
+            data = b"x" * (scope_cycle.POINTER_LIMIT + 1)
+            reason = "oversized_current_pointer"
+        else:
+            artifact = Path(settings["receipts_dir"]) / (candidate + ".json")
+            data = b"x" * (scope_cycle.LIMIT + 1)
+            reason = "oversized_candidate_receipt"
+        artifact.write_bytes(data)
+        outer = self.state_dir / "issue-automation"
+
+        artifact.chmod(0o666)
+        untrusted = self.invoke_coordinator(client, code=2)
+        self.assertNotIn("scope_preflight", untrusted)
+        self.assertIsNone(automation.dispatch.reservation(outer, FIRST))
+
+        artifact.chmod(0o600)
+        result = self.invoke_coordinator(client)
+        self.assertEqual((result["status"], result["issue"]), ("succeeded", FIRST))
+        self.assertEqual(result["scope_preflight"], {"status": "blocked", "reason": reason})
+        self.assertIsNone(automation.dispatch.reservation(outer, SECOND))
+        self.assertEqual(self.config_path.read_bytes(), original)
+        self.assertEqual(artifact.read_bytes(), data)
+        if not pointer:
+            self.assertFalse(Path(settings["current_pointer"]).exists())
+
+    def test_oversized_current_pointer_preserves_existing_work(self):
+        self.assert_oversized_scope_output_preserves_existing_work(pointer=True)
+
+    def test_oversized_candidate_receipt_preserves_existing_work(self):
+        self.assert_oversized_scope_output_preserves_existing_work(pointer=False)
+
+    def test_blocked_optional_review_stops_dispatch_if_the_profile_changes(self):
+        settings, client = self.scheduled_scope_profile(include_ready=True)
+        candidate = scope_cycle.run_cycle(self.config_path, settings["receipts_dir"], client=client)["receipt"]["id"]
+        self.write_scope_approval(settings, candidate)
+        (Path(settings["review_dir"]) / (candidate + ".approval.json")).write_text("{}")
+        changed_profile = self.config_path.read_bytes() + b"\n"
+        review = scope_cycle.promotion._review
+
+        def change_profile(*args):
+            self.config_path.write_bytes(changed_profile)
+            return review(*args)
+
+        with patch.object(scope_cycle.promotion, "_review", side_effect=change_profile):
+            result = self.invoke_coordinator(client, code=2)
+        self.assertIn("profile changed", result["error"])
+        self.assertEqual(result["scope_preflight"], {"status": "blocked", "reason": "approval_mismatch"})
+        self.assertEqual(self.config_path.read_bytes(), changed_profile)
+        self.assertIsNone(automation.dispatch.reservation(self.state_dir / "issue-automation", FIRST))
+        self.assertIsNone(automation.dispatch.reservation(self.state_dir / "issue-automation", SECOND))
+
+    def test_profile_publication_error_does_not_fall_back_to_dispatch(self):
+        settings, client = self.scheduled_scope_profile()
+        found = self.invoke_coordinator(client)["scope_preflight"]
+        self.write_scope_approval(settings, found["candidate_id"])
+        sync_directory = automation.dispatch._sync_directory
+
+        def fail_after_profile_replace(path):
+            if path == self.config_path.parent:
+                raise OSError("synthetic profile directory sync failure")
+            return sync_directory(path)
+
+        with patch.object(automation.dispatch, "_sync_directory", side_effect=fail_after_profile_replace):
+            result = self.invoke_coordinator(client, code=2)
+        self.assertIn("profile directory sync failure", result["error"])
+        self.assertNotIn("scope_preflight", result)
+        self.assertEqual(json.loads(self.config_path.read_bytes())["task_scopes"][str(SECOND)], [SECOND_PATH])
+        self.assertIsNone(automation.dispatch.reservation(self.state_dir / "issue-automation", SECOND))
+
+    def test_configured_preflight_cannot_apply_after_trusted_inbox_revocation(self):
+        settings, client = self.scheduled_scope_profile()
+        found = self.invoke_coordinator(client)["scope_preflight"]
+        self.write_scope_approval(settings, found["candidate_id"])
+        new_inbox = Path(settings["review_dir"]).with_name("replacement review inbox")
+        new_inbox.mkdir(mode=0o700)
+        original = self.config_path.read_bytes()
+        revoked = json.loads(original)
+        revoked["scope_preflight"]["review_dir"] = str(new_inbox)
+        new_config = json.dumps(revoked).encode("ascii")
+        for module, method in ((scope_cycle, "run_cycle"), (scope_cycle.promotion, "discover_scope"),
+                               (scope_cycle.promotion, "promote_scope")):
+            with self.subTest(revoke_before=method):
+                intercepted = getattr(module, method)
+                self.config_path.write_bytes(original)
+
+                def revoke(*args, **kwargs):
+                    self.config_path.write_bytes(new_config)
+                    return intercepted(*args, **kwargs)
+
+                with patch.object(module, method, side_effect=revoke) as attempt:
+                    result = self.invoke_coordinator(client, code=2)
+                attempt.assert_called_once()
+                self.assertIn("profile changed", result["error"])
+                self.assertEqual(self.config_path.read_bytes(), new_config)
+                self.assertIsNone(automation.dispatch.reservation(self.state_dir / "issue-automation", SECOND))
 
     def assert_saved_pm_review(self, result, *, created):
         self.assertEqual((result["status"], result["reason"]), ("skipped", "no_eligible_leaf"))

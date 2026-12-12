@@ -67,6 +67,14 @@ STALE_ERRORS = {
 }
 
 
+class ScopeOutputBlocked(ValueError):
+    """An existing optional scope output has invalid contents."""
+
+    def __init__(self, message, *, reason):
+        super().__init__(message)
+        self.reason = reason
+
+
 def _absolute(path):
     return Path(path).expanduser().absolute()
 
@@ -78,6 +86,21 @@ def _owned(metadata):
 def _local_directory(path, local):
     if path == local or not path.is_relative_to(local) or path.resolve() != path:
         raise ValueError("scope cycle directories must be under source .local without symbolic links")
+
+
+@contextmanager
+def _output_directory(path, kind, *, create=False):
+    blocked = None
+    with dispatch._pinned_directory(path, kind, create=create) as directory:
+        if not _owned(os.fstat(directory)):
+            raise ValueError("untrusted local " + kind + " directory")
+        try:
+            yield directory
+        except ScopeOutputBlocked as exc:
+            # A deferral still requires the pinned directory chain to check out.
+            blocked = exc
+    if blocked is not None:
+        raise blocked
 
 
 @contextmanager
@@ -99,18 +122,17 @@ def _staged_file(directory, prefix, payload):
 
 
 def _existing_receipt(directory, name, payload):
-    existing, metadata = dispatch._read_review_file_at(directory, name, LIMIT, "scope candidate")
-    if metadata is None:
+    existing = _read_output_at(directory, name, LIMIT, "scope candidate", oversized_reason="oversized_candidate_receipt")
+    if existing is None:
         return False
-    if not _owned(metadata) or existing != payload:
-        raise ValueError("scope candidate receipt already contains different or untrusted bytes")
+    if existing != payload:
+        raise ScopeOutputBlocked("scope candidate receipt already contains different bytes",
+                                 reason="invalid_candidate_receipt")
     return True
 
 
 def _persist(directory_path, name, payload):
-    with dispatch._pinned_directory(directory_path, "scope candidate", create=True) as directory:
-        if not _owned(os.fstat(directory)):
-            raise ValueError("untrusted scope candidate directory")
+    with _output_directory(directory_path, "scope candidate", create=True) as directory:
         # Keep cooperating writers from reading the receipt while the winner
         # removes its staging hardlink. Closing the pinned fd releases this lock.
         fcntl.flock(directory, fcntl.LOCK_EX)
@@ -130,8 +152,9 @@ def _persist(directory_path, name, payload):
         return created
 
 
-def _profile_inputs(profile):
+def _profile_inputs(profile, expected_profile_sha256=None):
     raw = promotion._read_local(profile, automation.MAX_CONFIG_BYTES)
+    promotion._require_profile_digest(raw, expected_profile_sha256)
     promotion._object(raw)
     return raw, promotion._validated_config(raw)
 
@@ -168,20 +191,26 @@ def _pointer_path(pointer, profile, local):
         raise ValueError("scope pointer requires its fixed file under source .local without symbolic links")
 
 
-def _pointer_input(directory, name, limit, kind):
-    data, metadata = dispatch._read_review_file_at(directory, name, limit, kind)
+def _read_output_at(directory, name, limit, kind, *, oversized_reason=None):
+    try:
+        data, metadata = dispatch._read_review_file_at(directory, name, limit, kind,
+                                                       identify_oversized=oversized_reason is not None)
+    except dispatch.ReviewFileTooLarge as exc:
+        if not _owned(exc.metadata):
+            raise ValueError("invalid local " + kind) from exc
+        raise ScopeOutputBlocked(kind + " exceeds byte limit", reason=oversized_reason) from exc
     if metadata is not None and not _owned(metadata):
         raise ValueError("invalid local " + kind)
     return data
 
 
-def _read_pointer_input(path, limit, kind):
+def _read_pointer_input(path, limit, kind, *, require_directory=False, oversized_reason=None):
     try:
-        with dispatch._pinned_directory(path.parent, kind) as directory:
-            if not _owned(os.fstat(directory)):
-                raise ValueError("untrusted local " + kind + " directory")
-            return _pointer_input(directory, path.name, limit, kind)
+        with _output_directory(path.parent, kind) as directory:
+            return _read_output_at(directory, path.name, limit, kind, oversized_reason=oversized_reason)
     except FileNotFoundError:
+        if require_directory:
+            raise
         return None
 
 
@@ -199,22 +228,30 @@ def _decode_pointer(data):
     return record
 
 
+def _previous_pointer(data, profile):
+    if data is None:
+        return None
+    try:
+        previous = _decode_pointer(data)
+    except (ValueError, RecursionError) as exc:
+        raise ScopeOutputBlocked("invalid canonical scope pointer", reason="invalid_current_pointer") from exc
+    if previous["profile"] != str(profile):
+        raise ValueError("scope pointer belongs to a different profile")
+    return previous
+
+
 def _publish_pointer(pointer, slot, issued_at, profile, raw, config, release, candidate, receipt, payload):
-    with dispatch._pinned_directory(pointer.parent, "scope pointer") as directory:
-        if not _owned(os.fstat(directory)):
-            raise ValueError("untrusted local scope pointer directory")
+    with _output_directory(pointer.parent, "scope pointer") as directory:
         fcntl.flock(directory, fcntl.LOCK_EX)
-        prior = _pointer_input(directory, pointer.name, POINTER_LIMIT, "scope pointer")
-        previous = _decode_pointer(prior) if prior is not None else None
+        prior = _read_output_at(directory, pointer.name, POINTER_LIMIT, "scope pointer",
+                                oversized_reason="oversized_current_pointer")
+        previous = _previous_pointer(prior, profile)
         record = {"schema": POINTER_SCHEMA, "slot": slot, "issued_at": issued_at,
                   **_pointer_context(profile, raw, config, candidate["base"], release),
                   "candidate_id": candidate["id"], "candidate_sha256": hashlib.sha256(payload).hexdigest()}
         reuse = previous == record
-        if previous is not None:
-            if previous["profile"] != str(profile):
-                raise ValueError("scope pointer belongs to a different profile")
-            if not reuse and (previous["slot"], previous["issued_at"]) >= (slot, issued_at):
-                raise ValueError("scope pointer already describes an equally recent or later observation")
+        if previous is not None and not reuse and (previous["slot"], previous["issued_at"]) >= (slot, issued_at):
+            raise ValueError("scope pointer already describes an equally recent or later observation")
         data = (automation._canonical(record) + "\n").encode("ascii")
         if len(data) > POINTER_LIMIT:
             raise ValueError("scope pointer exceeds byte limit")
@@ -284,11 +321,11 @@ def _awaiting(inbox, proposal, approval):
             except FileNotFoundError:
                 return status
             if not stat.S_ISREG(metadata.st_mode) or not _owned(metadata):
-                raise ValueError("untrusted scope review inbox input")
+                raise promotion.ScopeReviewRejected("untrusted scope review inbox input")
     return None
 
 
-def _apply_if_reviewed(config, profile, path, identity, inbox, client):
+def _apply_if_reviewed(config, profile, path, identity, inbox, client, expected_profile_sha256):
     proposal = inbox / (identity + ".review.json")
     approval = inbox / (identity + ".approval.json")
     awaiting = _awaiting(inbox, proposal, approval)
@@ -296,7 +333,8 @@ def _apply_if_reviewed(config, profile, path, identity, inbox, client):
         return {"ok": True, "status": awaiting}
     try:
         result = promotion.promote_scope(profile, proposal, approval, apply=True,
-                                         client=client, candidate_receipt_path=path)
+                                         client=client, candidate_receipt_path=path,
+                                         expected_profile_sha256=expected_profile_sha256)
     except FileNotFoundError as exc:
         lock = promotion._lock_path(config, (profile, proposal, approval, path))
         if exc.filename != str(lock):
@@ -305,10 +343,11 @@ def _apply_if_reviewed(config, profile, path, identity, inbox, client):
     return result
 
 
-def run_cycle(config_path, receipts_dir, *, review_dir=None, pointer_path=None, slot=None, release=None, client=None):
+def run_cycle(config_path, receipts_dir, *, review_dir=None, pointer_path=None, slot=None, release=None, client=None,
+              expected_profile_sha256=None):
     profile, receipts = _absolute(config_path), _absolute(receipts_dir)
     inbox = _absolute(review_dir) if review_dir is not None else None
-    saved, config = _profile_inputs(profile)
+    saved, config = _profile_inputs(profile, expected_profile_sha256)
     local = Path(config["source_root"]) / ".local"
     directories = (receipts,) if inbox is None else (receipts, inbox)
     for directory in directories:
@@ -325,7 +364,7 @@ def run_cycle(config_path, receipts_dir, *, review_dir=None, pointer_path=None, 
         inputs += (pointer,)
     promotion._require_local_inputs(config, inputs)
 
-    candidate = promotion.discover_scope(profile, client=client)
+    candidate = promotion.discover_scope(profile, client=client, expected_profile_sha256=expected_profile_sha256)
     if promotion._read_local(profile, automation.MAX_CONFIG_BYTES) != saved:
         raise ValueError("scope cycle profile changed after discovery")
     if candidate["status"] == "no_scope_candidate":
@@ -344,7 +383,11 @@ def run_cycle(config_path, receipts_dir, *, review_dir=None, pointer_path=None, 
     if inbox is None:
         result = {"ok": True, "status": "receipt_created" if created else "receipt_reused"}
     else:
-        result = _apply_if_reviewed(config, profile, path, identity, inbox, client)
+        if pointer is not None:
+            prior = _read_pointer_input(pointer, POINTER_LIMIT, "scope pointer", require_directory=True,
+                                        oversized_reason="oversized_current_pointer")
+            _previous_pointer(prior, profile)
+        result = _apply_if_reviewed(config, profile, path, identity, inbox, client, expected_profile_sha256)
     if issued_at is not None and result["status"] in (
             "receipt_created", "receipt_reused", "awaiting_review", "awaiting_approval", "awaiting_coordinator"):
         _publish_pointer(pointer, slot, issued_at, profile, saved, config, release, candidate, path, payload)
@@ -371,7 +414,7 @@ def main(argv=None):
         elif message in STALE_ERRORS or message.startswith("reviewed issue is not currently dispatchable: "):
             result = {"ok": False, "status": "stale", "error": message}
         else:
-            result = {"ok": False, "status": "invalid", "error": message if type(exc) is ValueError else
+            result = {"ok": False, "status": "invalid", "error": message if isinstance(exc, ValueError) else
                       "scope cycle local read or write failed"}
     print(automation._canonical(result))
     return 0 if result["ok"] else 2
