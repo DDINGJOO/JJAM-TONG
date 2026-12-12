@@ -4,6 +4,8 @@ from pathlib import Path
 from tools.evidence_web.server import ASSETS, WorkspaceServer
 from .workspace import SourceWorkspace
 
+QUERY_CONTRACT = "jjamtong.service-query.v1"
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -20,7 +22,7 @@ def main():
     routes = {"/api/service/" + name: name for name in ("summary", "endpoints", "methods", "method", "graph")}
     workspace = SourceWorkspace(args.snapshot)
     with WorkspaceServer(workspace, args.port, assets=assets, routes=routes,
-                         inline_styles=("/", "/service-analysis")) as server:
+                         inline_styles=("/", "/service-analysis"), query_contract=QUERY_CONTRACT) as server:
         print("Source analysis: http://127.0.0.1:%s/service-analysis" % server.server_port, flush=True)
         try:
             server.serve_forever()

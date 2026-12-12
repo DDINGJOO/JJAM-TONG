@@ -3,16 +3,22 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const test = require('node:test');
 const { runInNewContext } = require('node:vm');
+const JjamGraphView = require('./static/graph-view.js');
 
 const script = readFileSync(join(__dirname, 'static/service.js'), 'utf8');
+const contractHeader = 'X-JJAM-TONG-Query-Contract';
+const currentContract = 'jjamtong.service-query.v1';
 
 class Element {
   constructor() {
     this.children = [];
     this.events = new Map();
     this.classList = { toggle() {} };
+    this.dataset = {};
     this.value = '';
     this.content = '';
+    this.style = {};
+    this.clientWidth = 900;
   }
 
   set textContent(value) {
@@ -25,6 +31,7 @@ class Element {
   }
 
   setAttribute() {}
+  scrollTo() {}
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.textContent = ''; this.append(...children); }
   after(sibling) { this.nextElementSibling = sibling; }
@@ -47,7 +54,7 @@ const emptySearch = {
   filters: { q: 'rebuild', module: 'jobs', focus: 'all', include_private: true },
 };
 
-function startView(respond) {
+function startView(respond, respondToRoute) {
   const elements = new Map();
   const byId = id => {
     if (!elements.has(id)) elements.set(id, new Element());
@@ -57,25 +64,31 @@ function startView(respond) {
   methodsTab.dataset = { tab: 'methods' };
   const allMethods = byId('allMethods');
   allMethods.dataset = { focus: 'all' };
+  byId('workspace').hidden = true;
   let timer;
   runInNewContext(script, {
-    URLSearchParams, AbortController,
+    URLSearchParams, AbortController, JjamGraphView,
     document: {
       getElementById: byId,
       createElement: () => new Element(),
+      createElementNS: () => new Element(),
       createTextNode: text => ({ textContent: text }),
       querySelectorAll: selector => selector === '.tab' ? [methodsTab] : [allMethods],
     },
     ResizeObserver: class { observe() {} },
     setTimeout(callback) { timer = callback; },
     clearTimeout() { timer = undefined; },
-    async fetch(url) {
+    async fetch(url, options) {
       const { pathname, searchParams } = new URL(url, 'http://localhost');
-      if (pathname === '/api/service/summary') return { ok: true, json: async () => summary };
-      if (pathname === '/api/service/endpoints') return { ok: true, json: async () => empty };
-      assert.equal(pathname, '/api/service/methods');
-      const body = await respond(searchParams);
-      return { ok: !body.error, json: async () => body };
+      assert.equal(options.headers[contractHeader], currentContract);
+      const route = pathname.split('/').pop();
+      const overridden = await respondToRoute?.(route, searchParams);
+      const { body, contract } = overridden ?? {
+        body: route === 'summary' ? summary : route === 'endpoints' ? empty : await respond(searchParams),
+        contract: currentContract,
+      };
+      return { ok: !body.error, headers: new Headers(contract ? { [contractHeader]: contract } : {}),
+        json: async () => body };
     },
   });
   const settle = () => new Promise(setImmediate);
@@ -262,4 +275,172 @@ test('changing the query clears stale evidence, and an older response cannot rep
   assert.equal(view.status, 'Synthetic query error');
   assert.equal(view.scope, '');
   assert.equal(view.byId('retryMethods').hidden, false);
+});
+
+test('an old or unrecognized server cannot turn a compatibility failure into an empty page', async (t) => {
+  for (const [name, contract, body] of [
+    ['legacy invalid query', null, { error: 'INVALID_QUERY', message: 'Invalid filters' }],
+    ['unversioned success', null, summary],
+    ['unrecognized contract', 'jjamtong.service-query.v9', summary],
+  ]) {
+    await t.test(name, async () => {
+      const routes = [];
+      const view = startView(() => emptySearch, route => {
+        routes.push(route);
+        return { body, contract };
+      });
+      await view.settle();
+      assert.deepEqual(routes, ['summary']);
+      assert.equal(view.byId('workspace').hidden, true);
+      assert.match(view.byId('pageState').textContent, /계약 버전이 호환되지 않습니다/);
+      assert.doesNotMatch(view.byId('pageState').textContent, /Invalid filters|일치하는 항목이 없습니다/);
+    });
+  }
+});
+
+test('an incompatible graph or refresh preserves the last route, source version and evidence', async () => {
+  const first = { id: 'intake-sync', name: 'accept', className: 'warehouse.Intake',
+    module: 'adapters/receiving', path: 'components/receiving/Intake.java', line: 31 };
+  const second = { id: 'invoice-lookup', name: 'find', className: 'billing.Invoice',
+    module: 'jobs/accounting', path: 'services/accounting/Invoice.java', line: 14 };
+  const endpoints = [
+    { id: 'dock', httpMethod: 'PUT', path: '/cargo/receive', handlerId: first.id, module: first.module },
+    { id: 'book', httpMethod: 'GET', path: '/ledger/invoices', handlerId: second.id, module: second.module },
+  ];
+  let summaryContract = currentContract;
+  let endpointContract = currentContract;
+  let refreshGraphContract = currentContract;
+  let summaryRevision = summary.service.revision;
+  let graphContract = null;
+  let pauseRoute, pause, refreshError, pausePage;
+  const view = startView(() => emptySearch, async (route, params) => {
+    if (route === pauseRoute) await pause;
+    if (route === 'summary') return {
+      body: refreshError ?? { ...summary, service: { ...summary.service, revision: summaryRevision } },
+      contract: summaryContract,
+    };
+    if (route === 'endpoints') {
+      if (params.get('offset') === '2') {
+        await pausePage;
+        const third = { id: 'ship', httpMethod: 'GET', path: '/cargo/shipments', module: first.module };
+        return { body: { ...empty, offset: 2, items: [third], total: 3 }, contract: currentContract };
+      }
+      return { body: { ...empty, items: endpoints, total: 3, hasMore: true }, contract: endpointContract };
+    }
+    if (route === 'method') return { body: { method: params.get('id') === first.id ? first : second }, contract: currentContract };
+    const method = params.get('method_id') === first.id ? first : second;
+    return {
+      body: { rootId: method.id, methods: [method], edges: [] },
+      contract: method === first ? refreshGraphContract : graphContract,
+    };
+  });
+  await view.settle();
+  const previousGraph = view.byId('graphNodes').textContent;
+  const previousIdentifier = view.byId('identifier').textContent;
+  assert.match(previousGraph, /Intake\.accept/);
+  assert.match(view.byId('graphTitle').textContent, /PUT \/cargo\/receive/);
+
+  view.byId('endpointList').children[1].emit('click');
+  await view.settle();
+  assert.match(view.byId('pageState').textContent, /계약 버전이 호환되지 않습니다/);
+  assert.match(view.byId('pageState').textContent, /마지막으로 확인한 근거/);
+  assert.match(view.byId('graphTitle').textContent, /PUT \/cargo\/receive/);
+  assert.equal(view.byId('graphNodes').textContent, previousGraph);
+  assert.equal(view.byId('identifier').textContent, previousIdentifier);
+
+  graphContract = currentContract;
+  view.byId('endpointList').children[1].emit('click');
+  await view.settle();
+  assert.equal(view.byId('pageState').hidden, true);
+  assert.match(view.byId('graphNodes').textContent, /Invoice\.find/);
+
+  summaryContract = 'jjamtong.service-query.v2';
+  view.byId('retryAll').emit('click');
+  await view.settle();
+  assert.equal(view.byId('workspace').hidden, false);
+  assert.equal(view.byId('revision').textContent, summary.service.revision);
+  assert.match(view.byId('graphNodes').textContent, /Invoice\.find/);
+
+  summaryContract = currentContract;
+  summaryRevision = 'd'.repeat(40);
+  for (const [listContract, firstGraphContract] of [[null, currentContract], [currentContract, null]]) {
+    endpointContract = listContract;
+    refreshGraphContract = firstGraphContract;
+    const retainedGraph = view.byId('graphNodes').textContent;
+    const retainedId = view.byId('identifier').textContent;
+    view.byId('retryAll').emit('click');
+    await view.settle();
+    assert.equal(view.byId('revision').textContent, summary.service.revision);
+    assert.equal(view.byId('graphNodes').textContent, retainedGraph);
+    assert.equal(view.byId('identifier').textContent, retainedId);
+    assert.equal(view.byId('detailBody').hidden, false);
+    assert.ok(view.byId('graphTitle').textContent.includes('GET /ledger/invoices'));
+    assert.match(view.byId('pageState').textContent, /계약 버전이 호환되지 않습니다/);
+  }
+
+  endpointContract = refreshGraphContract = graphContract = currentContract;
+  view.byId('retryAll').emit('click');
+  await view.settle();
+  assert.equal(view.byId('pageState').hidden, true);
+  assert.equal(view.byId('revision').textContent, summaryRevision);
+  view.byId('endpointList').children[1].emit('click');
+  await view.settle();
+  assert.match(view.byId('graphTitle').textContent, /GET \/ledger\/invoices/);
+  assert.match(view.byId('graphNodes').textContent, /Invoice\.find/);
+  summaryRevision = 'e'.repeat(40);
+  for (const [route, error] of [['summary', null], ['summary', { error: 'SERVER_UNAVAILABLE' }], ['endpoints', null]]) {
+    pauseRoute = route;
+    refreshError = error;
+    let resume;
+    pause = new Promise(resolve => { resume = resolve; });
+    view.byId('retryAll').emit('click');
+    await view.settle();
+    view.byId('endpointList').children[1].emit('click');
+    await view.settle();
+    resume();
+    await view.settle();
+    assert.equal(view.byId('revision').textContent, 'd'.repeat(40));
+    assert.equal(view.byId('workspace').hidden, false);
+    assert.equal(view.byId('pageState').hidden, true);
+    assert.equal(view.byId('moreEndpoints').hidden, false);
+    assert.match(view.byId('endpointState').textContent, /총 3개 중 2개/);
+    assert.ok(view.byId('graphNodes').textContent.includes('Invoice.find'));
+  }
+  pauseRoute = refreshError = null;
+  let resumePage;
+  pausePage = new Promise(resolve => { resumePage = resolve; });
+  view.byId('moreEndpoints').emit('click');
+  await view.settle();
+  endpointContract = null;
+  view.byId('retryAll').emit('click');
+  await view.settle();
+  assert.match(view.byId('pageState').textContent, /계약 버전이 호환되지 않습니다/);
+  resumePage();
+  await view.settle();
+  assert.equal(view.byId('revision').textContent, 'd'.repeat(40));
+  assert.match(view.byId('endpointState').textContent, /총 3개 중 3개/);
+  assert.equal(view.byId('endpointList').children.length, 3);
+  assert.ok(view.byId('graphNodes').textContent.includes('Invoice.find'));
+});
+
+test('contract errors restore prior search evidence without changing ordinary query error handling', async () => {
+  const view = startView(() => emptySearch, (route, params) => {
+    if (route !== 'methods') return;
+    if (params.get('q') === 'moved') return { body: { error: 'INVALID_QUERY' }, contract: null };
+    if (params.get('q') === 'bad') return { body: { error: 'INVALID_QUERY' }, contract: currentContract };
+  });
+  await view.openMethods();
+  assert.match(view.status, /수집한 소스 선언 중 일치하는 항목이 없습니다/);
+
+  view.search('moved');
+  view.runSearch();
+  await view.settle();
+  assert.match(view.status, /계약 버전이 호환되지 않습니다/);
+  assert.match(view.scope, /rebuild/);
+
+  view.search('bad');
+  view.runSearch();
+  await view.settle();
+  assert.equal(view.status, 'INVALID_QUERY');
+  assert.equal(view.scope, '');
 });

@@ -1,5 +1,6 @@
 """Consumer scenarios for API-first exploration, privacy filters and graph bounds."""
 import http.client
+from io import BytesIO
 import json
 from pathlib import Path
 import re
@@ -8,11 +9,13 @@ import subprocess
 import sys
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
-from tools.evidence_web.server import WorkspaceServer
+from tools.evidence_web.server import Handler, QUERY_CONTRACT_HEADER, WorkspaceServer
+from .__main__ import QUERY_CONTRACT
 from .workspace import SourceWorkspace
 
 
@@ -143,6 +146,69 @@ class SourceWorkspaceTest(unittest.TestCase):
                 server.shutdown()
                 thread.join(timeout=3)
 
+    def test_query_contract_distinguishes_old_assets_and_agent_evidence_states(self):
+        class Connection:
+            def __init__(self, request):
+                self.request = request
+                self.output = BytesIO()
+
+            def makefile(self, *_args):
+                return BytesIO(self.request)
+
+            def settimeout(self, _timeout):
+                pass
+
+            def sendall(self, data):
+                self.output.write(data)
+
+        def request(workspace, query, headers=(), contract=QUERY_CONTRACT):
+            wire = ("GET /api/service/methods" + query + " HTTP/1.0\r\nHost: localhost:8111\r\n"
+                    + "".join(f"{key}: {value}\r\n" for key, value in headers) + "\r\n")
+            connection = Connection(wire.encode("ascii"))
+            server = SimpleNamespace(workspace=workspace, query_contract=contract, assets={},
+                                     routes={"/api/service/methods": "methods"},
+                                     authorities={"localhost:8111"})
+            Handler(connection, ("127.0.0.1", 40000), server)
+            response = http.client.HTTPResponse(Connection(connection.output.getvalue()))
+            response.begin()
+            return response.status, response.getheader(QUERY_CONTRACT_HEADER), json.loads(response.read())
+
+        archive = fixture()
+        archive["service"]["name"] = "Synthetic archive"
+        archive["metrics"]["failedFiles"] = 1
+        archive["modules"] = [{"id": "warehouse/loaders"}, {"id": "jobs/accounting"}]
+        for index, method in enumerate(archive["methods"]):
+            module = archive["modules"][index % 2]["id"]
+            method.update(module=module, className="cairn.Archive", path=f"components/{module}/Archive.java")
+        self.path.write_text(json.dumps(archive))
+        cases = [(self.workspace, "web", "NO_RECORDED_FAILURES"),
+                 (SourceWorkspace(self.path), "warehouse/loaders", "PARTIAL")]
+        browser = [("Sec-Fetch-Dest", "empty")]
+        current = [(QUERY_CONTRACT_HEADER, QUERY_CONTRACT)]
+        old = [(QUERY_CONTRACT_HEADER, "jjamtong.service-query.v0")]
+        unknown = [(QUERY_CONTRACT_HEADER, "unknown")]
+        for workspace, module, parse_status in cases:
+            with self.subTest(module=module):
+                query = "?module=" + module + "&q=no_such_declaration"
+                for headers, reason in [(browser, "missing"), (old, "unsupported"),
+                                        (unknown, "unsupported"), (current * 2, "unsupported")]:
+                    status, advertised, body = request(workspace, query + "&match=unrecognized", headers)
+                    self.assertEqual((status, advertised), (409, QUERY_CONTRACT))
+                    self.assertEqual(body["error"], "QUERY_CONTRACT_MISMATCH")
+                    self.assertEqual(body["serverContract"], QUERY_CONTRACT)
+                    self.assertEqual(body["reason"], reason)
+                    self.assertNotIn("items", body)
+                for headers in ([], browser + current):
+                    status, advertised, body = request(workspace, query, headers)
+                    self.assertEqual((status, advertised), (200, QUERY_CONTRACT))
+                    self.assertEqual(body["matchStatus"], "NO_COLLECTED_MATCH")
+                    self.assertEqual(body["snapshot"]["parseStatus"], parse_status)
+                    self.assertEqual(body["snapshot"]["service"]["runtime"], "not-collected")
+                status, advertised, body = request(workspace, query + "&match=unrecognized", current)
+                self.assertEqual((status, advertised, body["error"]), (400, QUERY_CONTRACT, "INVALID_QUERY"))
+                status, advertised, body = request(workspace, query + "&match=unrecognized", current, contract=None)
+                self.assertEqual((status, advertised, body["error"]), (400, None, "INVALID_QUERY"))
+
     def test_source_cli_serves_graph_helper_and_demo_stylesheet(self):
         command = [sys.executable, "-m", "tools.service_analysis",
                    "--snapshot", str(self.path), "--port", "0"]
@@ -166,6 +232,11 @@ class SourceWorkspaceTest(unittest.TestCase):
                 with urlopen(origin + "/graph-view.js", timeout=3) as response:
                     self.assertEqual(response.headers.get_content_type(), "text/javascript")
                     self.assertIn(b"projectGraph", response.read())
+                with urlopen(origin + "/service.js", timeout=3) as response:
+                    self.assertEqual(response.headers[QUERY_CONTRACT_HEADER], QUERY_CONTRACT)
+                    self.assertIn(QUERY_CONTRACT.encode("ascii"), response.read())
+                with urlopen(origin + "/api/service/summary", timeout=3) as response:
+                    self.assertEqual(response.headers[QUERY_CONTRACT_HEADER], QUERY_CONTRACT)
                 with urlopen(origin + "/demo", timeout=3) as response:
                     self.assertIn(b'href="/app.css"', response.read())
                 with urlopen(origin + "/app.css", timeout=3) as response:

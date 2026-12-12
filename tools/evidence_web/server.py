@@ -22,17 +22,21 @@ ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
 ROUTES = {"/api/context": "context", "/api/snapshots": "snapshots", "/api/snapshot": "snapshot",
           "/api/methods": "methods", "/api/graph": "graph", "/api/method-traces": "method_traces",
           "/api/traces": "traces", "/api/trace": "trace"}
+QUERY_CONTRACT_HEADER = "X-JJAM-TONG-Query-Contract"
+QUERY_CONTRACT_ERROR = "QUERY_CONTRACT_MISMATCH"
+QUERY_CONTRACT_MESSAGE = "화면과 조회 서버의 계약 버전이 호환되지 않습니다. 같은 버전의 화면과 서버를 사용하세요."
 
 
 class WorkspaceServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, workspace, port=28740, *, assets=None, routes=None, inline_styles=()):
+    def __init__(self, workspace, port=28740, *, assets=None, routes=None, inline_styles=(), query_contract=None):
         self.workspace = workspace
         self.assets = ASSETS if assets is None else assets
         self.routes = ROUTES if routes is None else routes
         self.inline_styles = frozenset(inline_styles)
+        self.query_contract = query_contract
         self.slots = threading.BoundedSemaphore(8)
         super().__init__(("127.0.0.1", port), Handler)
         self.authorities = {"127.0.0.1:" + str(self.server_port), "localhost:" + str(self.server_port)}
@@ -41,7 +45,9 @@ class WorkspaceServer(ThreadingHTTPServer):
         if not self.slots.acquire(blocking=False):
             try:
                 request.settimeout(1)
-                request.sendall(b"HTTP/1.0 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                contract = (f"{QUERY_CONTRACT_HEADER}: {self.query_contract}\r\n" if self.query_contract else "")
+                request.sendall(("HTTP/1.0 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n"
+                                 + contract + "\r\n").encode("ascii"))
             except OSError:
                 pass
             finally:
@@ -74,6 +80,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send(self, code, body, content_type="application/json; charset=utf-8", demo=False, inline_style=False):
         self.send_response(code)
+        if self.server.query_contract:
+            self.send_header(QUERY_CONTRACT_HEADER, self.server.query_contract)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -115,6 +123,13 @@ class Handler(BaseHTTPRequestHandler):
             url = urlsplit(self.path)
             if url.scheme or url.netloc or url.fragment:
                 raise ValueError("Origin-form request required")
+            contract = self.server.query_contract
+            if contract and url.path.startswith("/api/"):
+                requested = self.headers.get_all(QUERY_CONTRACT_HEADER, [])
+                if (requested or self.headers.get("Sec-Fetch-Dest") == "empty") and requested != [contract]:
+                    return self._json(409, {"error": QUERY_CONTRACT_ERROR, "message": QUERY_CONTRACT_MESSAGE,
+                                            "serverContract": contract,
+                                            "reason": "unsupported" if requested else "missing"})
             params = parse_qs(url.query, keep_blank_values=True, max_num_fields=20)
             if any(len(values) != 1 for values in params.values()):
                 raise ValueError("Duplicate query field")

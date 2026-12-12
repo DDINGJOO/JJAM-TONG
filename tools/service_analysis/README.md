@@ -22,6 +22,14 @@ python3 -m tools.service_analysis.collect \
 
 실제 프로젝트의 입력·결과·캡처는 Git에서 제외한 `.local/`에 보존한다. 소스 루트 `src/main/java`를 탐색하며 설정·비밀번호·요청 인수·반환 본문을 수집하지 않는다.
 
+### 화면과 조회 서버의 버전 호환성
+
+[#165](https://github.com/DDINGJOO/JJAM-TONG/issues/165)의 소스 조회 계약은 `jjamtong.service-query.v1`이다. 서버의 Python 코드는 시작할 때 로드되지만 화면 스크립트는 요청할 때 디스크에서 읽는다. 두 파일이 서로 다른 시점의 코드일 수 있으므로 화면은 요청마다 `X-JJAM-TONG-Query-Contract`를 보내고, 응답의 같은 헤더를 확인한 뒤 결과를 사용한다. 기존 요청이나 응답 형식과 호환되지 않는 변경에는 화면과 서버의 계약 번호를 함께 올린다. 소스 스냅샷의 스키마와 Git 리비전은 별도로 기록한다.
+
+서버는 지원하지 않는 계약을 받은 경우와 브라우저의 `Sec-Fetch-Dest: empty` 요청에 계약 헤더가 없는 경우에 HTTP `409`를 반환한다. JSON의 `error`는 `QUERY_CONTRACT_MISMATCH`이며 `serverContract`와 `reason`으로 지원 버전과 거절 이유(`unsupported` 또는 `missing`)를 알 수 있다. 에이전트는 같은 헤더를 보내 호환성을 확인할 수 있다. 브라우저 요청 표시가 없는 기존 클라이언트의 헤더 없는 조회도 계속 지원하며, 이 경우 서버는 클라이언트의 버전을 판정할 수 없다.
+
+현재 화면은 응답에서 계약을 확인할 수 없거나 버전이 다르면 호환성 오류를 표시하고 마지막으로 확인한 근거를 보존한다. 입력 오류는 `INVALID_QUERY`이며, 빈 검색 결과와 파싱 상태는 기존 `matchStatus`와 `snapshot.parseStatus`로 읽는다. 이전 서버와 이전 화면이 모두 이 계약을 지원하지 않으면 불일치를 판정할 수 없다. 적용 범위는 이 소스 조회 서버의 `/api/` 요청이다.
+
 ## 수집한 원본과 화면 표시
 
 | 기능 | 의미 |
@@ -58,6 +66,7 @@ Repository 선언까지 해석한 관계와 실제 DB 접근은 별개다. Sprin
   tools.service_analysis.test_collector_contract \
   tools.evidence_web.test_workspace -v
 node tools/evidence_web/test_graph_view.cjs
+node --test tools/evidence_web/test_method_search_view.cjs
 node --check tools/evidence_web/static/service.js
 node --check tools/evidence_web/static/prototype.js
 ```
