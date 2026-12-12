@@ -27,4 +27,8 @@ python3 -m experiments.evidence_model_lab.run --output /tmp/evidence-model-repor
 
 `QueryResult.claims`는 출처·근거 종류·두 시간 축을 포함한 조회용 주장이다. 정정·철회 연결 ID는 허용 여부와 관계없이 일괄 생략하며 해당 필드는 `None`이다. 원장의 원본은 보존한다. 따라서 조회용 주장을 원장에 재입력하면 안 된다.
 
+`ClaimLog.query_request_node`는 [BDD-INF-003 합성 입력](../../specs/examples/deployment-runtime-evidence-v1.json)에서 호출자가 선택한 요청 실행, 서비스, 배포, 워크로드, Pod와 노드 이벤트를 검증한다. 요청이 그 Pod에서 실행됐다는 관측과 Pod가 이벤트의 노드에 배치됐다는 관측을 기존 서비스·배포·워크로드 관계와 대조한다. 모든 관계는 요청 시각에 유효하고 조회의 인지 기준 시각까지 알려져 있어야 한다. `MAPPED`는 일치하는 관계와 출처를, `UNRESOLVED`는 확인할 수 없는 관계와 그 이유를 반환한다. 접근할 수 있고 인지 기준 전에 알려진 이벤트의 시각 차이는 별도 필드에 표시한다.
+
+호출자가 제공한 조회 범위가 불완전하거나 필요한 대상과 이벤트 근거에 대한 권한이 없으면 `AUTHORIZATION_LIMITED`를 반환한다. 이 결과에는 대상 식별자, 출처, 관계 목록을 싣지 않는다. 완전하다고 선언된 범위는 허용한 대상과 출처만 비교한다. 같은 이름의 Pod도 공급원 범위, 원본 식별자와 생성 세대를 대조한다. 실제 접근 권한 관리, 경로 자동 발견, 요청 지연의 원인 검증은 별도 범위다.
+
 기존 PostgreSQL 분석을 읽는 `verify_store`는 기존 Psycopg 실행 환경을 사용한다. 새 스키마나 분석을 발행하지 않으며, 서버에서 읽기 전용으로 강제한 트랜잭션으로 원본 JSON과 메타데이터 연결을 대조한다. [실행 명령과 결과](../../docs/experiments/EVIDENCE-MODEL-RESULTS.md)에서 단위 시험, 합성 시나리오, 실제 DB 읽기 검증을 구분한다.

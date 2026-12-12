@@ -25,6 +25,7 @@ class EntityKind(str, Enum):
     POD = "POD"
     RUNTIME = "RUNTIME"
     RESOURCE = "RESOURCE"
+    REQUEST = "REQUEST"
     METHOD_VERSION = "METHOD_VERSION"
 
 
@@ -44,6 +45,8 @@ class RelationKind(str, Enum):
     DEPLOYS = "DEPLOYS"
     RUNS = "RUNS"
     HAS_POD = "HAS_POD"
+    EXECUTED_IN_POD = "EXECUTED_IN_POD"
+    PLACED_ON_NODE = "PLACED_ON_NODE"
     HOSTS_RUNTIME = "HOSTS_RUNTIME"
     RUNTIME_USES_BUILD = "RUNTIME_USES_BUILD"
     RUNTIME_PRIMARY_BUILD = "RUNTIME_PRIMARY_BUILD"
@@ -64,6 +67,8 @@ _RULES = {
     RelationKind.DEPLOYS: ({(EntityKind.SERVICE, EntityKind.DEPLOYMENT)}, frozenset({EvidenceMode.DECLARED}), "many"),
     RelationKind.RUNS: ({(EntityKind.DEPLOYMENT, EntityKind.WORKLOAD)}, frozenset({EvidenceMode.DECLARED, EvidenceMode.OBSERVED}), "many"),
     RelationKind.HAS_POD: ({(EntityKind.WORKLOAD, EntityKind.POD)}, frozenset({EvidenceMode.OBSERVED}), "many"),
+    RelationKind.EXECUTED_IN_POD: ({(EntityKind.REQUEST, EntityKind.POD)}, frozenset({EvidenceMode.OBSERVED}), "single"),
+    RelationKind.PLACED_ON_NODE: ({(EntityKind.POD, EntityKind.RESOURCE)}, frozenset({EvidenceMode.OBSERVED}), "single"),
     # A Kubernetes Pod and an ECS task are both workload-level runtime containers.
     # Preserve the provider-scoped workload identity instead of inventing a Pod for ECS.
     RelationKind.HOSTS_RUNTIME: ({(EntityKind.POD, EntityKind.RUNTIME), (EntityKind.WORKLOAD, EntityKind.RUNTIME)}, frozenset({EvidenceMode.OBSERVED}), "many"),
@@ -207,6 +212,10 @@ class Claim:
                 raise ValueError("equivalence requires equal entity kinds")
         elif (self.subject.kind, self.object.kind) not in pairs:
             raise ValueError("relation endpoint mismatch")
+        if self.relation in (RelationKind.EXECUTED_IN_POD, RelationKind.PLACED_ON_NODE) and not self.object.incarnation:
+            raise ValueError("request execution and placement require an exact target incarnation")
+        if self.relation is RelationKind.PLACED_ON_NODE and not self.subject.incarnation:
+            raise ValueError("placement requires an exact Pod incarnation")
 
     def to_dict(self) -> dict:
         return {"claimId": self.claim_id, "tenant": self.tenant, "subject": self.subject.to_dict(),
@@ -228,6 +237,7 @@ class QueryRequest:
     limit: int = 20
     visibility_complete: bool = False
     allowed_applicability_refs: frozenset[EvidenceRef] = frozenset()
+    allowed_evidence_refs: frozenset[EvidenceRef] | None = None
 
     def __post_init__(self) -> None:
         _text(self.tenant, "tenant")
@@ -254,6 +264,12 @@ class QueryRequest:
             for ref in self.allowed_applicability_refs
         ):
             raise ValueError("allowed_applicability_refs must be a frozen set of same-tenant evidence refs")
+        if self.allowed_evidence_refs is not None and (
+            not isinstance(self.allowed_evidence_refs, frozenset) or not all(
+                isinstance(ref, EvidenceRef) and ref.tenant == self.tenant for ref in self.allowed_evidence_refs
+            )
+        ):
+            raise ValueError("allowed_evidence_refs must be a frozen set of same-tenant evidence refs")
 
 
 @dataclass(frozen=True)
@@ -272,6 +288,74 @@ class QueryResult:
                   "claims": [claim.to_dict() for claim in self.claims], "reasons": list(self.reasons)}
         if self.applicability_evidence:
             result["applicabilityEvidence"] = [item.to_dict() for item in self.applicability_evidence]
+        return result
+
+
+@dataclass(frozen=True)
+class NodeEvent:
+    node: EntityRef
+    evidence: EvidenceRef
+    valid_at: datetime
+    known_at: datetime
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.node, EntityRef) or self.node.kind is not EntityKind.RESOURCE or not self.node.incarnation:
+            raise ValueError("node event requires an exact resource incarnation")
+        if not isinstance(self.evidence, EvidenceRef) or self.evidence.tenant != self.node.tenant:
+            raise ValueError("node event requires same-tenant evidence")
+        _utc(self.valid_at, "node event valid_at")
+        _utc(self.known_at, "node event known_at")
+
+
+@dataclass(frozen=True)
+class RequestNodeQuery:
+    """Check a caller-selected infrastructure context for one request execution."""
+    request: EntityRef
+    service: EntityRef
+    deployment: EntityRef
+    workload: EntityRef
+    pod: EntityRef
+    event: NodeEvent
+    valid_at: datetime
+    known_at: datetime
+    allowed_refs: frozenset[EntityRef]
+    allowed_evidence_refs: frozenset[EvidenceRef]
+    visibility_complete: bool = False
+
+    def __post_init__(self) -> None:
+        typed = ((self.request, EntityKind.REQUEST), (self.service, EntityKind.SERVICE),
+                 (self.deployment, EntityKind.DEPLOYMENT), (self.workload, EntityKind.WORKLOAD),
+                 (self.pod, EntityKind.POD))
+        if not all(isinstance(ref, EntityRef) and ref.kind is kind for ref, kind in typed):
+            raise ValueError("request-to-node query requires typed request, service, deployment, workload and Pod refs")
+        if not self.pod.incarnation or not isinstance(self.event, NodeEvent):
+            raise ValueError("request-to-node query requires an exact Pod incarnation and typed node event")
+        if any(ref.tenant != self.request.tenant for ref, _ in typed) or self.event.node.tenant != self.request.tenant:
+            raise ValueError("request-to-node query cannot cross tenants")
+        if not isinstance(self.allowed_evidence_refs, frozenset):
+            raise ValueError("request-to-node query requires an evidence allowlist")
+
+
+@dataclass(frozen=True)
+class RequestNodeResult:
+    status: str
+    reasons: tuple[str, ...] = ()
+    missing_relations: tuple[RelationKind, ...] = ()
+    claims: tuple[Claim, ...] = ()
+    request_at: datetime | None = None
+    event: NodeEvent | None = None
+
+    def to_dict(self) -> dict:
+        result = {"status": self.status, "reasons": list(self.reasons),
+                  "missingRelations": [item.value for item in self.missing_relations],
+                  "claims": [claim.to_dict() for claim in self.claims]}
+        if self.event is not None and self.request_at is not None:
+            result["timeContext"] = {
+                "requestAt": self.request_at.isoformat(), "nodeEventAt": self.event.valid_at.isoformat(),
+                "nodeEventKnownAt": self.event.known_at.isoformat(),
+                "requestMinusEventSeconds": (self.request_at - self.event.valid_at).total_seconds(),
+                "eventEvidence": self.event.evidence.to_dict(),
+            }
         return result
 
 
@@ -330,7 +414,8 @@ class ClaimLog:
         scoped = [claim for claim in self._claims.values()
                   if claim.tenant == request.tenant and claim.subject == request.subject
                   and claim.relation == request.relation and claim.mode in request.modes
-                  and claim.known_at <= request.known_at and claim.object in request.allowed_refs]
+                  and claim.known_at <= request.known_at and claim.object in request.allowed_refs
+                  and (request.allowed_evidence_refs is None or claim.evidence in request.allowed_evidence_refs)]
         # A known correction/retraction removes its target regardless of either
         # event's valid interval; otherwise an expired correction resurrects facts.
         removed = {target for claim in scoped for target in (claim.supersedes, claim.retracts) if target}
@@ -350,6 +435,45 @@ class ClaimLog:
         # Conditional redaction would disclose whether hidden provenance exists.
         projected = tuple(replace(item, supersedes=None, retracts=None) for item in shown)
         return QueryResult(status, tuple(item.claim_id for item in shown), tuple(item.object for item in shown), reasons, projected)
+
+    def query_request_node(self, context: RequestNodeQuery) -> RequestNodeResult:
+        if not isinstance(context, RequestNodeQuery):
+            raise ValueError("request-to-node query must be typed")
+        request = QueryRequest(
+            tenant=context.request.tenant, subject=context.request, relation=RelationKind.EXECUTED_IN_POD,
+            valid_at=context.valid_at, known_at=context.known_at, allowed_refs=context.allowed_refs,
+            visibility_complete=context.visibility_complete, allowed_evidence_refs=context.allowed_evidence_refs,
+        )
+        event = context.event
+        required_refs = {context.request, context.service, context.deployment, context.workload, context.pod, event.node}
+        if (not request.visibility_complete or not required_refs <= request.allowed_refs
+                or event.evidence not in context.allowed_evidence_refs):
+            return RequestNodeResult("AUTHORIZATION_LIMITED", ("INCOMPLETE_VISIBILITY",))
+        if event.known_at > request.known_at:
+            return RequestNodeResult("UNRESOLVED", ("EVENT_NOT_KNOWN_AT_CUTOFF",))
+
+        steps = (
+            (context.request, RelationKind.EXECUTED_IN_POD, context.pod),
+            (context.service, RelationKind.DEPLOYS, context.deployment),
+            (context.deployment, RelationKind.RUNS, context.workload),
+            (context.workload, RelationKind.HAS_POD, context.pod),
+            (context.pod, RelationKind.PLACED_ON_NODE, event.node),
+        )
+        findings = []
+        missing = []
+        reasons = []
+        for subject, relation, target in steps:
+            step = self.query(replace(request, subject=subject, relation=relation))
+            if step.status not in ("MATCH", "NO_MATCH_IN_KNOWN_EVIDENCE"):
+                reasons.extend(step.reasons)
+                continue
+            matching = [claim for claim in step.claims if claim.object == target]
+            findings.extend(matching)
+            if not matching:
+                missing.append(relation)
+                reasons.append("MISSING_RELATIONSHIP")
+        return RequestNodeResult("UNRESOLVED" if reasons else "MAPPED", tuple(dict.fromkeys(reasons)),
+                                 tuple(missing), tuple(findings), request.valid_at, event)
 
     def _empty_result(self, request: QueryRequest) -> QueryResult:
         no_match = "NO_MATCH_IN_KNOWN_EVIDENCE"

@@ -29,13 +29,46 @@
       }
     ]
   },
+  "requestNodeEvidence": {
+    "mapped-node-event": {
+      "status": "MAPPED",
+      "reasons": [],
+      "missingRelations": [],
+      "claimIds": ["execute-mapped-request", "deploy-new", "run-new", "pod-new", "place-pod-new"],
+      "timeContext": {
+        "requestAt": "2026-11-14T11:03:00+00:00",
+        "nodeEventAt": "2026-11-14T11:02:45+00:00",
+        "nodeEventKnownAt": "2026-11-14T11:04:00+00:00",
+        "requestMinusEventSeconds": 15.0,
+        "eventEvidence": {"provider": "synthetic-node-events", "nativeId": "cluster-a/conditions", "originalRef": "record:node-condition-14"}
+      }
+    },
+    "unresolved-node-event": {
+      "status": "UNRESOLVED",
+      "reasons": ["MISSING_RELATIONSHIP"],
+      "missingRelations": ["PLACED_ON_NODE"],
+      "claimIds": ["execute-unmapped-request", "deploy-new", "run-new", "pod-unmapped"],
+      "timeContext": {
+        "requestAt": "2026-11-14T11:03:00+00:00",
+        "nodeEventAt": "2026-11-14T11:02:45+00:00",
+        "nodeEventKnownAt": "2026-11-14T11:04:00+00:00",
+        "requestMinusEventSeconds": 15.0,
+        "eventEvidence": {"provider": "synthetic-node-events", "nativeId": "cluster-a/conditions", "originalRef": "record:node-condition-14"}
+      }
+    },
+    "restricted-node-event": {
+      "status": "AUTHORIZATION_LIMITED",
+      "reasons": ["INCOMPLETE_VISIBILITY"],
+      "missingRelations": [],
+      "claimIds": []
+    }
+  },
   "expected": {
     "release-before": {"status": "MATCH", "claimIds": ["deploy-old"], "targetIds": ["orders-release"], "providers": ["kubernetes"], "incarnations": ["rollout-1"], "reasons": []},
     "release-before-knowledge": {"status": "NO_MATCH_IN_KNOWN_EVIDENCE", "claimIds": [], "targetIds": [], "providers": [], "incarnations": [], "reasons": ["NO_MATCH_IN_KNOWN_EVIDENCE"]},
     "release-after": {"status": "MATCH", "claimIds": ["deploy-new"], "targetIds": ["orders-release"], "providers": ["kubernetes"], "incarnations": ["rollout-2"], "reasons": []},
     "pod-before": {"status": "MATCH", "claimIds": ["pod-old"], "targetIds": ["orders-7d"], "providers": ["kubernetes:cluster-a"], "incarnations": ["pod-uid-old"], "reasons": []},
-    "pod-after": {"status": "MATCH", "claimIds": ["pod-new"], "targetIds": ["orders-7d"], "providers": ["kubernetes:cluster-a"], "incarnations": ["pod-uid-new"], "reasons": []},
-    "unresolved-node-event": {"error": "query relation must be typed"},
+    "pod-after": {"status": "MATCH", "claimIds": ["pod-new", "pod-unmapped"], "targetIds": ["orders-7d", "orders/replica-82"], "providers": ["kubernetes:cluster-a", "kubernetes:cluster-a"], "incarnations": ["pod-uid-new", "pod-uid-82"], "reasons": []},
     "catalog-assets": {"status": "MATCH", "claimIds": ["catalog-node", "catalog-vm-host"], "targetIds": ["worker-11", "vm-204"], "providers": ["kubernetes:cluster-a", "on-prem:virtualization"], "incarnations": ["node-uid-11", "vm-uuid-204"], "reasons": []},
     "vm-runtime-build": {"status": "MATCH", "claimIds": ["vm-runtime-build"], "targetIds": ["sha256:new"], "providers": ["build"], "incarnations": [""], "reasons": []},
     "vm-pod-applicability": {"status": "NOT_APPLICABLE", "claimIds": [], "targetIds": [], "providers": [], "incarnations": [], "reasons": ["RELATION_NOT_APPLICABLE"]},

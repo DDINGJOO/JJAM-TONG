@@ -6,7 +6,7 @@ from pathlib import Path
 import unittest
 
 from .model import (ApplicabilityEvidence, Claim, ClaimLog, EntityKind, EntityRef,
-                    EvidenceMode, EvidenceRef, QueryRequest, RelationKind)
+                    EvidenceMode, EvidenceRef, NodeEvent, QueryRequest, RelationKind, RequestNodeQuery)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,25 +23,38 @@ class DeploymentRuntimeContractTests(unittest.TestCase):
         cls.expected = expected["expected"]
         cls.expected_provenance = expected["provenance"]
         cls.expected_applicability = expected["applicabilityEvidence"]
+        cls.expected_request_node = expected["requestNodeEvidence"]
         cls.refs = {
             name: EntityRef(EntityKind[value["kind"]], TENANT, value["provider"],
                             value["nativeId"], value.get("incarnation", ""))
             for name, value in cls.input["entities"].items()
         }
         cls.log = ClaimLog()
+        cls.claims = {}
         for item in cls.input["claims"]:
-            cls.log.append(Claim(
+            evidence = item.get("evidence", {"provider": "synthetic-collector", "nativeId": "infra-snapshot",
+                                             "originalRef": "record:" + item["id"]})
+            claim = Claim(
                 claim_id=item["id"],
                 tenant=TENANT,
                 subject=cls.refs[item["subject"]],
                 relation=RelationKind[item["relation"]],
                 object=cls.refs[item["object"]],
                 mode=EvidenceMode[item["mode"]],
-                evidence=EvidenceRef(TENANT, "synthetic-collector", "infra-snapshot", "record:" + item["id"]),
+                evidence=EvidenceRef(TENANT, evidence["provider"], evidence["nativeId"], evidence["originalRef"]),
                 valid_from=datetime.fromisoformat(item["validFrom"]),
                 known_at=datetime.fromisoformat(item["knownAt"]),
                 valid_to=datetime.fromisoformat(item["validTo"]) if item.get("validTo") else None,
-            ))
+            )
+            cls.log.append(claim)
+            cls.claims[item["id"]] = claim
+        cls.events = {}
+        for name, item in cls.input["nodeEvents"].items():
+            evidence = item["evidence"]
+            cls.events[name] = NodeEvent(
+                cls.refs[item["node"]], EvidenceRef(TENANT, evidence["provider"], evidence["nativeId"], evidence["originalRef"]),
+                datetime.fromisoformat(item["validAt"]), datetime.fromisoformat(item["knownAt"]),
+            )
         cls.applicability = {}
         for name, item in cls.input["applicabilityEvidence"].items():
             evidence = item["evidence"]
@@ -131,17 +144,105 @@ class DeploymentRuntimeContractTests(unittest.TestCase):
             replace(pod_claim, subject=self.refs["vmHost"])
         self.assertEqual(str(raised.exception), self.expected["vm-pod-endpoint"]["error"])
 
-    def test_nearby_node_event_has_no_supported_causal_query(self):
-        case = self.input["queries"]["unresolved-node-event"]
-        request_at = datetime.fromisoformat(case["validAt"])
-        node_event = case["nodeEvent"]
-        node_event_at = datetime.fromisoformat(node_event["validAt"])
-        self.assertLessEqual(timedelta(0), request_at - node_event_at)
-        self.assertLess(request_at - node_event_at, timedelta(minutes=1))
-        self.assert_query("pod-after")
+    def node_query(self, name):
+        item = self.input["requestNodeQueries"][name]
+        evidence = {name: claim.evidence for name, claim in self.claims.items()}
+        evidence.update({name: event.evidence for name, event in self.events.items()})
+        return RequestNodeQuery(
+            **{name: self.refs[item[name]] for name in ("request", "service", "deployment", "workload", "pod")},
+            event=self.events[item["event"]], valid_at=datetime.fromisoformat(item["validAt"]),
+            known_at=datetime.fromisoformat(item["knownAt"]),
+            allowed_refs=frozenset(ref for name, ref in self.refs.items()
+                                   if name not in item.get("restrictedEntities", ())),
+            allowed_evidence_refs=frozenset(ref for name, ref in evidence.items()
+                                            if name not in item.get("restrictedEvidence", ())),
+            visibility_complete=item.get("visibilityComplete", True),
+        )
+
+    def log_without(self, *excluded):
+        log = ClaimLog()
+        for name, claim in self.claims.items():
+            if name not in excluded:
+                log.append(claim)
+        return log
+
+    def test_exact_node_map_time_only_gap_and_authorization_are_distinct(self):
+        for name, expected in self.expected_request_node.items():
+            with self.subTest(name=name):
+                result = self.log.query_request_node(self.node_query(name))
+                actual = result.to_dict()
+                actual["claimIds"] = [claim["claimId"] for claim in actual.pop("claims")]
+                self.assertEqual(actual, expected)
+                self.assertEqual(result.claims, tuple(self.claims[claim_id] for claim_id in expected["claimIds"]))
         catalog = self.assert_query("catalog-assets")
-        self.assertIn(self.refs[node_event["subject"]], catalog.object_refs)
-        self.assert_rejected_query("unresolved-node-event")
+        self.assertIn(self.refs["clusterNode"], catalog.object_refs)
+
+    def test_node_path_uses_both_clocks_and_requires_observed_request_placement(self):
+        query = self.node_query("mapped-node-event")
+        placement = self.claims["place-pod-new"]
+        before_placement = self.log.query_request_node(replace(query, known_at=placement.known_at - timedelta(seconds=1)))
+        self.assertEqual((before_placement.status, before_placement.missing_relations),
+                         ("UNRESOLVED", (RelationKind.PLACED_ON_NODE,)))
+        self.assertEqual(self.log.query_request_node(replace(query, known_at=placement.known_at)).status, "MAPPED")
+        before_event = self.log.query_request_node(replace(query, known_at=query.event.known_at - timedelta(seconds=1)))
+        self.assertEqual((before_event.status, before_event.reasons), ("UNRESOLVED", ("EVENT_NOT_KNOWN_AT_CUTOFF",)))
+        self.assertNotIn("timeContext", before_event.to_dict())
+
+        at_valid_boundary = self.log_without(placement.claim_id)
+        at_valid_boundary.append(replace(placement, valid_to=query.valid_at))
+        self.assertEqual(at_valid_boundary.query_request_node(query), before_placement)
+        no_execution = self.log_without("execute-mapped-request").query_request_node(query)
+        self.assertEqual((no_execution.status, no_execution.missing_relations),
+                         ("UNRESOLVED", (RelationKind.EXECUTED_IN_POD,)))
+        for claim_id in (placement.claim_id, "execute-mapped-request"):
+            with self.subTest(claim_id=claim_id), self.assertRaisesRegex(ValueError, "invalid for relation"):
+                replace(self.claims[claim_id], mode=EvidenceMode.INFERRED)
+
+    def test_authorization_limits_depend_on_scope_not_hidden_rows(self):
+        restricted = self.node_query("restricted-node-event")
+        limited = self.log.query_request_node(restricted)
+        self.assertEqual(limited, ClaimLog().query_request_node(restricted))
+        self.assertEqual(limited, self.log.query_request_node(replace(restricted, visibility_complete=True)))
+        mapped = self.node_query("mapped-node-event")
+        event_restricted = replace(mapped, allowed_evidence_refs=mapped.allowed_evidence_refs - {mapped.event.evidence})
+        self.assertEqual(limited, self.log.query_request_node(event_restricted))
+
+        placement = self.claims["place-pod-new"]
+        source_restricted = replace(mapped, allowed_evidence_refs=mapped.allowed_evidence_refs - {placement.evidence})
+        unknown = self.log.query_request_node(source_restricted)
+        self.assertEqual(unknown, self.log_without(placement.claim_id).query_request_node(source_restricted))
+        self.assertEqual((unknown.status, unknown.missing_relations), ("UNRESOLVED", (RelationKind.PLACED_ON_NODE,)))
+        self.assertNotIn(placement.evidence.original_ref, json.dumps(unknown.to_dict()))
+        self.assertEqual(limited, self.log.query_request_node(replace(source_restricted, visibility_complete=False)))
+
+    def test_placement_keeps_cluster_namespace_and_incarnation_distinct(self):
+        query = self.node_query("mapped-node-event")
+        placement = self.claims["place-pod-new"]
+        for changes in ({"provider": "kubernetes:cluster-south"}, {"native_id": "workshop/orders-7d"},
+                        {"incarnation": "pod-uid-replacement"}):
+            with self.subTest(changes=changes):
+                other = replace(placement.subject, **changes)
+                log = self.log_without(placement.claim_id)
+                log.append(replace(placement, subject=other))
+                result = log.query_request_node(replace(query, allowed_refs=query.allowed_refs | {other}))
+                self.assertEqual((result.status, result.missing_relations), ("UNRESOLVED", (RelationKind.PLACED_ON_NODE,)))
+        other_workload = replace(query.workload, incarnation="rollout-other")
+        workload_membership = self.claims["pod-new"]
+        log = self.log_without(workload_membership.claim_id)
+        log.append(replace(workload_membership, subject=other_workload))
+        result = log.query_request_node(replace(query, allowed_refs=query.allowed_refs | {other_workload}))
+        self.assertEqual((result.status, result.missing_relations), ("UNRESOLVED", (RelationKind.HAS_POD,)))
+
+    def test_conflicting_node_placement_does_not_choose_the_event_node(self):
+        query = self.node_query("mapped-node-event")
+        placement = self.claims["place-pod-new"]
+        other = replace(placement.object, native_id="worker-92", incarnation="node-uid-92")
+        log = self.log_without()
+        log.append(replace(placement, claim_id="other-placement", object=other))
+        conflict = log.query_request_node(replace(query, allowed_refs=query.allowed_refs | {other}))
+        self.assertEqual((conflict.status, conflict.reasons), ("UNRESOLVED", ("CONFLICTING_SINGLE_VALUE",)))
+        self.assertEqual(conflict.missing_relations, ())
+        self.assertNotIn(placement, conflict.claims)
 
     def test_cluster_scope_prevents_same_name_merge(self):
         self.assert_query("eks-pod")

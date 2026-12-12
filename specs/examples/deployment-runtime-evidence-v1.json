@@ -5,13 +5,13 @@
   "cases": [
     {"id": "BDD-INF-001", "assertion": "Release selection uses event time and the knowledge cutoff.", "query": "release-before"},
     {"id": "BDD-INF-002", "assertion": "A reused Pod name retains separate UID incarnations.", "query": "pod-before"},
-    {"id": "BDD-INF-003", "assertion": "A nearby node event does not produce a supported causal query.", "query": "unresolved-node-event"},
+    {"id": "BDD-INF-003", "assertion": "Exact request-to-node evidence, relationship gaps and restricted visibility are distinct outcomes.", "queries": ["mapped-node-event", "unresolved-node-event", "restricted-node-event"]},
     {"id": "BDD-INF-004", "assertion": "Readable, time-scoped evidence about this VM incarnation establishes that HAS_POD does not apply.", "query": "vm-pod-applicability"},
     {"id": "BDD-INF-005", "assertion": "A replacement ECS task requires its own build evidence, including when the task definition is reused.", "query": "ecs-runtime-build"},
     {"id": "BDD-INF-006", "assertion": "Same workload name in EKS and generic Kubernetes stays scoped by cluster and UID.", "query": "eks-pod"}
   ],
   "capabilityLimits": {
-    "unresolved-node-event": "The typed query validator rejects the unsupported causal relation. A structured UNRESOLVED result remains pending.",
+    "request-node-event": "Checks a supplied Pod-based path and event with authorized evidence. The signed time difference describes timing only.",
     "ecs-host-applicability": "The typed query validator rejects the unsupported task-to-host relation. A structured host applicability result remains pending."
   },
   "queries": {
@@ -20,13 +20,6 @@
     "release-after": {"subject": "service", "relation": "DEPLOYS", "validAt": "2026-11-14T11:03:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"},
     "pod-before": {"subject": "workloadOld", "relation": "HAS_POD", "validAt": "2026-11-14T10:30:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"},
     "pod-after": {"subject": "workloadNew", "relation": "HAS_POD", "validAt": "2026-11-14T11:03:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"},
-    "unresolved-node-event": {
-      "subject": "workloadNew",
-      "relation": "AFFECTED_BY_NODE_EVENT",
-      "validAt": "2026-11-14T11:03:00+00:00",
-      "knownAt": "2026-11-14T11:30:00+00:00",
-      "nodeEvent": {"subject": "clusterNode", "validAt": "2026-11-14T11:02:45+00:00", "source": "synthetic-node-events"}
-    },
     "catalog-assets": {"subject": "service", "relation": "CATALOG_MAPS", "validAt": "2026-11-14T11:03:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"},
     "vm-runtime-build": {"subject": "vmRuntime", "relation": "RUNTIME_PRIMARY_BUILD", "validAt": "2026-11-14T11:30:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"},
     "vm-pod-applicability": {"subject": "vmHost", "relation": "HAS_POD", "validAt": "2026-11-14T11:10:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00", "allowedApplicability": ["vm-pod-excluded"]},
@@ -47,6 +40,32 @@
     "eks-pod": {"subject": "eksWorkload", "relation": "HAS_POD", "validAt": "2026-11-14T10:30:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"},
     "generic-pod": {"subject": "genericWorkload", "relation": "HAS_POD", "validAt": "2026-11-14T10:30:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"}
   },
+  "nodeEvents": {
+    "rolling-node-warning": {
+      "node": "clusterNode",
+      "validAt": "2026-11-14T11:02:45+00:00",
+      "knownAt": "2026-11-14T11:04:00+00:00",
+      "evidence": {"provider": "synthetic-node-events", "nativeId": "cluster-a/conditions", "originalRef": "record:node-condition-14"}
+    }
+  },
+  "requestNodeQueries": {
+    "mapped-node-event": {
+      "request": "mappedRequest", "service": "service", "deployment": "releaseNew",
+      "workload": "workloadNew", "pod": "podNew", "event": "rolling-node-warning",
+      "validAt": "2026-11-14T11:03:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"
+    },
+    "unresolved-node-event": {
+      "request": "unmappedRequest", "service": "service", "deployment": "releaseNew",
+      "workload": "workloadNew", "pod": "podUnmapped", "event": "rolling-node-warning",
+      "validAt": "2026-11-14T11:03:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00"
+    },
+    "restricted-node-event": {
+      "request": "mappedRequest", "service": "service", "deployment": "releaseNew",
+      "workload": "workloadNew", "pod": "podNew", "event": "rolling-node-warning",
+      "validAt": "2026-11-14T11:03:00+00:00", "knownAt": "2026-11-14T11:30:00+00:00",
+      "visibilityComplete": false, "restrictedEntities": ["clusterNode"], "restrictedEvidence": ["place-pod-new", "rolling-node-warning"]
+    }
+  },
   "entities": {
     "service": {"kind": "SERVICE", "provider": "catalog", "nativeId": "orders"},
     "releaseOld": {"kind": "DEPLOYMENT", "provider": "kubernetes", "nativeId": "orders-release", "incarnation": "rollout-1"},
@@ -55,6 +74,9 @@
     "workloadNew": {"kind": "WORKLOAD", "provider": "kubernetes:cluster-a", "nativeId": "orders", "incarnation": "rollout-2"},
     "podOld": {"kind": "POD", "provider": "kubernetes:cluster-a", "nativeId": "orders-7d", "incarnation": "pod-uid-old"},
     "podNew": {"kind": "POD", "provider": "kubernetes:cluster-a", "nativeId": "orders-7d", "incarnation": "pod-uid-new"},
+    "podUnmapped": {"kind": "POD", "provider": "kubernetes:cluster-a", "nativeId": "orders/replica-82", "incarnation": "pod-uid-82"},
+    "mappedRequest": {"kind": "REQUEST", "provider": "synthetic-traces", "nativeId": "trace-81/span-2"},
+    "unmappedRequest": {"kind": "REQUEST", "provider": "synthetic-traces", "nativeId": "trace-82/span-6"},
     "ecsDeployment": {"kind": "DEPLOYMENT", "provider": "aws:ecs:account-a:region-a", "nativeId": "orders-service", "incarnation": "taskdef:17"},
     "ecsTask": {"kind": "WORKLOAD", "provider": "aws:ecs:account-a:region-a", "nativeId": "task-0123", "incarnation": "task-arn:0123"},
     "ecsRuntime": {"kind": "RUNTIME", "provider": "aws:ecs:account-a:region-a", "nativeId": "container:orders", "incarnation": "task-arn:0123"},
@@ -104,6 +126,10 @@
     {"id": "run-new", "subject": "releaseNew", "relation": "RUNS", "object": "workloadNew", "mode": "OBSERVED", "validFrom": "2026-11-14T11:00:00+00:00", "knownAt": "2026-11-14T11:02:00+00:00"},
     {"id": "pod-old", "subject": "workloadOld", "relation": "HAS_POD", "object": "podOld", "mode": "OBSERVED", "validFrom": "2026-11-14T10:00:00+00:00", "validTo": "2026-11-14T11:00:00+00:00", "knownAt": "2026-11-14T10:02:00+00:00"},
     {"id": "pod-new", "subject": "workloadNew", "relation": "HAS_POD", "object": "podNew", "mode": "OBSERVED", "validFrom": "2026-11-14T11:00:00+00:00", "knownAt": "2026-11-14T11:02:00+00:00"},
+    {"id": "pod-unmapped", "subject": "workloadNew", "relation": "HAS_POD", "object": "podUnmapped", "mode": "OBSERVED", "validFrom": "2026-11-14T11:00:00+00:00", "knownAt": "2026-11-14T11:02:00+00:00"},
+    {"id": "execute-mapped-request", "subject": "mappedRequest", "relation": "EXECUTED_IN_POD", "object": "podNew", "mode": "OBSERVED", "validFrom": "2026-11-14T11:03:00+00:00", "validTo": "2026-11-14T11:03:01+00:00", "knownAt": "2026-11-14T11:03:02+00:00", "evidence": {"provider": "synthetic-traces", "nativeId": "requests", "originalRef": "record:trace-81-span-2"}},
+    {"id": "execute-unmapped-request", "subject": "unmappedRequest", "relation": "EXECUTED_IN_POD", "object": "podUnmapped", "mode": "OBSERVED", "validFrom": "2026-11-14T11:03:00+00:00", "validTo": "2026-11-14T11:03:01+00:00", "knownAt": "2026-11-14T11:03:02+00:00", "evidence": {"provider": "synthetic-traces", "nativeId": "requests", "originalRef": "record:trace-82-span-6"}},
+    {"id": "place-pod-new", "subject": "podNew", "relation": "PLACED_ON_NODE", "object": "clusterNode", "mode": "OBSERVED", "validFrom": "2026-11-14T11:00:00+00:00", "validTo": "2026-11-14T11:10:00+00:00", "knownAt": "2026-11-14T11:07:00+00:00", "evidence": {"provider": "synthetic-scheduler", "nativeId": "cluster-a/placement", "originalRef": "record:node-assignment-441"}},
     {"id": "ecs-runs-task", "subject": "ecsDeployment", "relation": "RUNS", "object": "ecsTask", "mode": "OBSERVED", "validFrom": "2026-11-14T10:00:00+00:00", "validTo": "2026-11-14T11:00:00+00:00", "knownAt": "2026-11-14T10:02:00+00:00"},
     {"id": "ecs-runs-replacement", "subject": "ecsDeployment", "relation": "RUNS", "object": "ecsReplacementTask", "mode": "OBSERVED", "validFrom": "2026-11-14T11:00:00+00:00", "knownAt": "2026-11-14T11:02:00+00:00"},
     {"id": "ecs-hosts-runtime", "subject": "ecsTask", "relation": "HOSTS_RUNTIME", "object": "ecsRuntime", "mode": "OBSERVED", "validFrom": "2026-11-14T10:00:00+00:00", "validTo": "2026-11-14T11:00:00+00:00", "knownAt": "2026-11-14T10:02:00+00:00"},
