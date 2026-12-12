@@ -255,7 +255,15 @@ def _pinned_directory(path, kind, *, create=False):
             os.close(fd)
 
 
-def _read_review_file_at(directory, name, limit, kind):
+class ReviewFileTooLarge(ValueError):
+    """Size-limit failure with metadata for the verified regular file."""
+
+    def __init__(self, kind, metadata):
+        super().__init__("invalid dispatch " + kind + " file")
+        self.metadata = metadata
+
+
+def _read_review_file_at(directory, name, limit, kind, *, identify_oversized=False):
     try:
         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
     except FileNotFoundError:
@@ -265,14 +273,18 @@ def _read_review_file_at(directory, name, limit, kind):
     try:
         with os.fdopen(fd, "rb") as stream:
             opened = os.fstat(stream.fileno())
-            if not stat.S_ISREG(opened.st_mode) or opened.st_size > limit:
+            oversized = opened.st_size > limit
+            if not stat.S_ISREG(opened.st_mode) or (oversized and not identify_oversized):
                 raise ValueError("invalid dispatch " + kind + " file")
-            payload = stream.read(limit + 1)
+            payload = None if oversized else stream.read(limit + 1)
             current = os.stat(name, dir_fd=directory, follow_symlinks=False)
-            if (len(payload) != opened.st_size or current.st_size != opened.st_size
+            if ((payload is not None and len(payload) != opened.st_size) or current.st_size != opened.st_size
                     or not os.path.samestat(opened, current)
+                    or (opened.st_mode, opened.st_uid, opened.st_gid) != (current.st_mode, current.st_uid, current.st_gid)
                     or opened.st_mtime_ns != current.st_mtime_ns or opened.st_ctime_ns != current.st_ctime_ns):
                 raise ValueError("dispatch " + kind + " changed during read")
+            if oversized:
+                raise ReviewFileTooLarge(kind, opened)
         return payload, opened
     except OSError as exc:
         raise ValueError("invalid dispatch " + kind + " file") from exc

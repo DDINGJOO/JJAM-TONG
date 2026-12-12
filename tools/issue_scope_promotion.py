@@ -29,6 +29,14 @@ SHA256 = re.compile(r"[0-9a-f]{64}")
 MAX_REVIEW_BYTES = 16 * 1024
 
 
+class ScopeReviewRejected(ValueError):
+    """An optional review was rejected before any profile publication."""
+
+    def __init__(self, message, *, reason="invalid_review"):
+        super().__init__(message)
+        self.reason = reason
+
+
 def _read_local(path, limit):
     if path.resolve(strict=True) != path:
         raise ValueError("scope promotion input path crosses a symbolic link")
@@ -61,6 +69,11 @@ def _object(data):
     if not isinstance(value, dict):
         raise ValueError("invalid local scope promotion JSON")
     return value
+
+
+def _require_profile_digest(raw, expected):
+    if expected is not None and hashlib.sha256(raw).hexdigest() != expected:
+        raise ValueError("scope preflight profile changed")
 
 
 def _validated_config(data):
@@ -171,10 +184,11 @@ def _scope_candidate(config, client, profile, base):
             "exclusions": dict(list(excluded.items())[:automation.MAX_PM_HANDOFF_REFS])}
 
 
-def discover_scope(config_path, *, client=None):
+def discover_scope(config_path, *, client=None, expected_profile_sha256=None):
     """Return one candidate from the configured roadmap without writing local state."""
     profile = Path(config_path).expanduser().absolute()
     raw = _read_local(profile, automation.MAX_CONFIG_BYTES)
+    _require_profile_digest(raw, expected_profile_sha256)
     _object(raw)
     config = _validated_config(raw)
     _require_local_inputs(config, (profile,))
@@ -197,11 +211,14 @@ def discover_scope(config_path, *, client=None):
 
 
 def _review(review_bytes, approval_bytes, config, profile):
-    review, approval = _object(review_bytes), _object(approval_bytes)
+    try:
+        review, approval = _object(review_bytes), _object(approval_bytes)
+    except (ValueError, RecursionError) as exc:
+        raise ScopeReviewRejected("invalid local scope review or approval JSON") from exc
     if (approval.keys() != APPROVAL_FIELDS or approval["schema"] != APPROVAL_SCHEMA
             or approval["decision"] != "approved"
             or approval["review_sha256"] != hashlib.sha256(review_bytes).hexdigest()):
-        raise ValueError("independent approval does not match the scope review")
+        raise ScopeReviewRejected("independent approval does not match the scope review", reason="approval_mismatch")
     repository = (config["repository_owner"] + "/" + config["repository_name"]).casefold()
     if (review.keys() != REVIEW_FIELDS or review["schema"] != REVIEW_SCHEMA
             or review["repository"] != repository or review["profile"] != str(profile)
@@ -210,7 +227,7 @@ def _review(review_bytes, approval_bytes, config, profile):
             or any(not isinstance(review[key], str) or not SHA256.fullmatch(review[key])
                    for key in ("issue_sha256", "handoff_id"))
             or not isinstance(review["evidence"], str) or not review["evidence"].strip()):
-        raise ValueError("scope review does not match this local profile")
+        raise ScopeReviewRejected("scope review does not match this local profile")
     return review
 
 
@@ -259,7 +276,7 @@ def _candidate_root(receipt, review, config):
 def _confirmation(config, client, review, root, outer, candidate):
     number = review["issue"]
     if automation.dispatch.reservation(outer, number) is not None:
-        raise ValueError("reviewed issue already has a dispatch reservation")
+        raise ScopeReviewRejected("reviewed issue already has a dispatch reservation", reason="candidate_stale")
     # Test only the reviewed scope for selection. The dispatcher still receives
     # the full queue, history and reservations to validate every prerequisite.
     key = str(number)
@@ -268,13 +285,13 @@ def _confirmation(config, client, review, root, outer, candidate):
     if prepared is None or decision.get("issue") != number or decision["status"] != "ready":
         reasons = decision.get("pm_exclusions", {})
         reason = reasons.get(number, decision.get("reason", "not_selected"))
-        raise ValueError("reviewed issue is not currently dispatchable: " + reason)
+        raise ScopeReviewRejected("reviewed issue is not currently dispatchable: " + reason, reason="candidate_stale")
     issue = prepared[2]
     if [label for label in issue["labels"] if label.startswith("kind:")] != ["kind:task"]:
-        raise ValueError("reviewed issue is not currently dispatchable: task_kind_required")
+        raise ScopeReviewRejected("reviewed issue is not currently dispatchable: task_kind_required", reason="candidate_stale")
     if (issue["id"] != review["issue_id"] or issue_revision(issue) != review["issue_sha256"]
             or decision["dispatch_base"] != review["base"] or prepared[0]["scopes"] != review["paths"]):
-        raise ValueError("reviewed issue content, identity, base or scope changed")
+        raise ScopeReviewRejected("reviewed issue content, identity, base or scope changed", reason="candidate_stale")
     ancestry = decision.get("roadmap_ancestry")
     if ancestry is None:
         # A ready issue bypasses fallback traversal in the scheduler.
@@ -284,16 +301,17 @@ def _confirmation(config, client, review, root, outer, candidate):
             ancestry = automation._roadmap_ancestry(client, config, open_issues, leaves[number],
                                                     automation._roadmap_read_budget(), {})
     if not ancestry or ancestry[0][0] != root:
-        raise ValueError("reviewed issue is no longer a leaf in its roadmap")
+        raise ScopeReviewRejected("reviewed issue is no longer a leaf in its roadmap", reason="candidate_stale")
     if candidate is not None:
         if _ancestry_ids(ancestry) != candidate["ancestry"]:
-            raise ValueError("scope candidate ancestry changed")
+            raise ScopeReviewRejected("scope candidate ancestry changed", reason="candidate_stale")
         if decision["scope_prerequisite_sha256"] != candidate["prerequisite_sha256"]:
-            raise ValueError("scope candidate prerequisites changed")
+            raise ScopeReviewRejected("scope candidate prerequisites changed", reason="candidate_stale")
     return decision, ancestry
 
 
-def promote_scope(config_path, review_path, approval_path, *, apply=False, client=None, candidate_receipt_path=None):
+def promote_scope(config_path, review_path, approval_path, *, apply=False, client=None, candidate_receipt_path=None,
+                  expected_profile_sha256=None):
     """Evaluate an explicit trusted local approval. Only apply writes a profile."""
     if approval_path is None:
         raise ValueError("scope promotion requires separate local approval")
@@ -302,6 +320,7 @@ def promote_scope(config_path, review_path, approval_path, *, apply=False, clien
     inputs = (profile, proposal, approval)
     limits = (automation.MAX_CONFIG_BYTES, MAX_REVIEW_BYTES, MAX_REVIEW_BYTES)
     raw_profile = _read_local(profile, limits[0])
+    _require_profile_digest(raw_profile, expected_profile_sha256)
     original = _object(raw_profile)
     config = _validated_config(raw_profile)
     receipt_path = Path(candidate_receipt_path).expanduser().absolute() if candidate_receipt_path is not None else None
@@ -314,7 +333,10 @@ def promote_scope(config_path, review_path, approval_path, *, apply=False, clien
     outer = lock_path.parent
     if os.path.lexists(lock_path):
         _lock_file(lock_path)
-    snapshots = (raw_profile, _read_local(proposal, limits[1]), _read_local(approval, limits[2]))
+    try:
+        snapshots = (raw_profile, _read_local(proposal, limits[1]), _read_local(approval, limits[2]))
+    except (OSError, ValueError) as exc:
+        raise ScopeReviewRejected("invalid local scope review or approval input") from exc
     review = _review(snapshots[1], snapshots[2], config, profile)
     handoff_path = receipt_path or outer / "pm-review-handoffs" / (review["handoff_id"] + ".json")
     handoff = _read_local(handoff_path, automation.MAX_PM_HANDOFF_BYTES)
@@ -322,7 +344,10 @@ def promote_scope(config_path, review_path, approval_path, *, apply=False, clien
     if receipt_path is None:
         root = _candidate_root(automation.read_roadmap_handoff(handoff, review["handoff_id"]), review, config)
     else:
-        candidate = _candidate_receipt(handoff, review, config, profile)
+        try:
+            candidate = _candidate_receipt(handoff, review, config, profile)
+        except ValueError as exc:
+            raise ScopeReviewRejected(str(exc), reason="candidate_stale") from exc
         root = candidate["ancestry"][0][0]
 
     def same_inputs():
@@ -334,7 +359,7 @@ def promote_scope(config_path, review_path, approval_path, *, apply=False, clien
         if not same_inputs():
             raise ValueError("local inputs changed before scope promotion")
         if automation.dispatch.base_commit(config["source_root"], review["base_ref"]) != review["base"]:
-            raise ValueError("reviewed base is stale")
+            raise ScopeReviewRejected("reviewed base is stale", reason="candidate_stale")
 
         number, paths = str(review["issue"]), review["paths"]
         result = {"ok": True, "status": "preview", "issue": review["issue"], "issue_id": review["issue_id"],
@@ -343,13 +368,17 @@ def promote_scope(config_path, review_path, approval_path, *, apply=False, clien
         current = config["task_scopes"].get(number)
         if current is not None:
             if current != paths:
-                raise ValueError("review would replace an existing scope")
+                raise ScopeReviewRejected("review would replace an existing scope")
             return dict(result, status="already_applied")
         payload = (automation._canonical(dict(original, task_scopes={**original["task_scopes"], number: paths}))
                    + "\n").encode("ascii")
-        staged = _validated_config(payload)
+        try:
+            staged = _validated_config(payload)
+        except ValueError as exc:
+            _validated_config(raw_profile)
+            raise ScopeReviewRejected(str(exc), reason="invalid_scope_paths") from exc
         if staged["task_scopes"][number] != paths:
-            raise ValueError("scope review requires a normalized ordered path list")
+            raise ScopeReviewRejected("scope review requires a normalized ordered path list", reason="invalid_scope_paths")
 
         client = client or automation.GhClient(config["gh_account"], config["max_github_bytes"])
         first = _confirmation(staged, client, review, root, outer, candidate)
@@ -364,7 +393,10 @@ def promote_scope(config_path, review_path, approval_path, *, apply=False, clien
             return result
         automation._write(profile, payload)
         automation.dispatch._sync_directory(profile.parent)
-        return dict(result, status="applied")
+        result["status"] = "applied"
+        if expected_profile_sha256 is not None:
+            result["profile_sha256"] = hashlib.sha256(payload).hexdigest()
+        return result
 
 
 def main(argv=None):
