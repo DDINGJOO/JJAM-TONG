@@ -1,7 +1,8 @@
 """Exercise the independent reviewer with real slot receipts and a synthetic queue."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -34,14 +35,14 @@ class ScopeReviewTests(unittest.TestCase):
                                                           "model": "test-review-role"}}
         self.cycle.write_json(self.profile, config)
         self.client = self.cycle.client()
-        self.observe()
-        self.entry = {"issue": self.candidate["issue"], "issue_id": self.candidate["issue_id"],
-                      "issue_sha256": self.candidate["issue_sha256"], "paths": [fixtures.SECOND_PATH],
+        self.entry = {"issue": self.cycle.issue["number"], "issue_id": self.cycle.issue["id"],
+                      "issue_sha256": review.promotion.issue_revision(self.cycle.issue), "paths": [fixtures.SECOND_PATH],
                       "acceptance": "The second module reports a version without changing the first module.",
                       "verification": "Compare the second module with and without a version using synthetic inputs."}
-        self.catalog_data = {"schema": review.promotion.CATALOG_SCHEMA, "repository": self.candidate["repository"],
+        self.catalog_data = {"schema": review.promotion.CATALOG_SCHEMA, "repository": "sample-org/sample-project",
                              "entries": [self.entry]}
         self.cycle.write_json(self.catalog, self.catalog_data)
+        self.observe()
 
     def observe(self):
         with patch.object(review.automation, "GhClient", return_value=self.client):
@@ -61,7 +62,10 @@ class ScopeReviewTests(unittest.TestCase):
                 "verdict": "approve", "reason": "The operator scope isolates the second module."}
 
     def record(self, suffix):
-        return self.cycle.inbox / (self.candidate["id"] + "." + suffix + ".json")
+        config = review.automation.load_config(self.profile)
+        binding = review.promotion.broker_decision_binding(config, self.entry)
+        stem = review.promotion.broker_record_stem(self.candidate["id"], binding)
+        return self.cycle.inbox / (stem + "." + suffix + ".json")
 
     def test_inspect_reads_current_slot_without_issuing_review_or_approval(self):
         original = self.profile.read_bytes()
@@ -96,15 +100,68 @@ class ScopeReviewTests(unittest.TestCase):
         self.assertEqual(scopes, {str(fixtures.FIRST): [fixtures.FIRST_PATH], str(fixtures.SECOND): [fixtures.SECOND_PATH]})
         self.assertEqual(json.loads(self.profile.read_bytes())["task_scope_file_issues"], [fixtures.SECOND])
 
+    def test_unregistered_first_candidate_does_not_starve_another_roadmap(self):
+        alternate_root = 904
+        unregistered = fixtures.roadmap_ticket(513, "backlog", parent=alternate_root)
+        alternate = fixtures.roadmap_ticket(alternate_root, "backlog", kind="story", children=1)
+        config = json.loads(self.profile.read_bytes())
+        config["roadmap_root_issue_numbers"] = [alternate_root, fixtures.ROOT]
+        config["priority_issue_numbers"] = [unregistered["number"], fixtures.FIRST]
+        self.cycle.write_json(self.profile, config)
+        hosted = [self.cycle.root, self.cycle.first, self.cycle.issue, alternate, unregistered]
+        children = {fixtures.ROOT: [self.cycle.first, self.cycle.issue], alternate_root: [unregistered]}
+        for order in (hosted, list(reversed(hosted))):
+            self.client = fixtures.FakeGitHub(order, children=children)
+            self.clock += fixtures.cycle.SLOT_SECONDS
+            observation = self.observe()
+            self.assertEqual(observation["issue"], fixtures.SECOND)
+            self.assertEqual(observation["scope_exclusions"], {unregistered["number"]: "no_exact_operator_scope"})
+            self.assertEqual(self.invoke()["status"], "reviewable")
+        manual = review.promotion.discover_scope(self.profile, client=self.client)
+        self.assertEqual(manual["issue"], unregistered["number"])
+
+    def test_unrelated_catalog_changes_preserve_pending_verdict(self):
+        with patch.object(review, "_reviewer", side_effect=self.verdict) as reviewer:
+            self.assertEqual(self.invoke(codex=sys.executable)["status"], "approved")
+            records = {path: (path.stat().st_ino, path.read_bytes()) for path in self.cycle.inbox.iterdir()}
+            other = dict(self.entry, issue=999, issue_id=99999, issue_sha256="9" * 64)
+            self.catalog_data["entries"] = [other, self.entry]
+            self.cycle.write_json(self.catalog, self.catalog_data)
+            self.assertEqual(self.invoke(codex=sys.executable)["status"], "already_approved")
+            self.catalog_data["entries"].reverse()
+            self.cycle.write_json(self.catalog, self.catalog_data)
+            self.clock += fixtures.cycle.SLOT_SECONDS
+            self.assertEqual(self.observe()["status"], "applied")
+        reviewer.assert_called_once()
+        self.assertEqual({path: (path.stat().st_ino, path.read_bytes()) for path in self.cycle.inbox.iterdir()}, records)
+
+    def test_relevant_catalog_change_uses_new_decision_and_preserves_old_evidence(self):
+        with patch.object(review, "_reviewer", side_effect=self.verdict) as reviewer:
+            self.assertEqual(self.invoke(codex=sys.executable)["status"], "approved")
+            records = {path: (path.stat().st_ino, path.read_bytes()) for path in self.cycle.inbox.iterdir()}
+            previous = self.candidate["id"]
+            self.entry["verification"] = "Compare documented evidence when a version is unavailable and when it mismatches."
+            self.cycle.write_json(self.catalog, self.catalog_data)
+            self.clock += fixtures.cycle.SLOT_SECONDS
+            self.assertEqual(self.observe()["status"], "awaiting_review")
+            self.assertEqual(self.candidate["id"], previous)
+            self.assertEqual(self.invoke(codex=sys.executable)["status"], "approved")
+            self.assertEqual(self.invoke(codex=sys.executable)["status"], "already_approved")
+            self.clock += fixtures.cycle.SLOT_SECONDS
+            self.assertEqual(self.observe()["status"], "applied")
+        self.assertEqual(reviewer.call_count, 2)
+        self.assertEqual(len(list(self.cycle.inbox.iterdir())), 6)
+        for path, identity in records.items():
+            self.assertEqual((path.stat().st_ino, path.read_bytes()), identity)
+
     def test_current_issue_revision_and_stale_slot_fail_closed(self):
         changed = dict(self.cycle.issue, body="New body proposes changing an additional file.")
         self.client = self.cycle.client(issue=changed)
-        self.clock += 2
-        self.observe()
+        self.clock += fixtures.cycle.SLOT_SECONDS
         with patch.object(review, "_reviewer") as reviewer:
-            result = self.invoke(codex=sys.executable)
-            self.assertEqual(result["status"], "unsupported")
-            self.clock += fixtures.cycle.SLOT_SECONDS
+            result = self.observe()
+            self.assertEqual(result["status"], "no_scope_candidate")
+            self.assertEqual(result["scope_exclusions"], {fixtures.SECOND: "no_exact_operator_scope"})
             self.assertEqual(self.invoke(codex=sys.executable)["status"], "no_current_candidate")
         reviewer.assert_not_called()
         self.assertEqual(list(self.cycle.inbox.iterdir()), [])
@@ -205,8 +262,11 @@ Path(sys.argv[sys.argv.index('--output-last-message') + 1]).write_text(json.dump
             self.assertEqual(self.invoke(codex=sys.executable)["status"], "approved")
         self.assertTrue(self.record("approval").exists())
         self.clock += fixtures.cycle.SLOT_SECONDS
-        self.assertEqual(self.observe(), {"status": "blocked", "reason": "review_authority_changed"})
+        withheld = self.observe()
+        self.assertEqual(withheld["status"], "no_scope_candidate")
+        self.assertEqual(withheld["scope_exclusions"], {fixtures.SECOND: "no_exact_operator_scope"})
         self.assertEqual(self.profile.read_bytes(), original)
+        self.assertTrue(self.record("approval").exists())
 
     def test_catalog_removal_before_staged_profile_replacement_blocks_apply(self):
         original = self.profile.read_bytes()
@@ -227,20 +287,32 @@ Path(sys.argv[sys.argv.index('--output-last-message') + 1]).write_text(json.dump
 
     def test_opted_in_scheduler_requires_independent_broker_decision(self):
         original = self.profile.read_bytes()
-        self.cycle.write_review(self.candidate, approved=True)
+        legacy_review = self.cycle.write_review(self.candidate, approved=True)
+        legacy_approval = legacy_review.with_name(self.candidate["id"] + ".approval.json")
         self.clock += fixtures.cycle.SLOT_SECONDS
+        self.assertEqual(self.observe()["status"], "awaiting_review")
+        self.assertEqual(self.profile.read_bytes(), original)
+        self.record("review").write_bytes(legacy_review.read_bytes())
+        self.record("approval").write_bytes(legacy_approval.read_bytes())
         self.assertEqual(self.observe()["status"], "awaiting_broker_decision")
         self.assertEqual(self.profile.read_bytes(), original)
+        self.assertTrue(legacy_approval.is_file())
 
     def test_profile_change_after_approval_cannot_apply_same_candidate(self):
         with patch.object(review, "_reviewer", side_effect=self.verdict):
             self.assertEqual(self.invoke(codex=sys.executable)["status"], "approved")
+        prior = {suffix: self.record(suffix) for suffix in ("review", "decision", "approval")}
         before = self.candidate["id"]
         config = json.loads(self.profile.read_bytes())
         config["priority_issue_numbers"].append(999)
         self.cycle.write_json(self.profile, config)
         original = self.profile.read_bytes()
         self.clock += fixtures.cycle.SLOT_SECONDS
+        self.assertEqual(self.observe()["status"], "awaiting_review")
+        self.assertEqual(self.candidate["id"], before)
+        for suffix, old in prior.items():
+            self.assertNotEqual(old, self.record(suffix))
+            self.record(suffix).write_bytes(old.read_bytes())
         with patch.object(review.promotion, "_check_broker_authority", wraps=review.promotion._check_broker_authority) as check:
             self.assertEqual(self.observe(), {"status": "blocked", "reason": "review_authority_changed"})
         self.assertEqual(check.call_args.args[3]["id"], before)
@@ -264,10 +336,45 @@ Path(sys.argv[sys.argv.index('--output-last-message') + 1]).write_text(json.dump
             self.entry["paths"] = [path]
             self.cycle.write_json(self.catalog, self.catalog_data)
             with self.subTest(path=path), patch.object(review, "_reviewer") as reviewer:
-                with self.assertRaisesRegex(ValueError, "regular|literal"):
-                    self.invoke(codex=sys.executable)
+                self.clock += fixtures.cycle.SLOT_SECONDS
+                result = self.observe()
+                self.assertEqual(result["status"], "no_scope_candidate")
+                self.assertEqual(result["scope_exclusions"], {fixtures.SECOND: "operator_scope_not_supported_at_base"})
+                self.assertEqual(self.invoke(codex=sys.executable)["status"], "no_current_candidate")
                 reviewer.assert_not_called()
         self.assertEqual(list(self.cycle.inbox.iterdir()), [])
+
+    def test_unavailable_catalog_does_not_prevent_already_scoped_worker(self):
+        config = json.loads(self.profile.read_bytes())
+        worker = """from pathlib import Path
+import sys
+
+prompt, source, path = map(Path, sys.argv[1:])
+assert Path.cwd().resolve() != source.resolve()
+assert 'UNTRUSTED ISSUE JSON' in prompt.read_text()
+assert path.is_file()
+path.write_text('ran existing approved work\\n')
+"""
+        config["coordinator_argv"] = [sys.executable, "-c", worker, "{prompt}", str(self.cycle.source),
+                                      fixtures.FIRST_PATH]
+        self.cycle.write_json(self.profile, config)
+        self.catalog.unlink()
+        self.clock += fixtures.cycle.SLOT_SECONDS
+        output = io.StringIO()
+        with patch.object(review.automation, "GhClient", return_value=self.client), redirect_stdout(output):
+            self.assertEqual(review.automation.main(["run", "--config", str(self.profile)]), 0, output.getvalue())
+        result = json.loads(output.getvalue())
+        self.assertEqual((result["status"], result["issue"]), ("succeeded", fixtures.FIRST))
+        self.assertEqual(result["scope_preflight"], {"status": "blocked", "reason": "review_authority_unavailable"})
+        self.assertNotIn(str(fixtures.SECOND), json.loads(self.profile.read_bytes())["task_scopes"])
+
+    def test_malformed_catalog_is_an_optional_preflight_failure(self):
+        self.catalog.write_bytes(b'{"entries":' + b"[" * 2_000 + b"]" * 2_000 + b"}")
+        self.clock += fixtures.cycle.SLOT_SECONDS
+        self.assertEqual(self.observe(), {"status": "blocked", "reason": "review_authority_unavailable"})
+        normal, _, prepared = review.automation._check_queue(review.automation.load_config(self.profile), self.client)
+        self.assertIsNotNone(prepared)
+        self.assertEqual((normal["status"], normal["issue"]), ("ready", fixtures.FIRST))
 
     def test_expiry_before_publication_never_links_approval(self):
         stage = fixtures.cycle._staged_file

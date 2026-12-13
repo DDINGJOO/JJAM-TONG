@@ -24,7 +24,7 @@ REVIEW_SCHEMA = "jjamtong.issue-automation.scope-review.v1"
 APPROVAL_SCHEMA = "jjamtong.issue-automation.scope-approval.v1"
 CANDIDATE_SCHEMA = "jjamtong.issue-automation.scope-candidate.v1"
 CATALOG_SCHEMA = "jjamtong.issue-automation.scope-review-catalog.v1"
-BROKER_DECISION_SCHEMA = "jjamtong.issue-automation.scope-review-decision.v1"
+BROKER_DECISION_SCHEMA = "jjamtong.issue-automation.scope-review-decision.v2"
 CATALOG_FIELDS = {"schema", "repository", "entries"}
 CATALOG_ENTRY_FIELDS = {"issue", "issue_id", "issue_sha256", "paths", "acceptance", "verification"}
 VERDICT_FIELDS = {"candidate_id", "review_sha256", "verdict", "reason"}
@@ -142,14 +142,20 @@ def _candidate_context(config, profile):
             "roots": config["roadmap_root_issue_numbers"], "base_ref": config["dispatch_base_ref"]}
 
 
-def scope_catalog(config, candidate):
-    """Read the operator-pinned catalog and return the exact eligible row, if any."""
-    path = Path(config["scope_preflight"]["review_authority"]["catalog"])
+def _catalog_entries(config):
+    authority = config.get("scope_preflight", {}).get("review_authority")
+    if authority is None:
+        raise ValueError("operator scope catalog is not configured")
+    path = Path(authority["catalog"])
     _require_local_inputs(config, (path,))
     raw = _read_local(path, automation.MAX_CONFIG_BYTES)
-    catalog = _object(raw)
+    try:
+        catalog = _object(raw)
+    except RecursionError as exc:
+        raise ValueError("invalid local scope review catalog") from exc
+    repository = (config["repository_owner"] + "/" + config["repository_name"]).casefold()
     if (catalog.keys() != CATALOG_FIELDS or catalog["schema"] != CATALOG_SCHEMA
-            or catalog["repository"] != candidate["repository"] or not isinstance(catalog["entries"], list)):
+            or catalog["repository"] != repository or not isinstance(catalog["entries"], list)):
         raise ValueError("invalid local scope review catalog")
     entries = {}
     for entry in catalog["entries"]:
@@ -165,27 +171,43 @@ def scope_catalog(config, candidate):
         if paths != sorted(set(normalized)):
             raise ValueError("scope catalog requires exact normalized path lists")
         entries[entry["issue"]] = entry
-    entry = entries.get(candidate["issue"])
-    if entry is None or any(entry[key] != candidate[key] for key in ("issue_id", "issue_sha256")):
-        return raw, None
-    return raw, entry
+    return entries
 
 
-def broker_decision_binding(config, catalog_raw):
+def _catalog_entry(entries, number, issue_id, revision):
+    entry = entries.get(number)
+    if entry is not None and entry["issue_id"] == issue_id and entry["issue_sha256"] == revision:
+        return entry
+
+
+def scope_catalog_entry(config, candidate):
+    """Return only the catalog entry for this exact hosted candidate revision."""
+    return _catalog_entry(_catalog_entries(config), candidate["issue"], candidate["issue_id"], candidate["issue_sha256"])
+
+
+def broker_decision_binding(config, entry):
     settings = config["scope_preflight"]
     authority = settings["review_authority"]
     return {"schema": BROKER_DECISION_SCHEMA, "model": authority["model"], "reviewer": authority["reviewer"],
             "release": settings["release"], "profile_sha256": config["_raw_digest"],
-            "catalog_sha256": hashlib.sha256(catalog_raw).hexdigest()}
+            "catalog_entry_sha256": automation._digest(entry)}
+
+
+def broker_record_stem(candidate_id, binding):
+    return candidate_id + "." + automation._digest(binding)
 
 
 def _check_broker_authority(config, review, review_raw, candidate, decision_path):
     try:
-        catalog_raw, entry = scope_catalog(config, candidate)
+        entry = scope_catalog_entry(config, candidate)
+        if entry is None:
+            raise ValueError("operator scope catalog entry was withdrawn")
         decision = _object(_read_local(decision_path, MAX_REVIEW_BYTES))
-        expected = broker_decision_binding(config, catalog_raw)
+        expected = broker_decision_binding(config, entry)
+        stem = broker_record_stem(candidate["id"], expected)
         expected.update(candidate_id=candidate["id"], review_sha256=hashlib.sha256(review_raw).hexdigest(), verdict="approve")
-        if (entry is None or entry["paths"] != review["paths"]
+        if (decision_path != Path(config["scope_preflight"]["review_dir"]) / (stem + ".decision.json")
+                or entry["paths"] != review["paths"]
                 or review["evidence"] != automation._canonical({key: entry[key] for key in ("acceptance", "verification")})
                 or decision.keys() != expected.keys() | {"reason", "slot"}
                 or any(decision[key] != value for key, value in expected.items())
@@ -193,7 +215,7 @@ def _check_broker_authority(config, review, review_raw, candidate, decision_path
                 or type(decision["slot"]) is not int or not 0 < decision["slot"] <= int(time.time())
                 or decision["slot"] % SCOPE_SLOT_SECONDS):
             raise ValueError("scope decision is not bound to current operator authority")
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         raise ScopeReviewRejected("operator scope catalog or independent proof changed", reason="review_authority_changed") from exc
 
 
@@ -212,12 +234,12 @@ def _ancestry_ids(ancestry):
     return identities
 
 
-def _scope_candidate(config, client, profile, base):
+def _scope_candidate(config, client, profile, base, entries):
     state = automation.runner.read_state(Path(config["state_dir"]) / "runner")
     open_issues = {row["number"]: row for row in automation._open_queue(automation._open_issues(client, config))}
     reservations, recovery = automation._dispatch_reservations(config, state, open_issues)
     if recovery is not None:
-        return {"status": "no_scope_candidate", "reason": "recovery_required"}
+        return {"status": "no_scope_candidate", "reason": "recovery_required"}, {}
     leaves, _, _ = automation._roadmap_index(config, open_issues)
     priorities = {number: index for index, number in enumerate(config["priority_issue_numbers"])}
     roots = {number: index for index, number in enumerate(config["roadmap_root_issue_numbers"])}
@@ -230,6 +252,17 @@ def _scope_candidate(config, client, profile, base):
                 or automation._statuses(issue) not in (["status:ready"], ["status:backlog"])
                 or [label for label in automation._labels(issue) if label.startswith("kind:")] != ["kind:task"]):
             continue
+        revision = issue_revision(issue)
+        if entries is not None:
+            entry = _catalog_entry(entries, number, issue["id"], revision)
+            if entry is None:
+                excluded[number] = "no_exact_operator_scope"
+                continue
+            try:
+                automation.dispatch.verify_literal_files(config["source_root"], entry["paths"], base)
+            except ValueError:
+                excluded[number] = "operator_scope_not_supported_at_base"
+                continue
         if number in reservations or automation._terminal_interruption(config, issue, state):
             excluded[number] = "previous_dispatch_requires_review"
             continue
@@ -239,14 +272,13 @@ def _scope_candidate(config, client, profile, base):
             continue
         ancestry = automation._roadmap_ancestry(client, config, open_issues, leaves[number], before_page, verified_links)
         candidate = {**_candidate_context(config, profile), "base": base, "issue": number,
-                     "issue_id": issue["id"], "issue_sha256": issue_revision(issue), "ancestry": _ancestry_ids(ancestry),
+                     "issue_id": issue["id"], "issue_sha256": revision, "ancestry": _ancestry_ids(ancestry),
                      "prerequisite_sha256": automation._digest(evidence)}
-        return dict(candidate, id=automation._digest(candidate))
-    return {"status": "no_scope_candidate", "excluded_count": len(excluded),
-            "exclusions": dict(list(excluded.items())[:automation.MAX_PM_HANDOFF_REFS])}
+        return dict(candidate, id=automation._digest(candidate)), excluded
+    return {"status": "no_scope_candidate"}, excluded
 
 
-def discover_scope(config_path, *, client=None, expected_profile_sha256=None):
+def discover_scope(config_path, *, client=None, expected_profile_sha256=None, catalog_aware=False):
     """Return one candidate from the configured roadmap without writing local state."""
     profile = Path(config_path).expanduser().absolute()
     raw = _read_local(profile, automation.MAX_CONFIG_BYTES)
@@ -261,7 +293,16 @@ def discover_scope(config_path, *, client=None, expected_profile_sha256=None):
     with lock as held_lock:
         base = automation.dispatch.base_commit(config["source_root"], config["dispatch_base_ref"])
         client = client or automation.GhClient(config["gh_account"], config["max_github_bytes"])
-        result = _scope_candidate(config, client, profile, base)
+        entries = None
+        if catalog_aware:
+            try:
+                entries = _catalog_entries(config)
+            except (OSError, ValueError) as exc:
+                raise ScopeReviewRejected("trusted scope catalog is unavailable", reason="review_authority_unavailable") from exc
+        result, excluded = _scope_candidate(config, client, profile, base, entries)
+        bounded = dict(list(excluded.items())[:automation.MAX_PM_HANDOFF_REFS])
+        if not catalog_aware and result["status"] == "no_scope_candidate" and "reason" not in result:
+            result.update(excluded_count=len(excluded), exclusions=bounded)
         if len(automation._canonical(result)) + 1 > automation.MAX_PM_HANDOFF_BYTES:
             raise ValueError("scope candidate receipt exceeds byte limit")
         if (_read_local(profile, automation.MAX_CONFIG_BYTES) != raw
@@ -269,6 +310,8 @@ def discover_scope(config_path, *, client=None, expected_profile_sha256=None):
                 or (held_lock is None and os.path.lexists(lock_path))
                 or (held_lock is not None and not os.path.samestat(held_lock, _lock_file(lock_path)))):
             raise ValueError("scope discovery inputs changed during observation")
+        if catalog_aware:
+            return {"candidate": result, "scope_excluded_count": len(excluded), "scope_exclusions": bounded}
         return result
 
 
