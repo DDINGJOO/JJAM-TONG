@@ -518,6 +518,30 @@ def _scope_paths(scopes):
     return tuple(_scope_path(scope) for scope in scopes)
 
 
+def _base_regular_files(root, paths, base):
+    entries = _git(root, "ls-tree", "--full-tree", "-z", base, "--", *map(str, paths))
+    regular = {}
+    for entry in filter(None, entries.split(b"\0")):
+        metadata, _, name = entry.partition(b"\t")
+        mode, kind, oid = metadata.split()
+        if mode in {b"100644", b"100755"} and kind == b"blob":
+            regular[_scope_path(os.fsdecode(name))] = {"mode": mode.decode("ascii"), "oid": oid.decode("ascii")}
+    return regular
+
+
+def verify_literal_files(source, scopes, base):
+    """Require every scope to name a regular file in the pinned commit."""
+    root = Path(source).resolve(strict=True)
+    _repository(root)
+    if not _commit(base) or _git(root, "cat-file", "-t", base).strip() != b"commit":
+        raise ValueError("invalid dispatch base commit")
+    paths = _scope_paths(scopes)
+    regular = _base_regular_files(root, paths, base)
+    if regular.keys() != set(paths):
+        raise ValueError("dispatch scope must name an existing regular file in the pinned tree")
+    return {str(path): regular[path] for path in paths}
+
+
 def _validate_limits(max_files, max_bytes):
     if any(type(value) is not int or value < 1 for value in (max_files, max_bytes)):
         raise ValueError("invalid dispatch scope budget")
@@ -597,6 +621,8 @@ def verify_changes(workspace, scopes, base, *, max_files=DEFAULT_MAX_SCOPE_FILES
     if _git(root, "symbolic-ref", "--quiet", "HEAD", allowed=(0, 1)):
         raise ValueError("dispatch worktree HEAD is not detached")
     authorized = _scope_paths(scopes)
+    base_files = _base_regular_files(root, authorized, base)
+    prefix_scopes = set(authorized).difference(base_files)
     for scope in authorized:
         _check_scope_path(root, scope)
     changed, staged_blobs = _changed_paths(root, base)
@@ -616,7 +642,7 @@ def verify_changes(workspace, scopes, base, *, max_files=DEFAULT_MAX_SCOPE_FILES
     size_bytes = 0
     for name in changed:
         path = _scope_path(name)
-        if not any(scope == path or scope in path.parents for scope in authorized):
+        if path not in authorized and prefix_scopes.isdisjoint(path.parents):
             raise ValueError("dispatch worktree changed outside authorized scopes")
         metadata = _check_scope_path(root, path)
         size = metadata.st_size if metadata and stat.S_ISREG(metadata.st_mode) else 0

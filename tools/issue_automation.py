@@ -34,6 +34,7 @@ DISPATCH_REVIEW_SCHEMA = "jjamtong.issue-automation.dispatch-review.v1"
 PM_REVIEW_REASONS = {"no_eligible_leaf", "historical_interruption_requires_review"}
 MAX_CONFIG_BYTES = 64 * 1024
 SCOPE_PREFLIGHT_FIELDS = {"receipts_dir", "review_dir", "current_pointer", "release"}
+SCOPE_REVIEW_AUTHORITY_FIELDS = {"catalog", "reviewer", "model"}
 MAX_PM_HANDOFF_BYTES, MAX_PM_HANDOFF_REFS = 16 * 1024, 20
 MAX_ROADMAP_ROOTS, MAX_ROADMAP_NODES, MAX_ROADMAP_PAGES = 16, 128, 48
 DEFAULT_MAX_FILES, DEFAULT_MAX_BYTES, DEFAULT_MAX_GH_BYTES, DEFAULT_MAX_PAGES = 10_000, 64 * 1024 * 1024, 4 * 1024 * 1024, 100
@@ -94,6 +95,11 @@ def load_config(path):
             if len(set(normalized)) != len(normalized): _fail("duplicate task scope")
             cleaned[number] = sorted(normalized)
         value["task_scopes"] = cleaned
+        file_issues = value.get("task_scope_file_issues", [])
+        if (not isinstance(file_issues, list) or len(file_issues) > len(cleaned)
+                or any(not _valid_issue_number(number) or str(number) not in cleaned for number in file_issues)
+                or len(set(file_issues)) != len(file_issues)):
+            _fail("invalid task_scope_file_issues")
         for key, default in (("task_scope_max_files", DEFAULT_MAX_SCOPE_FILES), ("task_scope_max_bytes", DEFAULT_MAX_SCOPE_BYTES)):
             value.setdefault(key, default)
             if not isinstance(value[key], int) or isinstance(value[key], bool) or value[key] < 1: _fail("invalid " + key)
@@ -113,11 +119,18 @@ def load_config(path):
     if "scope_preflight" in value:
         preflight = value["scope_preflight"]
         if (not value.get("roadmap_root_issue_numbers") or not isinstance(preflight, dict)
-                or preflight.keys() != SCOPE_PREFLIGHT_FIELDS
-                or any(not isinstance(item, str) or not item or "\0" in item for item in preflight.values())
+                or preflight.keys() - {"review_authority"} != SCOPE_PREFLIGHT_FIELDS
+                or any(not isinstance(preflight[key], str) or not preflight[key] or "\0" in preflight[key]
+                       for key in SCOPE_PREFLIGHT_FIELDS)
                 or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", preflight["release"])
                 or any(not Path(preflight[key]).is_absolute() for key in SCOPE_PREFLIGHT_FIELDS - {"release"})):
             _fail("scope_preflight requires an isolated roadmap, three absolute paths and an exact release OID")
+        if "review_authority" in preflight:
+            authority = preflight["review_authority"]
+            if (not isinstance(authority, dict) or authority.keys() != SCOPE_REVIEW_AUTHORITY_FIELDS
+                    or any(not isinstance(item, str) or not item or "\0" in item for item in authority.values())
+                    or not all(Path(authority[key]).is_absolute() for key in ("catalog", "reviewer"))):
+                _fail("scope preflight requires an exact local catalog, reviewer executable and model")
     if "dispatch_rework" in value:
         from issue_rework import validate_grant
 
@@ -898,6 +911,8 @@ def _check_dispatch(config, client, state, issues, *, include_scope_proof=False)
             base = dispatch.base_commit(config["source_root"], config["dispatch_base_ref"])
             try:
                 dispatch.verify_base_scopes(config["source_root"], scopes, base, **_dispatch_limits(config))
+                if number in config.get("task_scope_file_issues", ()):
+                    dispatch.verify_literal_files(config["source_root"], scopes, base)
             except ValueError:
                 reasons[number] = "scope_not_supported_at_base"
                 continue
@@ -992,11 +1007,13 @@ def _check_dispatch(config, client, state, issues, *, include_scope_proof=False)
     return {"ok": True, "status": "skipped", "reason": "no_eligible_leaf", "pm_exclusions": reasons, **supplemental}, issues, None
 
 
-def _write(path, data):
+def _write(path, data, *, before_replace=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".issue-automation-", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as output: output.write(data); output.flush(); os.fsync(output.fileno())
+        if before_replace is not None:
+            before_replace()
         os.replace(temporary, path)
     finally:
         try: os.unlink(temporary)
