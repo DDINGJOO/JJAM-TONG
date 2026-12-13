@@ -325,16 +325,25 @@ def _awaiting(inbox, records):
     return None
 
 
-def _apply_if_reviewed(config, profile, path, identity, inbox, client, expected_profile_sha256):
-    proposal = inbox / (identity + ".review.json")
-    approval = inbox / (identity + ".approval.json")
-    decision = None
-    records = [(proposal, "awaiting_review"), (approval, "awaiting_approval")]
+def _apply_if_reviewed(config, profile, path, candidate, inbox, client, expected_profile_sha256):
+    identity = candidate["id"]
+    stem, decision = identity, None
     settings = config.get("scope_preflight", {})
     if "review_authority" in settings:
         if inbox != Path(settings["review_dir"]):
             raise promotion.ScopeReviewRejected("scope broker inbox differs from pinned profile", reason="review_authority_changed")
-        decision = inbox / (identity + ".decision.json")
+        try:
+            entry = promotion.scope_catalog_entry(config, candidate)
+            if entry is None:
+                raise ValueError("operator scope catalog entry was withdrawn")
+        except (ValueError, OSError) as exc:
+            raise promotion.ScopeReviewRejected("operator scope catalog changed during selection", reason="review_authority_changed") from exc
+        stem = promotion.broker_record_stem(identity, promotion.broker_decision_binding(config, entry))
+        decision = inbox / (stem + ".decision.json")
+    proposal = inbox / (stem + ".review.json")
+    approval = inbox / (stem + ".approval.json")
+    records = [(proposal, "awaiting_review"), (approval, "awaiting_approval")]
+    if decision is not None:
         records.append((decision, "awaiting_broker_decision"))
     awaiting = _awaiting(inbox, records)
     if awaiting:
@@ -372,11 +381,15 @@ def run_cycle(config_path, receipts_dir, *, review_dir=None, pointer_path=None, 
         inputs += (pointer,)
     promotion._require_local_inputs(config, inputs)
 
-    candidate = promotion.discover_scope(profile, client=client, expected_profile_sha256=expected_profile_sha256)
+    catalog_aware = "review_authority" in config.get("scope_preflight", {})
+    discovery = promotion.discover_scope(profile, client=client, expected_profile_sha256=expected_profile_sha256,
+                                         catalog_aware=catalog_aware)
+    candidate = discovery.pop("candidate") if catalog_aware else discovery
+    exclusions = discovery if catalog_aware else {}
     if promotion._read_local(profile, automation.MAX_CONFIG_BYTES) != saved:
         raise ValueError("scope cycle profile changed after discovery")
     if candidate["status"] == "no_scope_candidate":
-        return dict(candidate, ok=True)
+        return dict(candidate, ok=True, **exclusions)
     if issued_at is not None and _slot_time(slot) < issued_at:
         raise ValueError("scope pointer slot is stale")
 
@@ -395,13 +408,13 @@ def run_cycle(config_path, receipts_dir, *, review_dir=None, pointer_path=None, 
             prior = _read_pointer_input(pointer, POINTER_LIMIT, "scope pointer", require_directory=True,
                                         oversized_reason="oversized_current_pointer")
             _previous_pointer(prior, profile)
-        result = _apply_if_reviewed(config, profile, path, identity, inbox, client, expected_profile_sha256)
+        result = _apply_if_reviewed(config, profile, path, candidate, inbox, client, expected_profile_sha256)
     if issued_at is not None and result["status"] in (
             "receipt_created", "receipt_reused", "awaiting_review", "awaiting_approval", "awaiting_broker_decision",
             "awaiting_coordinator"):
         _publish_pointer(pointer, slot, issued_at, profile, saved, config, release, candidate, path, payload)
         result["current_pointer"] = str(pointer)
-    return dict(result, receipt=receipt)
+    return dict(result, receipt=receipt, **exclusions)
 
 
 def main(argv=None):

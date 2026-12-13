@@ -1552,6 +1552,9 @@ def _run_scope_preflight(config_path, config):
         summary.update(candidate_id=result["receipt"]["id"], issue=result["receipt"]["issue"])
     if "current_pointer" in result:
         summary["current_pointer"] = result["current_pointer"]
+    for key in ("scope_excluded_count", "scope_exclusions"):
+        if key in result:
+            summary[key] = result[key]
     return summary, config, verify_profile
 
 

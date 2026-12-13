@@ -54,7 +54,7 @@ def _observe(profile, release, slot):
     if candidate is None:
         return {"status": "no_current_candidate"}, None
     identity = {"candidate_id": candidate["id"], "issue": candidate["issue"]}
-    catalog_raw, entry = promotion.scope_catalog(config, candidate)
+    entry = promotion.scope_catalog_entry(config, candidate)
     if entry is None:
         return dict(identity, status="unsupported", reason="no_exact_operator_scope"), None
     paths = entry["paths"]
@@ -74,7 +74,7 @@ def _observe(profile, release, slot):
     inbox = Path(settings["review_dir"])
     promotion._require_local_inputs(config, (inbox,))
     return dict(identity, status="reviewable", review_sha256=request["review_sha256"], paths=paths), (
-        raw, candidate, inbox, review_bytes, request, promotion.broker_decision_binding(config, catalog_raw))
+        raw, candidate, inbox, review_bytes, request, promotion.broker_decision_binding(config, entry))
 
 
 def _reviewer(codex, model, request, timeout):
@@ -116,7 +116,8 @@ def _decision(verdict, request):
 def _publish(inbox, review, request, common, slot, check, verdict=None):
     identity, review_sha = request["candidate_id"], request["review_sha256"]
     approval = _payload({"schema": promotion.APPROVAL_SCHEMA, "decision": "approved", "review_sha256": review_sha})
-    names = [identity + "." + suffix + ".json" for suffix in ("review", "decision", "approval")]
+    stem = promotion.broker_record_stem(identity, common)
+    names = [stem + "." + suffix + ".json" for suffix in ("review", "decision", "approval")]
     with cycle._output_directory(inbox, "scope review inbox") as directory:
         fcntl.flock(directory, fcntl.LOCK_EX)
         check()
