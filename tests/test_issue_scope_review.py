@@ -171,7 +171,7 @@ class ScopeReviewTests(unittest.TestCase):
         reviewer.write_text(f"#!{sys.executable}\n" + """
 import json, os, sys
 from pathlib import Path
-assert sys.argv[1:5] == ['--ask-for-approval', 'never', 'exec', '--model']
+assert sys.argv[1:5] == ['exec', '-c', 'approval_policy="never"', '--model']
 assert sys.argv[sys.argv.index('--sandbox') + 1] == 'read-only'
 assert {'shell_tool', 'apps', 'plugins', 'hooks'} <= set(sys.argv)
 assert not ({'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'} & os.environ.keys())

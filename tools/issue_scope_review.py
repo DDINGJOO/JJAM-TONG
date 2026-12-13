@@ -90,7 +90,7 @@ def _reviewer(codex, model, request, timeout):
         directory = Path(scratch).resolve()
         schema_path, result_path = directory / "verdict-schema.json", directory / "verdict.json"
         schema_path.write_bytes(_payload(schema))
-        argv = [str(codex), "--ask-for-approval", "never", "exec", "--model", model, "--sandbox", "read-only",
+        argv = [str(codex), "exec", "-c", 'approval_policy="never"', "--model", model, "--sandbox", "read-only",
                 "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
                 "--disable", "apps", "--disable", "plugins", "--disable", "hooks", "--disable", "multi_agent",
                 "--disable", "shell_tool", "-c", 'web_search="disabled"', "-c", 'model_reasoning_effort="xhigh"',
