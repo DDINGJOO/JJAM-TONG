@@ -118,6 +118,27 @@ class DispatchTests(unittest.TestCase):
     def git(self, *args, cwd=None):
         return subprocess.check_output(["git", *args], cwd=cwd or self.source, text=True, stderr=subprocess.PIPE)
 
+    def test_literal_files_require_regular_entries_in_the_pinned_tree(self):
+        oid = self.git("rev-parse", f"{self.base}:{FIRST_PATH}").strip()
+        self.assertEqual(automation.dispatch.verify_literal_files(self.source, [FIRST_PATH], self.base),
+                         {FIRST_PATH: {"mode": "100644", "oid": oid}})
+        for path in ("gateway/contracts", "gateway/contracts/missing.json", "gateway/contracts/*.json"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "regular file"):
+                automation.dispatch.verify_literal_files(self.source, [path], self.base)
+
+    def test_existing_file_scope_cannot_be_reinterpreted_as_directory(self):
+        workspace = self.fixture / "detached worktree"
+        self.git("worktree", "add", "--detach", str(workspace), self.base)
+        file_scope = workspace / FIRST_PATH
+        file_scope.unlink()
+        file_scope.mkdir()
+        (file_scope / "child.json").write_text("{}\n")
+        self.git("add", "--all", cwd=workspace)
+        with self.assertRaisesRegex(ValueError, "outside authorized scopes"):
+            automation.dispatch.verify_changes(workspace, [FIRST_PATH], self.base)
+        self.assertEqual(automation.dispatch.verify_changes(workspace, ["gateway/contracts"], self.base),
+                         (FIRST_PATH, f"{FIRST_PATH}/child.json"))
+
     def config(self, scopes=None, worker_paths=None, **overrides):
         config = {"schema": automation.SCHEMA, "repository_owner": "sample-org", "repository_name": "sample-project",
                   "gh_account": "sample-coordinator", "source_root": str(self.source), "state_dir": str(self.state_dir),

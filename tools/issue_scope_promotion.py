@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 if __package__:
     from . import issue_automation as automation
@@ -22,6 +23,12 @@ else:
 REVIEW_SCHEMA = "jjamtong.issue-automation.scope-review.v1"
 APPROVAL_SCHEMA = "jjamtong.issue-automation.scope-approval.v1"
 CANDIDATE_SCHEMA = "jjamtong.issue-automation.scope-candidate.v1"
+CATALOG_SCHEMA = "jjamtong.issue-automation.scope-review-catalog.v1"
+BROKER_DECISION_SCHEMA = "jjamtong.issue-automation.scope-review-decision.v1"
+CATALOG_FIELDS = {"schema", "repository", "entries"}
+CATALOG_ENTRY_FIELDS = {"issue", "issue_id", "issue_sha256", "paths", "acceptance", "verification"}
+VERDICT_FIELDS = {"candidate_id", "review_sha256", "verdict", "reason"}
+SCOPE_SLOT_SECONDS = 900
 REVIEW_FIELDS = {"schema", "repository", "profile", "handoff_id", "issue", "issue_id", "issue_sha256",
                  "base_ref", "base", "paths", "evidence"}
 APPROVAL_FIELDS = {"schema", "decision", "review_sha256"}
@@ -133,6 +140,61 @@ def _candidate_context(config, profile):
             "repository": (config["repository_owner"] + "/" + config["repository_name"]).casefold(),
             "gh_account": config["gh_account"].casefold(), "profile": str(profile),
             "roots": config["roadmap_root_issue_numbers"], "base_ref": config["dispatch_base_ref"]}
+
+
+def scope_catalog(config, candidate):
+    """Read the operator-pinned catalog and return the exact eligible row, if any."""
+    path = Path(config["scope_preflight"]["review_authority"]["catalog"])
+    _require_local_inputs(config, (path,))
+    raw = _read_local(path, automation.MAX_CONFIG_BYTES)
+    catalog = _object(raw)
+    if (catalog.keys() != CATALOG_FIELDS or catalog["schema"] != CATALOG_SCHEMA
+            or catalog["repository"] != candidate["repository"] or not isinstance(catalog["entries"], list)):
+        raise ValueError("invalid local scope review catalog")
+    entries = {}
+    for entry in catalog["entries"]:
+        if (not isinstance(entry, dict) or entry.keys() != CATALOG_ENTRY_FIELDS
+                or any(type(entry[key]) is not int or not 0 < entry[key] < 2**63 for key in ("issue", "issue_id"))
+                or entry["issue"] in entries or not isinstance(entry["issue_sha256"], str)
+                or not SHA256.fullmatch(entry["issue_sha256"])
+                or any(not isinstance(entry[key], str) or not entry[key].strip() or len(entry[key]) > 2048
+                       for key in ("acceptance", "verification"))):
+            raise ValueError("invalid scope review catalog entry")
+        paths = entry["paths"]
+        normalized = [str(scope) for scope in automation.dispatch._scope_paths(paths)]
+        if paths != sorted(set(normalized)):
+            raise ValueError("scope catalog requires exact normalized path lists")
+        entries[entry["issue"]] = entry
+    entry = entries.get(candidate["issue"])
+    if entry is None or any(entry[key] != candidate[key] for key in ("issue_id", "issue_sha256")):
+        return raw, None
+    return raw, entry
+
+
+def broker_decision_binding(config, catalog_raw):
+    settings = config["scope_preflight"]
+    authority = settings["review_authority"]
+    return {"schema": BROKER_DECISION_SCHEMA, "model": authority["model"], "reviewer": authority["reviewer"],
+            "release": settings["release"], "profile_sha256": config["_raw_digest"],
+            "catalog_sha256": hashlib.sha256(catalog_raw).hexdigest()}
+
+
+def _check_broker_authority(config, review, review_raw, candidate, decision_path):
+    try:
+        catalog_raw, entry = scope_catalog(config, candidate)
+        decision = _object(_read_local(decision_path, MAX_REVIEW_BYTES))
+        expected = broker_decision_binding(config, catalog_raw)
+        expected.update(candidate_id=candidate["id"], review_sha256=hashlib.sha256(review_raw).hexdigest(), verdict="approve")
+        if (entry is None or entry["paths"] != review["paths"]
+                or review["evidence"] != automation._canonical({key: entry[key] for key in ("acceptance", "verification")})
+                or decision.keys() != expected.keys() | {"reason", "slot"}
+                or any(decision[key] != value for key, value in expected.items())
+                or not isinstance(decision["reason"], str) or not 0 < len(decision["reason"].strip()) <= 2048
+                or type(decision["slot"]) is not int or not 0 < decision["slot"] <= int(time.time())
+                or decision["slot"] % SCOPE_SLOT_SECONDS):
+            raise ValueError("scope decision is not bound to current operator authority")
+    except (OSError, ValueError) as exc:
+        raise ScopeReviewRejected("operator scope catalog or independent proof changed", reason="review_authority_changed") from exc
 
 
 def _lock_path(config, inputs):
@@ -311,7 +373,7 @@ def _confirmation(config, client, review, root, outer, candidate):
 
 
 def promote_scope(config_path, review_path, approval_path, *, apply=False, client=None, candidate_receipt_path=None,
-                  expected_profile_sha256=None):
+                  expected_profile_sha256=None, broker_decision_path=None):
     """Evaluate an explicit trusted local approval. Only apply writes a profile."""
     if approval_path is None:
         raise ValueError("scope promotion requires separate local approval")
@@ -325,6 +387,12 @@ def promote_scope(config_path, review_path, approval_path, *, apply=False, clien
     config = _validated_config(raw_profile)
     receipt_path = Path(candidate_receipt_path).expanduser().absolute() if candidate_receipt_path is not None else None
     local_inputs = inputs if receipt_path is None else (*inputs, receipt_path)
+    decision_path = Path(broker_decision_path).expanduser().absolute() if broker_decision_path is not None else None
+    if decision_path is not None:
+        authority = config.get("scope_preflight", {}).get("review_authority")
+        if authority is None or receipt_path is None:
+            raise ScopeReviewRejected("scope broker authorization is absent", reason="review_authority_changed")
+        local_inputs = (*local_inputs, decision_path, Path(authority["catalog"]))
     _require_local_inputs(config, local_inputs)
     if not config.get("roadmap_root_issue_numbers"):
         raise ValueError("scope promotion requires an isolated roadmap profile")
@@ -358,6 +426,8 @@ def promote_scope(config_path, review_path, approval_path, *, apply=False, clien
     with _lock_coordinator(lock_path) as held_lock:
         if not same_inputs():
             raise ValueError("local inputs changed before scope promotion")
+        if decision_path is not None:
+            _check_broker_authority(config, review, snapshots[1], candidate, decision_path)
         if automation.dispatch.base_commit(config["source_root"], review["base_ref"]) != review["base"]:
             raise ScopeReviewRejected("reviewed base is stale", reason="candidate_stale")
 
@@ -370,8 +440,10 @@ def promote_scope(config_path, review_path, approval_path, *, apply=False, clien
             if current != paths:
                 raise ScopeReviewRejected("review would replace an existing scope")
             return dict(result, status="already_applied")
-        payload = (automation._canonical(dict(original, task_scopes={**original["task_scopes"], number: paths}))
-                   + "\n").encode("ascii")
+        updated = dict(original, task_scopes={**original["task_scopes"], number: paths})
+        if decision_path is not None:
+            updated["task_scope_file_issues"] = sorted([*original.get("task_scope_file_issues", []), review["issue"]])
+        payload = (automation._canonical(updated) + "\n").encode("ascii")
         try:
             staged = _validated_config(payload)
         except ValueError as exc:
@@ -391,7 +463,16 @@ def promote_scope(config_path, review_path, approval_path, *, apply=False, clien
             raise ValueError("scope promotion inputs changed during confirmation")
         if not apply:
             return result
-        automation._write(profile, payload)
+        if decision_path is None:
+            automation._write(profile, payload)
+        else:
+            def verify_before_replace():
+                _check_broker_authority(config, review, snapshots[1], candidate, decision_path)
+                if (not same_inputs() or not os.path.samestat(held_lock, _lock_file(lock_path))
+                        or automation.dispatch.base_commit(config["source_root"], review["base_ref"]) != review["base"]):
+                    raise ScopeReviewRejected("scope inputs changed before publication", reason="review_authority_changed")
+
+            automation._write(profile, payload, before_replace=verify_before_replace)
         automation.dispatch._sync_directory(profile.parent)
         result["status"] = "applied"
         if expected_profile_sha256 is not None:

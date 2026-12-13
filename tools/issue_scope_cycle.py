@@ -45,7 +45,7 @@ LIMIT = automation.MAX_PM_HANDOFF_BYTES
 POINTER_SCHEMA = "jjamtong.issue-automation.current-scope-candidate.v1"
 POINTER_NAME = "current-scope-candidate.json"
 POINTER_LIMIT = 4096
-SLOT_SECONDS = 900
+SLOT_SECONDS = promotion.SCOPE_SLOT_SECONDS
 OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 POINTER_FIELDS = {"schema", "slot", "issued_at", "release", "profile", "profile_sha256",
                   "base_ref", "base", "candidate_id", "candidate_sha256"}
@@ -311,11 +311,11 @@ def read_current_candidate(config_path, receipts_dir, pointer_path, *, slot, rel
     return candidate
 
 
-def _awaiting(inbox, proposal, approval):
+def _awaiting(inbox, records):
     with dispatch._pinned_directory(inbox, "scope review inbox") as directory:
         if not _owned(os.fstat(directory)):
             raise ValueError("untrusted scope review inbox")
-        for path, status in ((proposal, "awaiting_review"), (approval, "awaiting_approval")):
+        for path, status in records:
             try:
                 metadata = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
             except FileNotFoundError:
@@ -328,13 +328,21 @@ def _awaiting(inbox, proposal, approval):
 def _apply_if_reviewed(config, profile, path, identity, inbox, client, expected_profile_sha256):
     proposal = inbox / (identity + ".review.json")
     approval = inbox / (identity + ".approval.json")
-    awaiting = _awaiting(inbox, proposal, approval)
+    decision = None
+    records = [(proposal, "awaiting_review"), (approval, "awaiting_approval")]
+    settings = config.get("scope_preflight", {})
+    if "review_authority" in settings:
+        if inbox != Path(settings["review_dir"]):
+            raise promotion.ScopeReviewRejected("scope broker inbox differs from pinned profile", reason="review_authority_changed")
+        decision = inbox / (identity + ".decision.json")
+        records.append((decision, "awaiting_broker_decision"))
+    awaiting = _awaiting(inbox, records)
     if awaiting:
         return {"ok": True, "status": awaiting}
     try:
         result = promotion.promote_scope(profile, proposal, approval, apply=True,
                                          client=client, candidate_receipt_path=path,
-                                         expected_profile_sha256=expected_profile_sha256)
+                                         expected_profile_sha256=expected_profile_sha256, broker_decision_path=decision)
     except FileNotFoundError as exc:
         lock = promotion._lock_path(config, (profile, proposal, approval, path))
         if exc.filename != str(lock):
@@ -389,7 +397,8 @@ def run_cycle(config_path, receipts_dir, *, review_dir=None, pointer_path=None, 
             _previous_pointer(prior, profile)
         result = _apply_if_reviewed(config, profile, path, identity, inbox, client, expected_profile_sha256)
     if issued_at is not None and result["status"] in (
-            "receipt_created", "receipt_reused", "awaiting_review", "awaiting_approval", "awaiting_coordinator"):
+            "receipt_created", "receipt_reused", "awaiting_review", "awaiting_approval", "awaiting_broker_decision",
+            "awaiting_coordinator"):
         _publish_pointer(pointer, slot, issued_at, profile, saved, config, release, candidate, path, payload)
         result["current_pointer"] = str(pointer)
     return dict(result, receipt=receipt)
