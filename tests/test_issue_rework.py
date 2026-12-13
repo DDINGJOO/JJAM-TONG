@@ -16,7 +16,7 @@ import issue_rework as rework
 
 
 automation = fixtures.automation
-SOURCE, SUCCESSOR, OTHER = fixtures.FIRST, fixtures.SECOND, 625
+SOURCE, SUCCESSOR, OTHER, NEXT = fixtures.FIRST, fixtures.SECOND, 625, 626
 
 
 def digest(value):
@@ -52,26 +52,249 @@ class RedispatchTests(unittest.TestCase):
         self.acknowledge()
 
     def acknowledge(self, verdict="rework", *, binding_overrides=None):
-        proof = self.source_proof
+        self.write_acknowledgement(self.source_proof, self.grant, verdict, binding_overrides)
+
+    def write_acknowledgement(self, proof, grant, verdict="rework", binding_overrides=None):
+        identity = proof["input_identity"]
         binding = {"review_id": proof["id"], "base": proof["base"], "changes_sha256": digest(proof["changes"]),
                    "terminal_evidence_sha256": proof["terminal_evidence_sha256"],
                    "worker_report_sha256": proof["worker_report_sha256"]}
         binding.update(binding_overrides or {})
         marker = self.fixture / "review-command-was-replayed"
-        decision = {"schema": "jjamtong.pm-dispatch-review-decision.v1", "id": self.identity, "binding": binding,
+        decision = {"schema": "jjamtong.pm-dispatch-review-decision.v1", "id": identity, "binding": binding,
                     "verdict": verdict, "commands": [{"argv": ["sh", "-c", f"touch {marker}"], "exit_code": 0}]}
-        self.document.write_text("Independent review for synthetic predecessor\n")
-        self.decision.write_text(json.dumps(decision, sort_keys=True, indent=2))
-        ack = {"id": self.identity, "verdict": verdict,
-               "review_sha256": hashlib.sha256(self.document.read_bytes()).hexdigest(),
-               "decision_sha256": hashlib.sha256(self.decision.read_bytes()).hexdigest()}
-        self.ack.write_text(json.dumps(ack))
-        self.grant["rework_evidence_id"] = digest({
+        document = b"Independent review for synthetic predecessor\n"
+        decision_bytes = json.dumps(decision, sort_keys=True, indent=2).encode()
+        (self.reviews / (identity + ".md")).write_bytes(document)
+        (self.reviews / (identity + ".json")).write_bytes(decision_bytes)
+        ack = {"id": identity, "verdict": verdict, "review_sha256": hashlib.sha256(document).hexdigest(),
+               "decision_sha256": hashlib.sha256(decision_bytes).hexdigest()}
+        (self.acks / (identity + ".json")).write_text(json.dumps(ack))
+        grant["rework_evidence_id"] = digest({
             "schema": "jjamtong.pm-rework-evidence.v1", "repository": proof["repository"],
-            "source_dispatch_id": self.identity, "source_review_binding": binding,
+            "source_dispatch_id": identity, "source_review_binding": binding,
             "review_sha256": ack["review_sha256"], "decision_sha256": ack["decision_sha256"],
         })
         self.assertFalse(marker.exists())
+
+    def repeat_pair(self, parent, child, proof, path):
+        grant = dict(self.grant, source_issue=parent["number"], source_issue_id=parent["id"],
+                     source_dispatch_id=proof["input_identity"], successor_issue=child["number"],
+                     successor_issue_id=child["id"], scopes=[path],
+                     successor_issue_sha256=digest({key: child[key] for key in ("number", "id", "title", "body")}))
+        self.write_acknowledgement(proof, grant)
+        return grant
+
+    def repeat_profile(self, grants, *, designated=(SUCCESSOR, NEXT), **overrides):
+        scopes = {str(SUCCESSOR): [fixtures.FIRST_PATH], str(NEXT): [fixtures.SECOND_PATH]}
+        return self.config(scopes, worker_paths={SUCCESSOR: fixtures.FIRST_PATH, NEXT: fixtures.SECOND_PATH},
+                           task_scope_rework_issues=list(designated), dispatch_rework_grants=grants,
+                           priority_issue_numbers=[SUCCESSOR, NEXT], **overrides)
+
+    def prepare_repeat(self):
+        self.config_path = self.source / ".local" / "repeat profile.json"
+        self.source_ticket = fixtures.roadmap_ticket(SOURCE, "in-review", children=1)
+        self.successor_ticket = fixtures.roadmap_ticket(SUCCESSOR, "ready", parent=SOURCE)
+        self.repeat_parent = fixtures.roadmap_ticket(OTHER, "in-review", children=1)
+        self.repeat_successor = fixtures.roadmap_ticket(NEXT, "ready", parent=OTHER)
+        original = self.config({str(OTHER): [fixtures.SECOND_PATH]}, worker_paths={OTHER: fixtures.SECOND_PATH})
+        result = automation.run(original, client=fixtures.FakeGitHub([fixtures.ticket(OTHER)]))
+        self.assertEqual((result["status"], result["issue"]), ("succeeded", OTHER))
+        self.repeat_proof = automation.read_dispatch_review(self.outer, OTHER)
+        return [self.repeat_pair(self.source_ticket, self.successor_ticket, self.source_proof, fixtures.FIRST_PATH),
+                self.repeat_pair(self.repeat_parent, self.repeat_successor, self.repeat_proof, fixtures.SECOND_PATH)]
+
+    def repeat_client(self, *, first=None, first_edge=None):
+        rows = [self.source_ticket, first or self.successor_ticket, self.repeat_parent, self.repeat_successor]
+        children = {SOURCE: [fixtures.related_ticket(SUCCESSOR, "open") if first_edge is None else first_edge],
+                    OTHER: [fixtures.related_ticket(NEXT, "open")]}
+        return fixtures.FakeGitHub(rows, children=children)
+
+    def test_repeat_grants_advance_in_priority_and_reuse_each_source_once(self):
+        grants = self.prepare_repeat()
+        config = self.repeat_profile(grants)
+        preview = automation.precheck(config, self.repeat_client())
+        self.assertEqual(preview.get("issue"), SUCCESSOR, preview)
+        self.assertFalse(self.claim.exists())
+        first = automation.run(config, client=self.repeat_client())
+        self.assertEqual((first["status"], first["issue"]), ("succeeded", SUCCESSOR))
+        original_claim = self.claim.read_bytes()
+        second = automation.run(automation.load_config(self.config_path), client=self.repeat_client())
+        self.assertEqual((second["status"], second["issue"]), ("succeeded", NEXT))
+        self.assertEqual(second["rework_exclusions"][SUCCESSOR], "already_dispatched")
+        self.assertEqual(second["dispatch"]["rework"]["source_dispatch_id"], self.repeat_proof["input_identity"])
+        self.assertEqual(self.claim.read_bytes(), original_claim)
+        self.assertEqual(automation.read_dispatch_review(self.outer, SOURCE), self.source_proof)
+        self.assertEqual(automation.read_dispatch_review(self.outer, OTHER), self.repeat_proof)
+        self.assertEqual(automation.read_dispatch_review(self.outer, NEXT)["review_state"], "pending")
+
+    def test_repeat_grant_rejects_wrong_hosted_edge_and_revision_then_advances(self):
+        grants = self.prepare_repeat()
+        foreign = dict(fixtures.related_ticket(SUCCESSOR, "open"), repository_url="https://api.github.com/repos/other/repo")
+        wrong = dict(fixtures.related_ticket(SUCCESSOR, "open"), id=8888)
+        for edge in (foreign, wrong):
+            with self.subTest(edge=edge):
+                blocked = automation.precheck(self.repeat_profile(grants[:1]), self.repeat_client(first_edge=edge))
+                self.assertEqual(blocked["pm_exclusions"][SUCCESSOR], "rework_hosted_parent_mismatch")
+                advanced = automation.precheck(self.repeat_profile(grants), self.repeat_client(first_edge=edge))
+                self.assertEqual(advanced.get("issue"), NEXT, advanced)
+        changed = dict(self.successor_ticket, body="New requirements after approval")
+        blocked = automation.precheck(self.repeat_profile(grants[:1]), self.repeat_client(first=changed))
+        self.assertEqual(blocked["pm_exclusions"][SUCCESSOR], "rework_successor_revision_changed")
+        without_first = automation.precheck(self.repeat_profile(grants[1:]), self.repeat_client(first=changed))
+        with_first = automation.precheck(self.repeat_profile(grants), self.repeat_client(first=changed))
+        self.assertEqual(with_first.get("issue"), NEXT)
+        self.assertEqual(with_first["input_identity"], without_first["input_identity"])
+        self.assertFalse(self.claim.exists())
+
+    def test_revoked_or_crashed_repeat_grant_never_falls_back_to_ordinary(self):
+        grants = self.prepare_repeat()
+        client_without_sources = fixtures.FakeGitHub([self.successor_ticket])
+        missing = automation.precheck(self.repeat_profile([]), client_without_sources)
+        self.assertEqual(missing["pm_exclusions"][SUCCESSOR], "rework_authority_missing")
+        config = self.repeat_profile(grants)
+        with patch.object(automation.dispatch, "reserve", side_effect=ValueError("stopped after durable claim")):
+            with self.assertRaisesRegex(ValueError, "durable claim"):
+                automation.run(config, client=self.repeat_client())
+        saved_claim = self.claim.read_bytes()
+        no_grant = automation.precheck(self.repeat_profile([], designated=()), client_without_sources)
+        self.assertEqual(no_grant["pm_exclusions"][SUCCESSOR], "rework_claim_requires_authority")
+        revoked = automation.run(self.repeat_profile(grants[1:]), client=self.repeat_client())
+        self.assertEqual((revoked["status"], revoked["issue"]), ("succeeded", NEXT))
+        self.assertEqual(revoked["rework_exclusions"][SUCCESSOR], "rework_claim_requires_authority")
+        self.assertEqual(self.claim.read_bytes(), saved_claim)
+        self.assertIsNone(automation.dispatch.reservation(self.outer, SUCCESSOR))
+        restored = automation.run(self.repeat_profile(grants), client=self.repeat_client())
+        self.assertEqual((restored["status"], restored["issue"]), ("succeeded", SUCCESSOR))
+        self.assertEqual(self.claim.read_bytes(), saved_claim)
+
+    def test_repeat_does_not_inherit_another_reservation_overlap(self):
+        grants = self.prepare_repeat()
+        overlapping = fixtures.roadmap_ticket(627, "in-review")
+        automation.dispatch.reserve(self.outer, overlapping["number"], "2" * 64, self.base, "3" * 64,
+                                    repository=self.source_proof["repository"], issue_id=overlapping["id"],
+                                    scopes=[fixtures.FIRST_PATH])
+        client = self.repeat_client()
+        client.observations[0].append(overlapping)
+        result = automation.run(self.repeat_profile(grants), client=client)
+        self.assertEqual((result["status"], result["issue"]), ("succeeded", NEXT))
+        self.assertEqual(result["rework_exclusions"][SUCCESSOR], "scope_owned_by_open_dispatch")
+        self.assertFalse(self.claim.exists())
+
+    def test_original_regular_file_scope_cannot_authorize_a_later_directory(self):
+        _, grant = self.prepare_repeat()
+        old_file = self.source / fixtures.SECOND_PATH
+        old_file.unlink()
+        old_file.mkdir()
+        descendant = fixtures.SECOND_PATH + "/nested.py"
+        (self.source / descendant).write_text("configured successor base file\n")
+        self.git("add", "--", fixtures.SECOND_PATH)
+        self.git("commit", "-qm", "Replace old reserved file with a directory")
+        new_base = self.git("rev-parse", "HEAD").strip()
+        self.git("update-ref", fixtures.BASE_REF, new_base)
+        repeated = dict(grant, successor_base=new_base, scopes=[descendant])
+        config = self.config({str(NEXT): [descendant]}, task_scope_rework_issues=[NEXT],
+                             dispatch_rework_grants=[repeated])
+        result = automation.precheck(config, self.repeat_client())
+        self.assertEqual(result.get("pm_exclusions", {}).get(NEXT), "rework_scope_not_contained", result)
+        legacy = {key: repeated[key] for key in rework.GRANT_FIELDS}
+        for scope in (descendant, fixtures.SECOND_PATH):
+            with self.subTest(scope=scope):
+                config = self.config({str(NEXT): [scope]}, dispatch_rework=legacy)
+                result = automation.precheck(config, self.repeat_client())
+                self.assertEqual(result.get("pm_exclusions", {}).get(NEXT), "rework_scope_not_contained", result)
+        self.assertIsNone(automation.dispatch.reservation(self.outer, NEXT))
+        self.assertEqual(automation.read_dispatch_review(self.outer, OTHER), self.repeat_proof)
+
+    def test_repeat_reobserves_the_direct_edge_before_creating_a_claim(self):
+        grants = self.prepare_repeat()
+        client = self.repeat_client()
+        original_page = client.get_page
+
+        def moving_parent(endpoint):
+            if client.queue_reads == 2 and f"/{SOURCE}/sub_issues?" in endpoint:
+                client.children[SOURCE] = [dict(fixtures.related_ticket(SUCCESSOR, "open"), id=8888)]
+            return original_page(endpoint)
+
+        client.get_page = moving_parent
+        result = automation.run(self.repeat_profile(grants), client=client)
+        self.assertEqual((result["status"], result["reason"]), ("skipped", "queue_changed"))
+        self.assertFalse(self.claim.exists())
+        self.assertIsNone(automation.dispatch.reservation(self.outer, SUCCESSOR))
+        self.assertIsNone(automation.dispatch.reservation(self.outer, NEXT))
+
+    def test_unavailable_repeat_parent_lookup_does_not_block_another_grant(self):
+        grants = self.prepare_repeat()
+        config = self.repeat_profile(grants)
+        client = self.repeat_client()
+        original_page = client.get_page
+
+        def unavailable_parent(endpoint):
+            if f"/{SOURCE}/sub_issues?" in endpoint:
+                raise ValueError("GitHub GET failed")
+            return original_page(endpoint)
+
+        client.get_page = unavailable_parent
+        result = automation.run(config, client=client)
+        self.assertEqual((result["status"], result["issue"]), ("succeeded", NEXT))
+        self.assertEqual(result["rework_exclusions"][SUCCESSOR], "rework_hosted_parent_unavailable")
+        self.assertFalse(self.claim.exists())
+        self.assertIsNone(automation.dispatch.reservation(self.outer, SUCCESSOR))
+
+    def test_repeat_tracked_launcher_denies_row_revoked_after_runner_admission(self):
+        grants = self.prepare_repeat()
+        config = self.repeat_profile(grants)
+        original_command = automation.runner._command
+        original_profile = self.config_path.read_bytes()
+        attempts = []
+
+        def revoke_at_launch(argv, timeout, deadline, cancel, registry, key, **kwargs):
+            if key == f"issue-{SUCCESSOR}:1":
+                self.assertEqual(argv[3:5], ["trusted-launch", "--rework-fence"])
+                profile = json.loads(original_profile)
+                profile["dispatch_rework_grants"] = grants[1:]
+                self.config_path.write_text(json.dumps(profile))
+                attempts.append(key)
+            return original_command(argv, timeout, deadline, cancel, registry, key, **kwargs)
+
+        with patch.object(automation.runner, "_command", side_effect=revoke_at_launch):
+            denied = automation.run(config, client=self.repeat_client())
+        self.assertEqual((denied["status"], denied["issue"]), ("failed", SUCCESSOR))
+        self.assertEqual(attempts, [f"issue-{SUCCESSOR}:1"])
+        workspace = Path(denied["dispatch"]["workspace"])
+        self.assertEqual((workspace / fixtures.FIRST_PATH).read_text(), "committed baseline\n")
+        self.assertIsNone(automation.read_dispatch_review(self.outer, SUCCESSOR))
+        self.assertEqual(automation.read_dispatch_review(self.outer, SOURCE), self.source_proof)
+        self.config_path.write_bytes(original_profile)
+        next_result = automation.run(automation.load_config(self.config_path), client=self.repeat_client())
+        self.assertEqual((next_result["status"], next_result["issue"]), ("succeeded", NEXT))
+        self.assertEqual(next_result["rework_exclusions"][SUCCESSOR], "dispatch_attempt_requires_review")
+
+    def test_repeat_launch_denies_authority_revoked_during_sealed_proof_read(self):
+        grants = self.prepare_repeat()
+        config = self.repeat_profile(grants)
+        preview = automation.precheck(config, self.repeat_client())
+        with patch.object(automation.dispatch, "reserve", side_effect=ValueError("stopped after durable claim")):
+            with self.assertRaisesRegex(ValueError, "durable claim"):
+                automation.run(config, client=self.repeat_client())
+        original_claim = self.claim.read_bytes()
+        claim = json.loads(original_claim)
+        plan = claim["plan"]
+        calls = []
+
+        def revoke_during_proof(issue):
+            proof = automation.read_dispatch_review(self.outer, issue)
+            calls.append(issue)
+            self.repeat_profile(grants[1:])
+            return proof
+
+        with self.assertRaisesRegex(rework.ReworkBlocked, "rework_authority_changed"):
+            rework.verify_launch(self.outer, rework.launch_fence(plan), preview["rework"], self.successor_ticket,
+                                 self.base, claim["successor_dispatch_id"], claim["successor_task_identity"],
+                                 revoke_during_proof, config_limit=automation.MAX_CONFIG_BYTES)
+        self.assertEqual(calls, [SOURCE])
+        self.assertEqual(self.claim.read_bytes(), original_claim)
+        self.assertEqual(automation.read_dispatch_review(self.outer, SOURCE), self.source_proof)
 
     def profile(self, *, grant=True, successor_scopes=None):
         scopes = {str(SOURCE): ["gateway/contracts"], str(SUCCESSOR): successor_scopes or [fixtures.FIRST_PATH],

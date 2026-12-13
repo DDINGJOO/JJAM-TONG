@@ -37,6 +37,7 @@ SCOPE_PREFLIGHT_FIELDS = {"receipts_dir", "review_dir", "current_pointer", "rele
 SCOPE_REVIEW_AUTHORITY_FIELDS = {"catalog", "reviewer", "model"}
 MAX_PM_HANDOFF_BYTES, MAX_PM_HANDOFF_REFS = 16 * 1024, 20
 MAX_ROADMAP_ROOTS, MAX_ROADMAP_NODES, MAX_ROADMAP_PAGES = 16, 128, 48
+MAX_REWORK_PARENT_PAGES = 4
 DEFAULT_MAX_FILES, DEFAULT_MAX_BYTES, DEFAULT_MAX_GH_BYTES, DEFAULT_MAX_PAGES = 10_000, 64 * 1024 * 1024, 4 * 1024 * 1024, 100
 DEFAULT_MAX_SCOPE_PATHS, DEFAULT_MAX_SCOPE_FILES, DEFAULT_MAX_SCOPE_BYTES = 128, 10_000, 64 * 1024 * 1024
 SUPERVISION_HEADER = b"TRUSTED CALLER SUPERVISION JSON (your enclosing execution, not another worker):\n"
@@ -131,12 +132,13 @@ def load_config(path):
                     or any(not isinstance(item, str) or not item or "\0" in item for item in authority.values())
                     or not all(Path(authority[key]).is_absolute() for key in ("catalog", "reviewer"))):
                 _fail("scope preflight requires an exact local catalog, reviewer executable and model")
-    if "dispatch_rework" in value:
-        from issue_rework import validate_grant
+    if {"dispatch_rework", "task_scope_rework_issues", "dispatch_rework_grants"} & value.keys():
+        from issue_rework import validate_grants
 
         # The opt-in grant and its scopes must have one unambiguous interpretation.
         dispatch._decode_record(raw, "rework profile")
-        validate_grant(value)
+        validate_grants(value)
+        value["_profile_path"] = str(Path(path).expanduser().absolute())
     value["_raw_digest"] = hashlib.sha256(raw).hexdigest()
     return value
 
@@ -573,9 +575,10 @@ def _task(config, issue, snapshot):
         "task_scope_max_files": config["task_scope_max_files"], "task_scope_max_bytes": config["task_scope_max_bytes"],
     }
     if "rework" in snapshot:
-        from issue_rework import launch_fence, launch_plan
+        from issue_rework import grants, launch_fence, launch_plan
 
-        snapshot = dict(snapshot, rework_fence=launch_fence(launch_plan(config)))
+        plan = launch_plan(config, grants(config)[issue["number"]])
+        snapshot = dict(snapshot, rework_fence=launch_fence(plan))
     material = {"issue": issue_input, "prompt_sha256": hashlib.sha256(prompt).hexdigest(), "config_sha256": revision, "argv": config["coordinator_argv"], "declaration": declaration, "trusted_context": trusted_context, "source": snapshot}
     input_identity = _digest(material)
     prompt_path = Path(config["state_dir"]) / "issue-automation" / "inputs" / (input_identity + ".txt")
@@ -835,8 +838,8 @@ def _dispatch_reservations(config, state, open_issues):
     return reservations, None
 
 
-def _rework_lineage(config, outer, grant, reservations, open_issues, issue, scopes, base):
-    from issue_rework import ReworkBlocked, verify_evidence
+def _rework_lineage(config, client, outer, grant, reservations, open_issues, issue, scopes, base):
+    from issue_rework import ReworkBlocked, is_repeat, launch_plan, verify_authority, verify_evidence
 
     number = grant["source_issue"]
     source, saved = open_issues.get(number), reservations.get(number)
@@ -852,14 +855,56 @@ def _rework_lineage(config, outer, grant, reservations, open_issues, issue, scop
     if (_statuses(source) not in (["status:ready"], ["status:backlog"], ["status:in-review"])
             or set(_dispatch_assignees(source)) - {config["gh_account"].casefold()}):
         raise ReworkBlocked("rework_source_status_or_owner_changed")
-    owned = tuple(map(Path, saved["scopes"]))
-    if any(not any(path == parent or parent in path.parents for parent in owned) for path in map(Path, scopes)):
+    owned = set(map(Path, saved["scopes"]))
+    requested = set(map(Path, scopes))
+    try:
+        source_files = dispatch._base_regular_files(config["source_root"], sorted(owned), saved["base"])
+        exact = requested.intersection(source_files)
+        successor_files = dispatch._base_regular_files(config["source_root"], sorted(exact), base) if exact else {}
+    except ValueError as exc:
+        raise ReworkBlocked("rework_source_scope_unavailable") from exc
+    prefixes = owned.difference(source_files)
+    if any(path not in successor_files and path not in prefixes and prefixes.isdisjoint(path.parents)
+           for path in requested):
         raise ReworkBlocked("rework_scope_not_contained")
+    if is_repeat(grant):
+        from issue_scope_promotion import issue_revision
+
+        if source["id"] != grant["source_issue_id"]:
+            raise ReworkBlocked("rework_lineage_mismatch")
+        if issue_revision(issue) != grant["successor_issue_sha256"]:
+            raise ReworkBlocked("rework_successor_revision_changed")
+        parent = issue.get("parent_issue_url")
+        if not isinstance(parent, str) or parent.casefold() != f"{repository}/issues/{number}":
+            raise ReworkBlocked("rework_hosted_parent_mismatch")
+        remaining = min(config["max_pages"], MAX_REWORK_PARENT_PAGES)
+        budget = dict(config, max_pages=remaining + 1)
+
+        def before_page():
+            nonlocal remaining
+            if not remaining:
+                raise ReworkBlocked("rework_hosted_parent_lookup_limit")
+            remaining -= 1
+
+        try:
+            rows = _sub_issues(client, budget, source, strict=True, before_page=before_page)
+        except ReworkBlocked:
+            raise
+        except ValueError as exc:
+            raise ReworkBlocked("rework_hosted_parent_unavailable") from exc
+        if rows is None:
+            raise ReworkBlocked("rework_hosted_parent_incomplete")
+        if not any(row["number"] == issue["number"] and row["id"] == issue["id"]
+                   and row["repository_url"].casefold() == repository and row["state"] == "open" for row in rows):
+            raise ReworkBlocked("rework_hosted_parent_mismatch")
+        verify_authority(launch_plan(config, grant), MAX_CONFIG_BYTES)
     return verify_evidence(grant, lambda: read_dispatch_review(outer, number))
 
 
 def _check_dispatch(config, client, state, issues, *, include_scope_proof=False):
     """Read-only PM decision. One local reservation fences each approved ticket."""
+    from issue_rework import ReworkBlocked, check_claim, claim_record, grants, is_repeat, launch_plan, successor_claims
+
     outer = Path(config["state_dir"]) / "issue-automation"
     open_issues = {issue["number"]: issue for issue in _open_queue(issues)}
     reservations, recovery = _dispatch_reservations(config, state, open_issues)
@@ -879,13 +924,35 @@ def _check_dispatch(config, client, state, issues, *, include_scope_proof=False)
 
     priorities = {number: index for index, number in enumerate(config["priority_issue_numbers"])}
     candidates = sorted(open_issues.values(), key=lambda item: (priorities.get(item["number"], len(priorities)), item["number"]))
-    grant = config.get("dispatch_rework")
+    configured_grants = grants(config)
+    designated = set(config.get("task_scope_rework_issues", ()))
+    claimed = successor_claims(outer)
+    for number in designated:
+        if number not in open_issues:
+            reasons[number] = "rework_successor_not_open"
+        elif number not in configured_grants and number not in claimed:
+            reasons.setdefault(number, "rework_authority_missing")
+
+    def rework_exclusions():
+        numbers = [number for number in sorted(designated | claimed.keys()) if number in reasons]
+        excluded = {number: reasons[number] for number in numbers[:MAX_PM_HANDOFF_REFS]}
+        return {"rework_exclusions": excluded} if excluded else {}
+
     def consider(ordered, paths=None, before_page=None):
         verified_links = {}
         for issue in ordered:
             number = issue["number"]
             if number in reasons:
                 continue
+            grant = configured_grants.get(number)
+            repeat = grant is not None and is_repeat(grant)
+            if number in claimed:
+                if not repeat:
+                    reasons[number] = "rework_claim_requires_authority"
+                    continue
+                if claimed[number] != grant["source_dispatch_id"]:
+                    reasons[number] = "rework_claim_conflict"
+                    continue
             if str(number) not in config["task_scopes"]:
                 reasons[number] = "scope_not_approved"
                 continue
@@ -893,11 +960,13 @@ def _check_dispatch(config, client, state, issues, *, include_scope_proof=False)
                 reasons[number] = "previous_attempt_requires_review"
                 continue
             scopes, _ = _task_scopes(config, issue)
-            rework = grant is not None and number == grant["successor_issue"]
-            if rework and "issue-" + str(number) in state["tasks"]:
+            if repeat and scopes != grant["scopes"]:
+                reasons[number] = "rework_scope_approval_changed"
+                continue
+            if grant is not None and "issue-" + str(number) in state["tasks"]:
                 reasons[number] = "rework_successor_already_attempted"
                 continue
-            inherited_owner = grant["source_issue"] if rework else None
+            inherited_owner = grant["source_issue"] if grant is not None else None
             other_paths = (path for owner, owned_paths in reserved_scopes.items()
                            if owner not in (number, inherited_owner) for path in owned_paths)
             if any(owned == requested or owned in requested.parents or requested in owned.parents
@@ -911,7 +980,7 @@ def _check_dispatch(config, client, state, issues, *, include_scope_proof=False)
             base = dispatch.base_commit(config["source_root"], config["dispatch_base_ref"])
             try:
                 dispatch.verify_base_scopes(config["source_root"], scopes, base, **_dispatch_limits(config))
-                if number in config.get("task_scope_file_issues", ()):
+                if repeat or number in config.get("task_scope_file_issues", ()):
                     dispatch.verify_literal_files(config["source_root"], scopes, base)
             except ValueError:
                 reasons[number] = "scope_not_supported_at_base"
@@ -923,19 +992,17 @@ def _check_dispatch(config, client, state, issues, *, include_scope_proof=False)
                 evidence.append(ancestry)
             prerequisite_proof = _digest(evidence)
             snapshot = {"head": base, "scopes": scopes, "prerequisite_sha256": prerequisite_proof}
-            if rework:
-                from issue_rework import ReworkBlocked, check_claim, claim_record, launch_plan
-
+            if grant is not None:
                 try:
-                    snapshot["rework"] = _rework_lineage(config, outer, grant, reservations, open_issues, issue, scopes, base)
+                    snapshot["rework"] = _rework_lineage(config, client, outer, grant, reservations, open_issues, issue, scopes, base)
                 except ReworkBlocked as exc:
                     reasons[number] = str(exc)
                     continue
             prepared = _task(config, issue, snapshot)
             task, identity, issue_input, _ = prepared
-            if rework:
+            if grant is not None:
                 try:
-                    check_claim(outer, claim_record(snapshot["rework"], launch_plan(config), issue_input, base,
+                    check_claim(outer, claim_record(snapshot["rework"], launch_plan(config, grant), issue_input, base,
                                                     identity, runner.identity(task)))
                 except ReworkBlocked as exc:
                     reasons[number] = str(exc)
@@ -960,8 +1027,9 @@ def _check_dispatch(config, client, state, issues, *, include_scope_proof=False)
                 decision["scope_prerequisite_sha256"] = _digest(evidence[:2])
             if ancestry is not None:
                 decision["roadmap_ancestry"] = ancestry
-            if rework:
+            if grant is not None:
                 decision["rework"] = snapshot["rework"]
+            decision.update(rework_exclusions())
             return decision, issues, prepared
 
     ordinary = consider(filter(_ready, candidates))
@@ -990,6 +1058,9 @@ def _check_dispatch(config, client, state, issues, *, include_scope_proof=False)
             return fallback
         supplemental["roadmap"] = _roadmap_review(config, leaves, blocked, reasons, open_issues, topology)
 
+    for number in designated:
+        reasons.setdefault(number, "rework_successor_not_dispatchable")
+    supplemental.update(rework_exclusions())
     if pending or held:
         return {"ok": True, "status": "skipped", "reason": "dispatch_recovery_required",
                 "issue": min(set(pending) | held), "pm_exclusions": reasons, **supplemental}, issues, None
@@ -1242,7 +1313,7 @@ def _verified_launch_context(prompt_path, *, rework_fence=None, command=None):
             _fail("trusted launch rework does not match reservation")
         verify_launch(outer_state, rework_fence, execution["rework"], {"number": saved["issue"], "id": saved["issue_id"]},
                       saved["base"], saved["input_identity"], saved["task_identity"],
-                      lambda source: read_dispatch_review(outer_state, source))
+                      lambda source: read_dispatch_review(outer_state, source), config_limit=MAX_CONFIG_BYTES)
     return payload
 
 
@@ -1404,6 +1475,8 @@ def run(config, dry_run=False, client=None, *, verify_profile=None):
                     review["roadmap_ancestry"] = checked["roadmap_ancestry"]
                 if "rework" in checked:
                     review["rework"] = checked["rework"]
+                if "rework_exclusions" in checked:
+                    review["exclusions"] = checked["rework_exclusions"]
             receipt = _write_pm_review_handoff(config, outer_state, current, review)
             checked["pm_review"] = dict(receipt, reason=review["reason"], candidate=review["candidate"])
         if not isolated and checked["status"] == "ready":
@@ -1434,11 +1507,11 @@ def run(config, dry_run=False, client=None, *, verify_profile=None):
         lineage = checked.get("rework")
         if isolated:
             if lineage is not None:
-                from issue_rework import ReworkBlocked, claim_record, launch_fence, launch_plan, persist_claim
-                from issue_rework import verify_evidence, verify_launch
+                from issue_rework import ReworkBlocked, claim_record, grants, launch_fence, launch_plan, persist_claim
+                from issue_rework import verify_authority, verify_evidence, verify_launch
 
-                grant = config["dispatch_rework"]
-                plan = launch_plan(config)
+                grant = grants(config)[issue_input["number"]]
+                plan = launch_plan(config, grant)
                 fence = launch_fence(plan)
                 task_identity = runner.identity(task)
 
@@ -1447,8 +1520,10 @@ def run(config, dry_run=False, client=None, *, verify_profile=None):
                         verify_profile()
                     if require_claim:
                         verify_launch(outer_state, fence, lineage, issue_input, checked["dispatch_base"], identity,
-                                      task_identity, lambda source: read_dispatch_review(outer_state, source))
+                                      task_identity, lambda source: read_dispatch_review(outer_state, source),
+                                      config_limit=MAX_CONFIG_BYTES)
                         return
+                    verify_authority(plan, MAX_CONFIG_BYTES)
                     base = dispatch.base_commit(config["source_root"], config["dispatch_base_ref"])
                     if base != grant["successor_base"]:
                         raise ReworkBlocked("rework_lineage_mismatch")
@@ -1501,6 +1576,8 @@ def run(config, dry_run=False, client=None, *, verify_profile=None):
         if isolated:
             outcome["pm_review"] = checked["pm_review"]
             outcome["dispatch"] = supervision["dispatch"]
+            if "rework_exclusions" in checked:
+                outcome["rework_exclusions"] = checked["rework_exclusions"]
             if record.get("state") == "succeeded":
                 proof = read_dispatch_review(outer_state, checked["issue"])
                 if proof is None:
@@ -1593,7 +1670,7 @@ def main(argv=None):
         elif not args.dry_run and "scope_preflight" in config:
             scope_preflight, config, verify_profile = _run_scope_preflight(args.config, config)
             value = run(config, verify_profile=verify_profile)
-        elif not args.dry_run and "dispatch_rework" in config:
+        elif not args.dry_run and "_profile_path" in config:
             profile = Path(args.config).absolute()
 
             def verify_profile():
