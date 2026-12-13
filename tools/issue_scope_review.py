@@ -93,7 +93,8 @@ def _reviewer(codex, model, request, timeout):
         argv = [str(codex), "exec", "-c", 'approval_policy="never"', "--model", model, "--sandbox", "read-only",
                 "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
                 "--disable", "apps", "--disable", "plugins", "--disable", "hooks", "--disable", "multi_agent",
-                "--disable", "shell_tool", "-c", 'web_search="disabled"', "-c", 'model_reasoning_effort="xhigh"',
+                "--disable", "multi_agent_v2", "--disable", "shell_tool", "-c", "agents.enabled=false",
+                "-c", 'web_search="disabled"', "-c", 'model_reasoning_effort="xhigh"',
                 "--output-schema", str(schema_path),
                 "--output-last-message", str(result_path), "-"]
         env = {key: value for key, value in os.environ.items() if key in REVIEWER_ENV}

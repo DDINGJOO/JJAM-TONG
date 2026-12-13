@@ -230,7 +230,13 @@ import json, os, sys
 from pathlib import Path
 assert sys.argv[1:5] == ['exec', '-c', 'approval_policy="never"', '--model']
 assert sys.argv[sys.argv.index('--sandbox') + 1] == 'read-only'
-assert {'shell_tool', 'apps', 'plugins', 'hooks'} <= set(sys.argv)
+assert {arg for flag, arg in zip(sys.argv, sys.argv[1:]) if flag == '--disable'} == {
+    'apps', 'plugins', 'hooks', 'multi_agent', 'multi_agent_v2', 'shell_tool',
+}
+assert {arg for flag, arg in zip(sys.argv, sys.argv[1:]) if flag == '-c'} == {
+    'approval_policy="never"', 'agents.enabled=false', 'web_search="disabled"', 'model_reasoning_effort="xhigh"',
+}
+assert {'--ignore-user-config', '--ignore-rules', '--output-schema'} <= set(sys.argv)
 assert not ({'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'} & os.environ.keys())
 assert Path.cwd() != Path(__file__).parent
 assert not (Path.cwd() / '.git').exists()
