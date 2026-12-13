@@ -22,4 +22,6 @@
 
 사용자 질문을 [BDD 원본](../requirements/README.md)과 작업 이슈에 연결하고, 대안은 [설계 토론](../DISCUSSIONS.md), 선택은 [ADR](../decisions/0001-reconciliation-baseline.md), 실제 판정은 [실험 결과](../experiments/HYBRID-RESULTS.md)에서 확인한다. 예를 들어 관계 자동 갱신은 [S03 #10](https://github.com/DDINGJOO/JJAM-TONG/issues/10) → [비교 실험 S10 #34](https://github.com/DDINGJOO/JJAM-TONG/issues/34) → ADR 0001 → 결과와 [PR #39](https://github.com/DDINGJOO/JJAM-TONG/pull/39)로 이어진다. 제한된 실험이 통과했더라도 제품 BDD 전체를 검증한 것으로 판단하지 않는다.
 
+SRE 분석 초안의 합성 예제는 요청 지연을 실행 당시 빌드의 코드와 대조하고, 업무 저장과 비동기 알림의 결과를 각각 확인한다. 구간의 중첩 시간과 CPU 미측정, 수집 공백의 표시 방법도 다룬다. [BDD-SRE-001~004](../../specs/features/05-sre-analysis.feature) · [태스크 #18](https://github.com/DDINGJOO/JJAM-TONG/issues/18)
+
 상세 명세·결정·결과의 원본은 저장소 문서이고, 작업 상태의 기준은 [GitHub Issues](https://github.com/DDINGJOO/JJAM-TONG/issues)다. 위키는 이를 연결하는 입구다. [위키 원본과 발행 방법](README.md)에서 갱신 규칙을 확인한다.
