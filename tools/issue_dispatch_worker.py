@@ -34,10 +34,17 @@ def run(config_path):
     env = {key: value for key, value in os.environ.items()
            if key not in {"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"}}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    command = ["codex", "exec", "-c", 'approval_policy="never"', "--ephemeral", "--sandbox", "workspace-write",
-               "--disable", "hooks", "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="xhigh"',
-               "-c", "sandbox_workspace_write.network_access=false",
-               "--cd", str(workspace), "--output-last-message", str(inputs / (identity + ".last.md")), "-"]
+    # Ignore personal connector settings while retaining Codex account authentication.
+    command = [
+        "codex", "exec", "-c", 'approval_policy="never"',
+        "--ephemeral", "--ignore-user-config", "--ignore-rules", "--sandbox", "workspace-write",
+        "--disable", "apps", "--disable", "plugins", "--disable", "hooks",
+        "--disable", "multi_agent", "--disable", "multi_agent_v2", "--enable", "shell_tool",
+        "-c", "agents.enabled=false", "-c", 'web_search="disabled"',
+        "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="xhigh"',
+        "-c", "sandbox_workspace_write.network_access=false",
+        "--cd", str(workspace), "--output-last-message", str(inputs / (identity + ".last.md")), "-",
+    ]
     with (inputs / (identity + ".log")).open("xb") as log:
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
                               cwd=workspace, env=env) as worker:
