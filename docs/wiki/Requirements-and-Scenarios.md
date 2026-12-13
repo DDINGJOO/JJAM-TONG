@@ -20,6 +20,15 @@
 | 느린 요청과 노드 이벤트가 가까운 시각에 발생함 | 요청이 관측된 Pod와 노드 배치 근거를 조회하고 관계 미확인과 권한 제한을 구분 | [BDD-INF-003](../../specs/features/06-infrastructure.feature), [합성 모델 검증](../requirements/EVIDENCE-MODEL.md#배포실행인프라-근거-검증), [#266](https://github.com/DDINGJOO/JJAM-TONG/issues/266) |
 | 자산 소유자가 바뀌거나 재배포 전후로 보안 이벤트가 수집됨 | 당시 소유권과 배포·자산 관계를 확인하고 허용된 보안 근거를 조회 | [CMDB](../../specs/features/07-cmdb.feature), [보안](../../specs/features/08-security.feature), [S07 #24](https://github.com/DDINGJOO/JJAM-TONG/issues/24), [S08 #27](https://github.com/DDINGJOO/JJAM-TONG/issues/27), [T15 #28](https://github.com/DDINGJOO/JJAM-TONG/issues/28) |
 
+## 배포가 겹칠 때의 요청과 빌드 조회
+
+서비스 신뢰성 엔지니어(SRE)는 “배포가 겹치는 동안 이 요청은 어느 빌드에서 처리됐는가?”를 묻는다. 같은 시각에 유효한 두 배포의 빌드가 다르면, 관측 근거가 있는 요청을 각각 해당 실행 인스턴스와 배포 리비전 및 빌드에 연결한다. 배포 연결을 뒤늦게 확보해도 실행 근거가 없는 요청의 연결은 미확인으로 남긴다. 수집 실패를 표시하려면 별도 근거가 필요하다. [BDD-INF-007](../../specs/features/06-infrastructure.feature) · [상위 반례 검토 #22](https://github.com/DDINGJOO/JJAM-TONG/issues/22) · [보완 #271](https://github.com/DDINGJOO/JJAM-TONG/issues/271)
+
+- **사람 화면**에서는 서비스와 환경을 고르고 해당 시각의 요청에서 실행 인스턴스, 배포, 빌드, 원본 근거 순으로 이동할 수 있어야 한다. 실행 근거를 확인하지 못한 요청과 조회 상한으로 일부만 표시된 후보 목록을 구분할 수 있어야 한다.
+- **에이전트 조회**에서는 조사할 요청의 발생 시각(`validAt`), 어느 시각까지 확보한 근거를 쓸지 정하는 조회 기준, 개별 관계 주장을 확보한 시각(`knownAt`)을 구분한다. 허용된 후보가 정확히 두 개면 상한 2에서 두 근거를 모두 반환한다(`MATCH`). 세 개면 두 근거와 부분 결과 상태 및 이유(`PARTIAL`/`QUERY_LIMIT`)를 반환한다. 권한 밖 근거의 식별자나 개수는 공개하지 않는다. [BDD-INF-008](../../specs/features/06-infrastructure.feature) · [합성 모델의 배포·실행 검증](../requirements/EVIDENCE-MODEL.md#배포실행인프라-근거-검증)
+
+같은 조회 조건과 권한 범위에서 남은 근거를 이어서 조회하는 동작은 제품 요구로 남긴다. 후속 페이지의 요청 형식, 공급원 간 시계 오차의 허용 범위, 근거 보존 기간은 미결이다. 실제 공급자 수집과 화면 탐색은 제품 검증 항목이다. [근거 시간 모델](../requirements/EVIDENCE-MODEL.md) · [설계 토론](../DISCUSSIONS.md)
+
 ## 재배포 전후의 보안 근거 조회
 
 보안 담당자가 “이 이벤트는 어느 배포 리비전과 자산에 연결되며 어떤 근거로 확인할 수 있는가?”를 묻는다. 이벤트 발생 시각에 유효한 서비스·불변 배포 리비전·자산 관계를 찾고, 리소스의 공급원과 계정·리전 등 원본 범위, 원본 ID, 생성 세대를 대조한다. 합성 사례에서는 배포 교체 경계, 같은 원본 ID의 다른 리소스, 플랫폼이 뒤늦게 알게 된 이벤트의 연결 결과를 확인한다. [BDD-SEC-001~003](../../specs/features/08-security.feature) · [근거의 식별과 시간 모델](../requirements/EVIDENCE-MODEL.md)
