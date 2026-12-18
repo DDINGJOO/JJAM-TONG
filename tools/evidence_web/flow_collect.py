@@ -177,6 +177,59 @@ def _fingerprint(value):
     return value
 
 
+def reconstruct_collection(source_path, requests_path, destination, collection_pin,
+                           source_pin, log_pin, build_pin, *, allowed_inputs=None):
+    """Recreate only a canonical, complete collect document in a private directory.
+
+    The caller supplies independent pins and current (path, digest) grants.
+    Reuse the same destination after a lost acknowledgement. No overwrite or
+    promotion to the active store is performed.
+    """
+    from .flow_store import FlowStore, _canonical
+
+    try:
+        if (not isinstance(allowed_inputs, (set, frozenset))
+                or (source_path, source_pin) not in allowed_inputs
+                or (requests_path, log_pin) not in allowed_inputs):
+            return dict(status="restricted")
+        for pin in (collection_pin, source_pin, log_pin, build_pin):
+            _fingerprint(pin)
+        target = FlowStore(destination)
+        paths = (Path(source_path), Path(requests_path), target.path)
+        if len({path.resolve() for path in paths}) != 3 or target.path.is_symlink():
+            return dict(status="conflict")
+        source = _read(source_path, 64 * 1024)
+        if sha256(source).hexdigest() != source_pin:
+            return dict(status="source-mismatch")
+        identity = _source_identity(source)
+        if digest(identity) != build_pin:
+            return dict(status="different-build")
+        log = _read(requests_path, 512 * 1024)
+        if sha256(log).hexdigest() != log_pin:
+            return dict(status="log-mismatch")
+        evidence = _summarize(source, log, identity)
+        if evidence["status"] != "matched":
+            return dict(status="incomplete", coverage=evidence["status"])
+        raw = _canonical("collect", None, evidence)
+        if sha256(raw).hexdigest() != collection_pin:
+            return dict(status="collection-mismatch")
+    except (OSError, _UnavailableInput):
+        return dict(status="read-error")
+    except (ValueError, TypeError, RuntimeError):
+        return dict(status="invalid-input")
+
+    try:
+        if not target.path.exists():
+            target._publish(raw)
+        if target.path.lstat().st_nlink != 1 or target._private_bytes() != raw:
+            return dict(status="conflict")
+    except ValueError:
+        return dict(status="conflict")
+    except OSError:
+        return dict(status="retry-required")
+    return dict(status="restored", collectionSha256=collection_pin)
+
+
 def _baseline(raw, pin, refresh_pin):
     """Recover only a complete collection from a trusted recorded analysis."""
     if sha256(raw).hexdigest() != pin:

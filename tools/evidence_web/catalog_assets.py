@@ -997,3 +997,92 @@ def query_ownership_dispute(delta, *, organization, environment, resource, asset
     if pairs:
         return dict(result, status="partial", reason="earlier_source_unknown")
     return dict(result, status="no_new_dispute", reason="same_owner" if late else "no_late_claims")
+
+
+@dataclass(frozen=True)
+class AssetRetraction:
+    """A publisher withdraws its own declared mapping revision, not the asset."""
+    organization: str
+    environment: str
+    service: str
+    deployment: str
+    resource: Tuple[str, str, str]
+    source: str
+    catalog_revision: str
+    mapping_revision: str
+    collected_at: int
+
+
+def query_asset_retractions(claims, retractions, *, organization, environment, resource,
+                            service, deployment, valid_at, known_at, asset_grants,
+                            source_grants, expected_sources):
+    """Replay one declared link at valid_at with knowledge through known_at.
+
+    The caller supplies complete histories for the selected publishers, or None
+    for an unavailable feed. An empty iterable means a successful empty read.
+    Source grants cover (organization, environment, publisher). The publisher's
+    identity comes from the trusted adapter, never from a proposed target.
+    """
+    missing = [name for name, feed in (("claims", claims), ("retractions", retractions))
+               if feed is None]
+    if missing:
+        return dict(status="unknown", reason="missing_inventory", missing=missing)
+    if (not all(map(_present, (organization, environment, service, deployment)))
+            or not _identified(resource) or not _valid_sources(expected_sources)):
+        return dict(status="unknown", reason="missing_scope")
+    if (not isinstance(asset_grants, (set, frozenset))
+            or (organization, environment, resource) not in asset_grants
+            or not isinstance(source_grants, (set, frozenset))
+            or any((organization, environment, source) not in source_grants
+                   for source in expected_sources)):
+        return dict(status="restricted")
+    if type(valid_at) is not int or type(known_at) is not int:
+        return dict(status="unknown", reason="missing_time")
+
+    scope = (organization, environment, service, deployment, resource)
+    withdrawn = {}
+    declarations = []
+    for feed, record_type in ((retractions, AssetRetraction), (claims, AssetClaim)):
+        for row in feed:
+            if not isinstance(row, record_type):
+                return dict(status="partial", reason="invalid_history")
+            if (row.organization, row.environment, row.service, row.deployment, row.resource) != scope:
+                continue
+            if type(row.collected_at) is not int or not _present(row.source):
+                return dict(status="partial", reason="invalid_history")
+            if row.collected_at > known_at or row.source not in expected_sources:
+                continue
+            if isinstance(row, AssetClaim):
+                if row.kind == "observed":
+                    continue
+                if (row.kind != "declared" or type(row.valid_from) is not int
+                        or type(row.valid_until) is not int or row.valid_from >= row.valid_until):
+                    return dict(status="partial", reason="invalid_mapping")
+                if not row.valid_from <= valid_at < row.valid_until:
+                    continue
+                if not isinstance(row, RevisedAssetClaim) or not _present(row.owner):
+                    return dict(status="partial", reason="incomplete_mapping")
+            key = (row.source, row.catalog_revision, row.mapping_revision)
+            if not all(map(_present, key)):
+                return dict(status="partial", reason="missing_revision")
+            if isinstance(row, AssetRetraction):
+                # Reprocessing the same withdrawal cannot move its first known time.
+                withdrawn[key] = min(row.collected_at, withdrawn.get(key, row.collected_at))
+            else:
+                declarations.append((key, row))
+
+    active, history = [], []
+    for key, claim in declarations:
+        evidence = dict(source=claim.source, collectedAt=claim.collected_at,
+                        catalogRevision=claim.catalog_revision, mappingRevision=claim.mapping_revision,
+                        owner=claim.owner, validFrom=claim.valid_from, validUntil=claim.valid_until)
+        if key in withdrawn:
+            history.append(dict(claim=evidence, retraction=dict(
+                source=claim.source, collectedAt=withdrawn[key])))
+        else:
+            active.append(evidence)
+    versions = {(e["owner"], e["catalogRevision"], e["mappingRevision"]) for e in active}
+    status = "conflict" if len(versions) > 1 else "candidate" if active else "unknown"
+    return dict(status=status, organization=organization, environment=environment,
+                service=service, deployment=deployment, resource=list(resource),
+                validAt=valid_at, knownAt=known_at, active=active, withdrawn=history)
