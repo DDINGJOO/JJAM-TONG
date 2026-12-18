@@ -5327,3 +5327,92 @@ def query_cut_retry_successor_duty(collection, *, successors_page=None, duty_shi
                            observation=page[side]["observation"], duties=duties)
     return dict(origin="synthetic", status=page["status"], investigationAt=at,
                 successorsSha256=digest(encoded), causation="unknown", recovery="unknown", **sides)
+
+
+def query_rollback_route_assets(records, observations=(), decisions=(), *, occurrence,
+                                known_at, execution_grants=(), source_grants=(), complete=False,
+                                uses=(), claims=(), use_grants=()):
+    """Compare catalog evidence for one routing decision and its observed execution.
+
+    Supply the original rollback inputs, explicit AssetUse bindings and the
+    independent catalog. A grant covers one execution, asset and incarnation.
+    A mapping describes the deployment, never actual asset use or impact.
+    """
+    from .workload_evidence import query_rollback_routing
+
+    page = query_rollback_routing(records, observations, decisions, known_at=known_at,
+                                  execution_grants=execution_grants, source_grants=source_grants,
+                                  complete=complete)
+    if not page["phases"]:
+        return dict(status=page["status"], reason=page["reason"])
+    matches = [(phase, row) for phase in page["phases"] for row in phase["requests"]
+               if row["occurrence"] == occurrence]
+    if len(matches) != 1:
+        return _gap("unique_occurrence_required")
+    phase, row = matches[0]
+    route = row["routing"]
+    if route["status"] not in ("match", "mismatch"):
+        return _gap("missing_decision")
+    at = row["occurredAt"]
+
+    def side(endpoint):
+        run = Execution(page["organization"], page["environment"], page["service"],
+                        endpoint["build"], endpoint["deployment"], tuple(endpoint["resource"]))
+        return _rollback_assets_at(run, at, known_at, uses, claims, use_grants, source_grants)
+
+    target, actual = side(route), side(phase)
+    return dict(status=page["status"] if target["status"] == actual["status"] == "complete"
+                else "partial", occurrence=occurrence, occurredAt=at, knownAt=known_at,
+                routing=route["status"], target=target, actual=actual)
+
+
+def _rollback_assets_at(run, at, cutoff, uses, claims, grants, sources):
+    gap = _gap("unverified_mapping")
+    restricted = dict(status="restricted")
+    if (not isinstance(uses, (list, tuple)) or not isinstance(claims, (list, tuple))
+            or not all(isinstance(c, AssetClaim) for c in claims)):
+        return gap
+    generations, mappings = {}, []
+    for use in uses:
+        if not isinstance(use, AssetUse) or not isinstance(use.link, Link):
+            return gap
+        link, claim = use.link, use.claim
+        if link.execution != run:
+            continue
+        if (not isinstance(claim, AssetClaim) or not isinstance(claim.resource, tuple)
+                or len(claim.resource) != 3 or not all(isinstance(s, str) and s.strip()
+                    for s in (*claim.resource, use.generation, claim.source, link.source))
+                or (claim.organization, claim.environment, claim.service, claim.deployment)
+                != (run.organization, run.environment, run.service, run.deployment)):
+            return gap
+        if any(type(t) is not int for r in (link, claim)
+               for t in (r.valid_from, r.valid_until, r.collected_at)):
+            return gap
+        if any(r.collected_at > cutoff or not r.valid_from <= at < r.valid_until
+               for r in (link, claim)):
+            continue
+        if (not isinstance(grants, (set, frozenset))
+                or (run, claim.resource, use.generation) not in grants
+                or link.source not in sources or claim.source not in sources):
+            return restricted
+        if link.kind != "observed" or claim.kind != "observed":
+            return gap
+        catalog = query_assets([c for c in claims if c.resource == claim.resource],
+                               organization=run.organization, environment=run.environment,
+                               service=run.service, deployment=run.deployment, valid_at=at,
+                               known_at=cutoff, claim_kind="observed", resource_id=claim.resource,
+                               asset_grants={(run.organization, run.environment, claim.resource)})
+        if (catalog["status"] == "conflict"
+                or generations.setdefault(claim.resource, use.generation) != use.generation):
+            return _gap("conflicting_mapping")
+        if catalog["status"] != "complete" or claim not in catalog["assets"][0]["claims"]:
+            return gap
+        mappings.append(dict(asset=list(claim.resource), generation=use.generation,
+                             linkSource=link.source, linkFrom=link.valid_from,
+                             linkUntil=link.valid_until, linkCollectedAt=link.collected_at,
+                             catalogSource=claim.source, validFrom=claim.valid_from,
+                             validUntil=claim.valid_until, collectedAt=claim.collected_at))
+    if not mappings:
+        return gap
+    return dict(status="complete", deployment=run.deployment, build=run.build,
+                resource=list(run.resource), mappings=mappings)

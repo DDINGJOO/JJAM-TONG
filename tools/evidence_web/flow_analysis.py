@@ -2,7 +2,7 @@
 from hashlib import sha256
 import json
 
-from .agent_evidence import Scope, _brief_candidates, _brief_id, _brief_ticks, query_agent_evidence
+from .agent_evidence import Scope, _valid_scope, _brief_candidates, _brief_id, _brief_ticks, query_agent_evidence
 from .flow_collect import _read, _unique
 from .flow_join import _relations
 from .flow_store import _HASH, _LIMIT, _SCHEMA, _history, _require, _validate
@@ -21,12 +21,8 @@ def _load(path, pin, stage):
     return doc
 
 
-def _verified(screen, join, join_pin):
-    receipt = screen["evidence"]
+def _verified_join(join):
     evidence = join["evidence"]
-    _require(set(receipt) == {"joinSha256", "join", "screen"}
-             and screen["previous"] == receipt["joinSha256"] == join_pin
-             and _canonical(receipt["join"]) == _canonical(evidence))
     _require(set(evidence) == {"origin", "collectionSha256", "stored", "relations"}
              and evidence["origin"] == "recorded"
              and _HASH.fullmatch(evidence["collectionSha256"]))
@@ -38,6 +34,17 @@ def _verified(screen, join, join_pin):
     traces = stored["traces"]
     expected = [_relations(t, stored["buildSha256"], None, {}) for t in traces]
     _require(evidence["relations"] == expected)
+    return stored
+
+
+def _verified(screen, join, join_pin):
+    receipt = screen["evidence"]
+    evidence = join["evidence"]
+    _require(set(receipt) == {"joinSha256", "join", "screen"}
+             and screen["previous"] == receipt["joinSha256"] == join_pin
+             and _canonical(receipt["join"]) == _canonical(evidence))
+    stored = _verified_join(join)
+    traces = stored["traces"]
     summary = receipt["screen"]
     widths = summary["widths"]
     _require(isinstance(widths, list) and widths and
@@ -66,6 +73,50 @@ def analyze_flow(screen_path, screen_pin, join_path, join_pin, *, scope, permiss
         raise ValueError("Invalid screen or join evidence") from None
     _require(scope.build == stored["buildSha256"])
     return _query(stored, scope, permissions, join_pin)
+
+
+def analyze_pair(record_path, first_path, first_pin, second_path, second_pin, *,
+                 first_scope, second_scope, permissions, request_permissions):
+    """Replay a browser selection against two independently pinned recorded joins.
+
+    The caller supplies current file grants by Scope and request grants by
+    (Scope, trace digest), including permission to check for absence on each side.
+    The checksum only detects corruption. Neither file confers access.
+    """
+    denied = {"status": "authorization-restricted"}
+    sides = ((first_path, first_pin, first_scope), (second_path, second_pin, second_scope))
+    if (not isinstance(permissions, dict) or not isinstance(request_permissions, dict)
+            or any(not _valid_scope(scope) or scope.service != pin
+                   or permissions.get(scope) is not True for _, pin, scope in sides)
+            or first_scope[:2] != second_scope[:2] or first_scope.tick != second_scope.tick):
+        return denied
+    try:
+        record = json.loads(_read(record_path, 4096).decode(), object_pairs_hook=_unique)
+        _require(isinstance(record, dict))
+        checksum = record.pop("checksum")
+        trace = record["traceSha256"]
+        _require(_HASH.fullmatch(trace) and record == dict(
+            schema="jjamtong.pair.v1", firstSha256=first_pin,
+            secondSha256=second_pin, traceSha256=trace)
+            and sha256(_canonical(record)).hexdigest() == checksum)
+        if any(request_permissions.get((scope, trace)) is not True for _, _, scope in sides):
+            return denied
+        observations = []
+        for path, pin, scope in sides:
+            stored = _verified_join(_load(path, pin, "join"))
+            _require(stored["status"] != "mismatch" and
+                     stored["buildSha256"] == scope.build == first_scope.build)
+            row = next((t for t in stored["traces"] if t["traceSha256"] == trace), None)
+            observations.append(dict(fileSha256=pin, sourceSha256=stored["sourceSha256"],
+                                     logSha256=stored["logSha256"], coverage=stored["status"],
+                                     observation=row))
+        _require(any(side["observation"] for side in observations))
+    except (KeyError, TypeError, RecursionError, ValueError, OSError):
+        return {"status": "invalid-evidence"}
+    complete = all(side["observation"] and side["coverage"] == "matched"
+                   for side in observations)
+    return dict(status="complete" if complete else "partial", buildSha256=first_scope.build,
+                first=observations[0], second=observations[1])
 
 
 def _digest(previous, evidence):
