@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from hashlib import sha256
 import json
 
-from .catalog_assets import AssetClaim, query_assets
+from .catalog_assets import AssetClaim, query_asset_retractions, query_assets
 from .flow_store import FlowStore, _validate
 from .observation_evidence import compare_observation
 from .security_events import Scope, query_security_events
@@ -109,6 +109,43 @@ def _relations(row, build, context, permissions):
 
 def _asset_digest(resource):
     return sha256(json.dumps(resource, separators=(",", ":")).encode()).hexdigest()
+
+
+def query_request_asset_retractions(collection, *, trace_sha256, synthetic=None,
+                                    resource=None, claims_by_build=None, retractions_by_build=None,
+                                    asset_grants=None, source_grants=None, expected_sources=None):
+    """Replay declared asset evidence at request start using synthetic.known_at.
+
+    Supply an authorized verified collection and preauthorized execution context.
+    Trusted adapters partition complete histories by build digest. A missing
+    partition is unavailable, whereas an empty list is a completed empty read.
+    A withdrawn declaration proves neither deletion nor impact on the request.
+    """
+    _validate(collection)
+    origin = "recorded" if synthetic is None else "synthetic"
+    row = next((item for item in collection["traces"] if item["traceSha256"] == trace_sha256), None)
+    if row is None:
+        return dict(origin=origin, **_gap("request_not_observed"))
+    build = collection["buildSha256"]
+    result = dict(origin=origin, observation=dict(row), buildSha256=build,
+                  collectionStatus=collection["status"])
+    deployment = _deployment(row, build, synthetic)["deployment"]
+    if deployment["status"] != "match":
+        return dict(result, **deployment)
+    if collection["status"] != "matched":
+        return dict(result, status="partial", reason="incomplete_collection")
+
+    run = synthetic.execution
+    catalog = query_asset_retractions(
+        claims_by_build.get(build) if isinstance(claims_by_build, dict) else None,
+        retractions_by_build.get(build) if isinstance(retractions_by_build, dict) else None,
+        organization=run.organization, environment=run.environment, service=run.service,
+        deployment=run.deployment, resource=resource, valid_at=int(row["startUnixNano"]) // 10**9,
+        known_at=synthetic.known_at, asset_grants=asset_grants, source_grants=source_grants,
+        expected_sources=expected_sources)
+    if catalog["status"] == "restricted":
+        return catalog
+    return dict(result, **catalog)
 
 
 def query_join_asset_references(collection, *, synthetic=None, asset_grants=None):

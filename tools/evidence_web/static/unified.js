@@ -4368,7 +4368,7 @@
     return result;
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {reviewAgentPair, pairRecord, readPairRecord, compareJoinFiles, targetSuccessorLines, targetTeamLines, ownerLines, targetLines, componentCallLines, versionLines, executionLines, retryDetails, intervalRequests, recurrenceText, intervalDetails, siblingEventDetails, siblingSpanDetails, siblingRequestDetails, siblingLines, cutContactLines, cutAssetComparison, commonEdgeVersions, dependencyComparison, serviceRecurrence, serviceDestinations, sharedEventHandoff, sharedFailureEvents, peerOutcomes, sharedUsers, downstreamContacts, failureCalls, changeOutcomes, changeReplacement, changeDeployments, siteChanges, callerSites, methodCallers, segmentMethods, requestSegments, impactRequests, componentImpact, componentViews, assetEvents, assetContacts, segmentAssets, requestTeams, segmentRequests, buildTimeline, verificationRecord, bindFlowInputs, readFlow, orderedEvents, restore, selectedRow, callTarget, runtimeRenderer, matchingSpanLabel};
+    module.exports = {distinctRequestLines, reviewAgentPair, pairRecord, readPairRecord, compareJoinFiles, targetSuccessorLines, targetTeamLines, ownerLines, targetLines, componentCallLines, versionLines, executionLines, retryDetails, intervalRequests, recurrenceText, intervalDetails, siblingEventDetails, siblingSpanDetails, siblingRequestDetails, siblingLines, cutContactLines, cutAssetComparison, commonEdgeVersions, dependencyComparison, serviceRecurrence, serviceDestinations, sharedEventHandoff, sharedFailureEvents, peerOutcomes, sharedUsers, downstreamContacts, failureCalls, changeOutcomes, changeReplacement, changeDeployments, siteChanges, callerSites, methodCallers, segmentMethods, requestSegments, impactRequests, componentImpact, componentViews, assetEvents, assetContacts, segmentAssets, requestTeams, segmentRequests, buildTimeline, verificationRecord, bindFlowInputs, readFlow, orderedEvents, restore, selectedRow, callTarget, runtimeRenderer, matchingSpanLabel};
     return;
   }
   const $ = id => document.getElementById(id);
@@ -5124,21 +5124,73 @@
       button('분석 결과 대조',compare),status);
   }
 
+  function describeObservation(t) {
+    return t ? '구간 ' + t.spanCount + '개 · ' + t.startUnixNano + ' ~ ' +
+      t.endUnixNano + ' (Unix 나노초)' : '미관측';
+  }
+
+  function sourceText(name,data) {
+    return name + ' 출처 · 파일 ' + data.digest + ' · 소스 ' +
+      data.stored.sourceSha256 + ' · 로그 ' + data.stored.logSha256;
+  }
+
+  function distinctRequestLines({first,second}, left, right) {
+    if (!first.stored.traces.length || !second.stored.traces.length)
+      return ['한쪽 또는 양쪽에 관측된 요청이 없어 별도 표본을 고를 수 없습니다.'];
+    const a = first.stored.traces.find(t => t.traceSha256 === left);
+    const b = second.stored.traces.find(t => t.traceSha256 === right);
+    if (!a || !b) return ['각 파일에서 요청을 하나씩 선택하세요.'];
+    if (left === right) return ['같은 요청입니다. 다른 요청을 선택하세요.'];
+    const lines = (name,data,t) => [
+      name + (data.stored.status === 'partial' ? ' (부분 수집)' : '') + ' · 요청 ' + t.traceSha256,
+      describeObservation(t), sourceText(name,data)
+    ];
+    return ['서로 다른 요청의 관측 기록 · 빌드 ' + first.stored.buildSha256,
+      ...lines('첫 파일',first,a), ...lines('재수집본',second,b)];
+  }
+
+  function distinctRequestPanel(pair) {
+    const panel = node('fieldset');
+    panel.append(node('legend',null,'서로 다른 요청 검토'));
+    const output = box('u-muted');
+    output.setAttribute('role','status');
+    const controls = [];
+    function update() {
+      const lines = distinctRequestLines(pair,...controls.map(c => c.value));
+      output.replaceChildren(...lines.map(line => node('p',null,line)));
+    }
+    if (pair.first.stored.traces.length && pair.second.stored.traces.length) {
+      for (const [name,data] of [['첫 파일',pair.first],['재수집본',pair.second]]) {
+        const label = node('label',null,name + ' 요청 ');
+        const select = node('select');
+        select.style.maxWidth = '100%';
+        select.append(new Option('요청 선택',''));
+        for (const t of data.stored.traces)
+          select.append(new Option(t.traceSha256,t.traceSha256));
+        select.addEventListener('change',update);
+        controls.push(select);
+        label.append(select);
+        panel.append(label);
+      }
+    }
+    panel.style.minWidth = '0';
+    panel.append(output);
+    update();
+    return panel;
+  }
+
   function renderJoinPair(result, pair, target, save) {
     const {first,second,rows} = pair;
     result.append(muted((first.origin === 'recorded' ? '기록 자료' : '합성 자료') +
       ' · 관측 구간 수와 시작·종료 시각만 비교합니다. 한쪽에서 관측되지 않아도 삭제를 뜻하지 않습니다.'));
-    const describe = t => t ? '구간 ' + t.spanCount + '개 · ' + t.startUnixNano + ' ~ ' +
-      t.endUnixNano + ' (Unix 나노초)' : '미관측';
-    const source = (name,data) => muted(name + ' 출처 · 파일 ' + data.digest + ' · 소스 ' +
-      data.stored.sourceSha256 + ' · 로그 ' + data.stored.logSha256);
+    result.append(distinctRequestPanel(pair));
     let activePanel;
     for (const row of rows) {
       const {id,before,after,label} = row;
       const detail = node('details');
       detail.append(node('summary',null,label + ' · 요청 ' + id),
-        muted('첫 파일 · ' + describe(before)),muted('재수집본 · ' + describe(after)),
-        muted('빌드 ' + first.stored.buildSha256),source('첫 파일',first),source('재수집본',second),
+        muted('첫 파일 · ' + describeObservation(before)),muted('재수집본 · ' + describeObservation(after)),
+        muted('빌드 ' + first.stored.buildSha256),muted(sourceText('첫 파일',first)),muted(sourceText('재수집본',second)),
         button('이 요청의 비교 기록 내려받기',async () => {
           const record = await pairRecord(pair,id);
           if (detail.isConnected) save(record);
