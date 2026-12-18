@@ -267,6 +267,21 @@ class FlowStore:
             target = FlowStore(destination)
         except (OSError, TypeError, ValueError):
             return dict(status="invalid-input")
+        comparison = self._compare_collection_candidate(prior, current)
+        if comparison["status"] != "extension":
+            return comparison
+        try:
+            digest = target._write("store", candidate_sha256, current)
+            _require(target.load(digest, candidate_sha256) == current)
+        except OSError:
+            return dict(status="retry-required")
+        except ValueError:
+            return dict(status="conflict")
+        return dict(status="saved", storeSha256=digest, collectionSha256=candidate_sha256,
+                    added=comparison["added"])
+
+    @staticmethod
+    def _compare_collection_candidate(prior, current):
         if prior["status"] != "matched" or current["status"] != "matched":
             return dict(status="incomplete")
         if prior["buildSha256"] != current["buildSha256"]:
@@ -280,16 +295,76 @@ class FlowStore:
             return dict(status="unchanged" if current == prior else "same-sample", added=0)
         if prior["logSha256"] == current["logSha256"]:
             return dict(status="inconsistent-log")
+        return dict(status="extension", added=added)
 
+    @staticmethod
+    def _activation_bytes(original, candidate, selected):
+        return json.dumps(dict(schema="jjamtong.collection-activation.v1",
+                               original=original[1:], candidate=candidate[1:], selected=selected),
+                          sort_keys=True, separators=(",", ":")).encode()
+
+    def _collection_selection(self, original, candidate, selected, allowed_stores):
+        # A deliberate rollback uses only the original. Never read or fall back
+        # to a damaged candidate when the operator explicitly chose the original.
         try:
-            digest = target._write("store", candidate_sha256, current)
-            _require(target.load(digest, candidate_sha256) == current)
-        except OSError:
-            return dict(status="retry-required")
+            for entry in (original, candidate):
+                _require(isinstance(entry, (tuple, list)) and len(entry) == 3 and
+                         all(isinstance(v, str) and _HASH.fullmatch(v) for v in entry[1:]))
+            _require(original[1] != candidate[1] and original[2] != candidate[2] and
+                     selected in (original[1], candidate[1]))
+            use_candidate = selected == candidate[1]
+            required = [original, candidate] if use_candidate else [original]
+            if not isinstance(allowed_stores, (set, frozenset)) or any(
+                    row[1] not in allowed_stores for row in required):
+                return dict(status="restricted")
+            if len({self.path.resolve(), Path(original[0]).resolve(), Path(candidate[0]).resolve()}) != 3:
+                return dict(status="conflict")
+            prior = FlowStore(original[0]).load(*original[1:])
+            if prior["status"] != "matched":
+                return dict(status="incomplete")
+            if use_candidate:
+                current = FlowStore(candidate[0]).load(*candidate[1:])
+                comparison = self._compare_collection_candidate(prior, current)
+                if comparison["status"] != "extension":
+                    return comparison
+        except (TypeError, ValueError, OSError, RuntimeError):
+            return dict(status="invalid-store")
+        return dict(status="active", storeSha256=selected, collectionSha256=required[-1][2])
+
+    def activate_collection(self, original, candidate, selected_sha256, *, allowed_stores=None):
+        """Pin an explicit selection in a fresh private file. Retry with identical inputs.
+
+        Each source is a caller-supplied (path, trusted store digest, collection digest).
+        Keep the returned activation digest separately. Never replace an older selection.
+        """
+        choice = self._collection_selection(original, candidate, selected_sha256, allowed_stores)
+        if choice["status"] != "active":
+            return choice
+        raw = self._activation_bytes(original, candidate, selected_sha256)
+        try:
+            if not os.path.lexists(self.path):
+                self._publish(raw)
+            if self._private_bytes() != raw:
+                return dict(status="conflict")
         except ValueError:
             return dict(status="conflict")
-        return dict(status="saved", storeSha256=digest, collectionSha256=candidate_sha256,
-                    added=added)
+        except OSError:
+            return dict(status="retry-required")
+        return dict(choice, status="selected", activationSha256=sha256(raw).hexdigest())
+
+    def resume_collection_activation(self, activation_sha256, original, candidate, *, allowed_stores=None):
+        """Return only the selected pins after rechecking current grants and snapshots."""
+        try:
+            raw = self._private_bytes()
+            _require(sha256(raw).hexdigest() == activation_sha256)
+            record = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
+            _require(isinstance(record, dict) and "selected" in record)
+            selected = record["selected"]
+            _require(isinstance(selected, str) and _HASH.fullmatch(selected))
+            _require(raw == self._activation_bytes(original, candidate, selected))
+        except (ValueError, OSError, TypeError, RecursionError):
+            return dict(status="invalid-record")
+        return self._collection_selection(original, candidate, selected, allowed_stores)
 
     def save_audit_outbox(self, ready, *, allowed_refs=None):
         """Pin a ready batch in a fresh private file. Keep the digest separately."""

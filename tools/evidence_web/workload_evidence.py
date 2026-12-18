@@ -1032,3 +1032,84 @@ def query_rollback_requests(records, observations, *, known_at, execution_grants
                 organization=run_scope.organization, environment=run_scope.environment,
                 service=run_scope.service, knownAt=known_at, reports=reports,
                 phases=list(phases.values()))
+
+
+@dataclass(frozen=True)
+class RoutingDecision:
+    """One request's explicit destination, never a routing policy or weight."""
+    occurrence: str
+    request_id: str
+    occurred_at: int
+    target: Execution
+    source: str
+    collected_at: int
+
+
+def query_rollback_routing(records, observations, decisions, *, known_at,
+                           execution_grants=(), source_grants=(), complete=False):
+    """Recheck the rollback under current grants, then annotate direct observations.
+
+    All three inputs must describe one rollback. Each phase identifies the actual
+    execution. A route is comparable only for a destination active at request time
+    in this rollback. Coverage describes the supplied sample, not traffic shares.
+    """
+    result = query_rollback_requests(records, observations, known_at=known_at,
+                                     execution_grants=execution_grants,
+                                     source_grants=source_grants, complete=complete)
+    if not result["phases"]:
+        return result
+    replacement, restored = result["phases"][1:]
+    if replacement["validUntil"] <= restored["validFrom"]:
+        return dict(status="unsupported", reason="sequential_rollback", phases=[])
+
+    samples = {}
+    for phase in result["phases"]:
+        for row in phase["requests"]:
+            samples.setdefault(row["occurrence"], []).append((phase, row))
+    targets = {Execution(result["organization"], result["environment"], result["service"],
+                         p["build"], p["deployment"], tuple(p["resource"])): p
+               for p in result["phases"]}
+    routes = {}
+    incomplete = not isinstance(decisions, (list, tuple))
+    if incomplete:
+        decisions = ()
+    for decision in decisions:
+        if (not isinstance(decision, RoutingDecision)
+                or type(decision.collected_at) is not int or decision.collected_at > known_at
+                or not _present(decision.occurrence, decision.request_id, decision.source)
+                or type(decision.occurred_at) is not int
+                or not _complete_execution(decision.target)):
+            incomplete = True
+            continue
+        if decision.source not in source_grants or decision.target not in execution_grants:
+            return dict(status="restricted", reason="routing_scope", phases=[])
+        target = targets.get(decision.target)
+        if target is None:
+            return dict(status="mismatch", reason="routing_target", phases=[])
+        if decision.occurrence not in samples:
+            incomplete = True
+            continue
+        _, request = samples[decision.occurrence][0]
+        tick = request["occurredAt"]
+        if decision.request_id != request["requestId"] or decision.occurred_at != tick:
+            return dict(status="conflict", reason="routing_occurrence", phases=[])
+        if not target["validFrom"] <= tick < target["validUntil"] or decision.collected_at < tick:
+            return dict(status="mismatch", reason="routing_time", phases=[])
+        destination, sources = routes.setdefault(decision.occurrence, (target, []))
+        if destination is not target:
+            return dict(status="conflict", reason="routing_decisions", phases=[])
+        sources.append(dict(source=decision.source, collectedAt=decision.collected_at))
+
+    for occurrence, entries in samples.items():
+        for phase, row in entries:
+            if occurrence not in routes:
+                row["routing"] = dict(status="unknown", reason="missing_decision")
+                incomplete = True
+                continue
+            target, sources = routes[occurrence]
+            row["routing"] = dict(status="match" if phase is target else "mismatch",
+                                  deployment=target["deployment"], build=target["build"],
+                                  resource=target["resource"], sources=sources)
+    if incomplete:
+        result.update(status="partial", reason="routing_coverage")
+    return result
