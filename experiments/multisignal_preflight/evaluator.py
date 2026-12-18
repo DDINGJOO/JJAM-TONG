@@ -82,8 +82,16 @@ def _partial(refs, relation="UNRESOLVED", control=None):
     return result
 
 
+def _link(value):
+    return (isinstance(value, dict) and bool(value)
+            and set(value) <= {"traceId", "spanId"}
+            and all(_text(identifier) for identifier in value.values()))
+
+
 def _record_valid(item):
     if not isinstance(item, dict) or not all(_text(item.get(key)) for key in ("signal", "sourceRef", "tenant", "build")):
+        return False
+    if "link" in item and not _link(item["link"]):
         return False
     if not isinstance(item.get("available"), bool):
         return False
@@ -103,13 +111,16 @@ def evaluate(case):
     request = case["request"]
     authorization = request.get("authorization")
     # This precedes evidence parsing, preventing denied callers from probing it.
-    if not isinstance(authorization, dict) or authorization.get("state") != "GRANTED" or authorization.get("tenant") != request.get("tenant"):
+    if (not isinstance(authorization, dict) or authorization.get("state") != "GRANTED"
+            or not _text(authorization.get("tenant")) or authorization.get("tenant") != request.get("tenant")):
         reason = "authorization-revoked" if isinstance(authorization, dict) and authorization.get("state") == "REVOKED" else "authorization-denied"
         return {"access": "DENIED", "reason": reason}
     try:
         if not _text(request.get("tenant")) or not _text(request.get("build")):
             return _invalid()
         now = _at(request.get("at"))
+        if "correlation" in request and not _link(request["correlation"]):
+            return _invalid()
         required = request.get("requiredSignals")
         if not isinstance(required, list) or not required or any(signal not in SIGNALS + ("profiles",) for signal in required) or len(set(required)) != len(required):
             return _invalid()
@@ -140,7 +151,9 @@ def evaluate(case):
             incomplete = True
 
     correlation = request.get("correlation")
-    direct = [item for item in usable if correlation and item.get("link") == correlation]
+    direct = [item for item in usable
+              if correlation and item.get("link") == correlation
+              and (item["signal"] != "metrics" or "traceId" in correlation)]
     if direct:
         relation, refs = "DIRECT", [item["sourceRef"] for item in direct]
     else:

@@ -114,7 +114,8 @@
     return new Set((context && Array.isArray(context.bindings) ? context.bindings : [])
       .filter(binding => binding && binding.availability === 'LINKED'
         && binding.snapshotVersion === snapshotVersion
-        && binding.buildIdentity && typeof binding.buildIdentity.module === 'string')
+        && binding.buildIdentity && typeof binding.buildIdentity.module === 'string'
+        && binding.buildIdentity.module.trim())
       .map(binding => binding.buildIdentity.module));
   }
   // This is presentation preference only: it never states that a route was observed.
@@ -123,7 +124,8 @@
     const snapshotVersion = options.snapshotVersion === 'baseline' ? 'baseline' : 'current';
     const presentation = view(items, options.role);
     const linkedModules = linkedRuntimeModules(context, snapshotVersion);
-    const linked = presentation.shown.find(item => linkedModules.has(item.module));
+    const linked = presentation.shown.find(item => metadata(item).role === 'business'
+      && item.snapshotVersion === snapshotVersion && linkedModules.has(item.module));
     return {item: linked || presentation.shown[0] || null,
       reason: linked ? 'VERIFIED_RUNTIME_MODULE' : 'EXPLICIT_PRESENTATION_DEFAULT',
       linkedModules: [...linkedModules]};

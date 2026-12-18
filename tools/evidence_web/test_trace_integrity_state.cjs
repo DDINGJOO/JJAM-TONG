@@ -9,7 +9,7 @@ const context=vm.createContext({state,$:node,integrityRequests:presentation.inte
  el:(tag,props)=>({tag,...props}),fetch:async url=>{requests.push(url);return fetcher(url);},
  renderTraceIntegrity:(data,id)=>rendered.push({data,id})});
 vm.runInContext(['begin','current','api','versionParams','runtimeSelectionParams','runtimeDetailParams','evidenceSelectionKey','resetIntegrityPanel','loadTraceIntegrity'].map(extract).join('\n'),context);
-const ok=data=>({ok:true,json:async()=>data});
+const ok=data=>({ok:true,headers:new Headers({'X-JJAM-TONG-Query-Contract':'jjamtong.service-query.v2'}),json:async()=>data});
 async function run(){
  const first={endpoint_id:'entry-point',version:'current'},second={method_id:'different-root',version:'baseline'};
  state.runtimeSelection=first;state.selectedTrace={traceId:'a'.repeat(32)};

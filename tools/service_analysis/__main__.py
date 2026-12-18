@@ -9,7 +9,6 @@ from .live import LiveSourceWorkspace
 from .collection_status import CollectionStatusWorkspace
 from .trace_integrity import TraceIntegrityWorkspace
 from .presentation_workspace import APIPresentationWorkspace
-from tools.trace_ingest.ingest import TraceIngest
 
 SERVICE_ROUTES = {"/api/service/" + name: name.replace("-", "_") for name in (
     "summary", "comparison", "endpoints", "methods", "classes", "applications", "method", "graph",
@@ -18,7 +17,7 @@ SERVICE_ROUTES.update({"/api/service/federated-trace": "federated_runtime_trace"
                        "/api/service/federated-method": "federated_method",
                        "/api/service/federated-graph": "federated_graph"})
 
-QUERY_CONTRACT = "jjamtong.service-query.v1"
+QUERY_CONTRACT = "jjamtong.service-query.v2"
 
 
 def main():
@@ -32,7 +31,7 @@ def main():
     parser.add_argument("--runtime-config", type=Path,
                         help="explicit local runtime binding JSON; absent keeps source-only mode")
     parser.add_argument("--federation-config", type=Path,
-                        help="local immutable member allow-list; not caller authentication")
+                        help="local immutable member list, independent of account permissions")
     parser.add_argument("--evidence-inputs-config", type=Path,
                         help="explicit local log/SBOM input binding JSON; snapshotted only at startup")
     parser.add_argument("--api-presentation", type=Path,
@@ -41,7 +40,14 @@ def main():
                         help="explicit local capture heartbeat; separate from exact build linkage")
     parser.add_argument("--trace-integrity-config", type=Path,
                         help="startup-pinned local trace integrity report registry")
+    parser.add_argument("--accounts", type=Path, help="local user registry outside the repository")
+    parser.add_argument("--tls-cert", type=Path)
+    parser.add_argument("--tls-key", type=Path)
+    parser.add_argument("--service-access", type=Path, help="fixed per-user service read grants")
     args = parser.parse_args()
+    auth = (args.accounts, args.tls_cert, args.tls_key, args.service_access)
+    if any(auth) and not (all(auth) and args.snapshot and args.runtime_config):
+        parser.error("Scoped HTTPS requires --snapshot, --runtime-config, --accounts, --tls-cert, --tls-key and --service-access")
     assets = {k: v for k, v in ASSETS.items()
               if k in ("/demo", "/demo-entry.js", "/prototype.js", "/prototype.css", "/app.css")}
     assets.update({"/": ("service.html", "text/html; charset=utf-8"),
@@ -53,22 +59,37 @@ def main():
                    "/service.css": ("service.css", "text/css; charset=utf-8")})
     if args.workspace_pointer and (args.baseline or args.runtime_config):
         parser.error("workspace-pointer owns baseline and runtime configuration")
-    runtime_store = TraceIngest(os.environ["JJAMTONG_EVIDENCE_DSN"]) if args.runtime_config or args.federation_config or (args.workspace_pointer and os.environ.get("JJAMTONG_EVIDENCE_DSN")) else None
+    runtime_store = None
+    if args.runtime_config or args.federation_config or (args.workspace_pointer and os.environ.get("JJAMTONG_EVIDENCE_DSN")):
+        from tools.trace_ingest.ingest import TraceIngest
+        runtime_store = TraceIngest(os.environ["JJAMTONG_EVIDENCE_DSN"])
     workspace = (LiveSourceWorkspace(args.workspace_pointer, runtime_store, args.evidence_inputs_config) if args.workspace_pointer else
                  EvidenceInputsWorkspace(SourceWorkspace(args.snapshot, args.baseline), args.runtime_config, runtime_store,
                                          args.evidence_inputs_config))
+    federation = None
     if args.federation_config:
         from .federation import FederationWorkspace
-        workspace = FederationWorkspace(workspace, args.federation_config, runtime_store)
+        workspace = federation = FederationWorkspace(workspace, args.federation_config, runtime_store)
     workspace = APIPresentationWorkspace(workspace, args.api_presentation)
     workspace = CollectionStatusWorkspace(workspace, args.collection_status)
     workspace = TraceIntegrityWorkspace(workspace, args.trace_integrity_config)
     routes = SERVICE_ROUTES if args.workspace_pointer else {k:v for k,v in SERVICE_ROUTES.items() if v != "pipeline_status"}
     if not args.federation_config:
         routes = {key: value for key, value in routes.items() if not value.startswith("federated_")}
+    accounts = tls = query_for = None
+    if args.service_access:
+        import ssl
+        from tools.evidence_web.accounts import Accounts
+        from .access import ServiceAccess
+        workspace = ServiceAccess(workspace, args.service_access, federation)
+        accounts = Accounts(args.accounts, workspace.tenant)
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(args.tls_cert, args.tls_key)
+        query_for = workspace.query_for
     with WorkspaceServer(workspace, args.port, assets=assets, routes=routes,
+                         accounts=accounts, tls_context=tls, query_for=query_for,
                          inline_styles=("/", "/service-analysis"), query_contract=QUERY_CONTRACT) as server:
-        print("Source analysis: http://127.0.0.1:%s/service-analysis" % server.server_port, flush=True)
+        print("Source analysis: %s://127.0.0.1:%s/service-analysis" % (server.scheme, server.server_port), flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

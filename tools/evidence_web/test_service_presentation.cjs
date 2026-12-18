@@ -152,3 +152,18 @@ assert.equal(integrityRequests.current(secondRequest, 'trace-b'), true);
 integrityRequests.clear();
 assert.equal(integrityRequests.current(secondRequest, 'trace-b'), false, 'reset cancels the visible comparison request');
 console.log('presentation behavior passed: explicit priority, raw preservation, unknown, filters, honest paged inventory and semantic rename');
+
+const shipment = { ...route('shipment','business'), module:'region/south', snapshotVersion:'current' };
+const supporting = { ...route('recover','internal'), module:'region/north', snapshotVersion:'current' };
+const inventory = [supporting, shipment, ...modules];
+const pick = (module, options) => initialEndpointSelection(inventory, {bindings:[
+  {snapshotVersion:'current', availability:'LINKED',buildIdentity:{module}}]}, options);
+assert.equal(pick('region/north').item.id, 'shipment', 'internal-only module cannot outrank a business entry');
+assert.equal(pick('region/north').reason, 'EXPLICIT_PRESENTATION_DEFAULT');
+assert.equal(pick('region/north',{role:'internal'}).item.id,'recover');
+assert.equal(pick('command').item.id,'command');
+assert.equal(pick('query').item.id,'query');
+assert.equal(pick('region/south').item.id,'shipment');
+assert.equal(pick('  ').item.id,'shipment');
+assert.equal(initialEndpointSelection([shipment,{...modules[1],snapshotVersion:'baseline'}],queryRuntime).item.id,
+  'shipment','a removed API belongs to the baseline even in the current comparison inventory');

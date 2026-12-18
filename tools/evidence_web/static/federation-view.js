@@ -37,6 +37,16 @@
     const members = federation.members || [];
     target.append(node('h4', '이 Trace의 서비스별 실행·코드'), node('p',
       (federation.environment || '환경 미확인') + ' · ' + federation.status + ' · 서비스 ' + members.length + '개 · 각 서비스의 정확한 빌드로 조회합니다.', 'helper'));
+    const gaps = {
+      PEER_ACCESS_DENIED: '다른 서비스의 실행 근거에 대한 조회 권한이 제한됩니다. 허용된 서비스만 표시합니다.',
+      SERVICE_NOT_REGISTERED: '예상한 서비스가 등록되지 않아 실행 여부를 확인할 수 없습니다.',
+      BUILD_NOT_REGISTERED: '예상한 빌드에 연결된 분석본이 없습니다. 다른 빌드로 대체하지 않았습니다.',
+      PARENT_TARGET_UNKNOWN: '부모 스팬의 출처가 불분명하거나 조회 범위에 없습니다.',
+      SPAN_LINK_TARGET_UNKNOWN: '스팬 링크의 대상을 확인할 수 없습니다. 부모 관계로 해석하지 않습니다.'
+    };
+    for (const reason of federation.reasons || []) {
+      if (gaps[reason]) target.append(node('p', gaps[reason], 'helper federation-reasons'));
+    }
     if (!members.length) target.append(node('p', (federation.reasons || []).join(' · ') || '선택한 버전의 서비스 연결을 확인할 수 없습니다.', 'list-state error'));
     members.forEach(member => {
       const identity = member.buildIdentity || {}, trace = member.trace || {}, spans = trace.spans || [];
@@ -97,7 +107,7 @@
       }
       target.append(fold);
     });
-    target.append(node('p', '설정된 서비스와 조회 예산 안의 기록입니다. 빈 결과는 미실행을 증명하지 않습니다.', 'helper'));
+    target.append(node('p', '등록 범위 밖의 서비스는 미확인 상태입니다. 빈 결과는 미실행을 증명하지 않습니다.', 'helper'));
   }
   root.JjamFederation = {render};
 })(typeof globalThis === 'object' ? globalThis : this);

@@ -133,6 +133,21 @@ class IngestPostgresTests(unittest.TestCase):
     def ingest(self):
         return self.tool.ingest(self.tenant, self.source, self.log, self.ref, CONFIG)
 
+    def test_foreign_link_with_same_span_id_is_not_a_local_parent(self):
+        parent = "4" * 16
+        message = message_from_line()
+        message["scopeSpans"][0]["spans"][0].update(
+            parentSpanId=parent, links=[{"traceId": "3" * 32, "spanId": parent}])
+        self.log.write_bytes(encoded_message(message))
+        self.assertEqual(1, self.ingest()["accepted"])
+        result = self.tool.query_trace(self.tenant, self.source, self.ref, TRACE, max_spans=100)
+        self.assertEqual("PARTIAL", result["status"])
+        self.assertEqual(["PARENT_EXTERNAL_OR_NOT_COLLECTED"], result["reasons"])
+        self.assertEqual("external-or-not-collected", result["observedParents"][0]["parentState"])
+        self.assertEqual("observed-span-parent", result["observedParents"][0]["relation"])
+        self.assertEqual([{"relation": "observed-span-link", "sourceSpanId": "2" * 16,
+                           "link": {"traceId": "3" * 32, "spanId": parent}}], result["observedSpanLinks"])
+
     def test_append_restart_incomplete_and_query(self):
         self.log.write_bytes(line()[:-1])
         partial = self.ingest()

@@ -1,0 +1,195 @@
+{
+  "schemaVersion": "jjamtong.multisignal-comparison-plan.v1",
+  "fixtureSha256": "ab7310e798de038c66880d8f0e398216dd7d82dc8e3715b6bf8b66c9fa11d0e6",
+  "syntheticOracleSha256": "b079a32b6d9c445a35e76e89a5bb045d72508801393aa90a9c8ca3af9bca356d",
+  "humanOracleSha256": null,
+  "java": "Corretto 21.0.11.10.1",
+  "host": "macOS 26.6.2 arm64",
+  "collector": "otel/opentelemetry-collector-contrib:0.162.0",
+  "sdk": {
+    "artifact": "io.opentelemetry:opentelemetry-sdk:1.51.0",
+    "sha256": "728550e918f454661b4990521dc16a4a603f09d6a2840d44ac8191d6a09c5a91"
+  },
+  "images": {
+    "clickhouse/clickhouse-server:26.8.36.3": {
+      "digest": "sha256:d426d2f612e1e189c90f9a3f8dcd85a03c6851273833817a296bb327e63aa7a7",
+      "platform": "linux/arm64",
+      "licenseLabel": null
+    },
+    "docker.elastic.co/elasticsearch/elasticsearch:9.5.6": {
+      "digest": "sha256:79b4f1de4c15e6eca824723086a51e5934406d614d410cc11be77748cafac537",
+      "platform": "linux/arm64",
+      "licenseLabel": "Elastic-License-2.0"
+    },
+    "postgres:17.11": {
+      "digest": "sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f",
+      "platform": "linux/arm64",
+      "licenseLabel": null
+    },
+    "grafana/tempo:2.10.8": {
+      "digest": "sha256:f0561deb1c68ec44d6e6e7e4487f30106c4e5e768642077695b37958b105812a",
+      "platform": "linux/arm64",
+      "licenseLabel": null
+    },
+    "grafana/loki:3.7.8": {
+      "digest": "sha256:1107dd5274e0ada47e42472b7a7e71f3b2a2fe878878108f3e2f9e51528f0193",
+      "platform": "linux/arm64",
+      "licenseLabel": null
+    },
+    "grafana/pyroscope:2.3.2": {
+      "digest": "sha256:78c3b509f2ad98a6974b38c6f2135d5daf9597809532560e9ca29f9b43aa339e",
+      "platform": "linux/arm64",
+      "licenseLabel": null
+    },
+    "prom/prometheus:v3.15.0": {
+      "digest": "sha256:efd719c99d83b060d9daefdcf00360461adf279f45ef5391f8d111892118753e",
+      "platform": "linux/arm64",
+      "licenseLabel": "Apache License 2.0"
+    },
+    "otel/opentelemetry-collector-contrib:0.162.0": {
+      "digest": "sha256:39923a8e431bd1f57be82411999d389fcfe40857492e4365456d97a4c1f74be6",
+      "platform": "linux/arm64",
+      "licenseLabel": "Apache-2.0"
+    }
+  },
+  "profiles": {
+    "cpu": "PARTIAL",
+    "allocation": "PARTIAL",
+    "heap": "PARTIAL",
+    "wallClock": "UNCONFIRMED",
+    "lock": "PARTIAL"
+  },
+  "resources": {
+    "totalCores": 4,
+    "totalMemoryMiB": 8192,
+    "diskMiB": 8192
+  },
+  "sampling": {
+    "metrics": {
+      "intervalSeconds": 10,
+      "activeSeries": 200,
+      "changedSeriesPerMinute": 10,
+      "maxPointBytes": 256
+    },
+    "logs": {
+      "eventsPerSecond": 40,
+      "maxEventBytes": 512,
+      "sampleRatio": 1
+    },
+    "traces": {
+      "spansPerSecond": 100,
+      "maxSpanBytes": 1024,
+      "maxAttributeBytes": 512,
+      "fanOut": 4,
+      "sampleRatio": 1
+    },
+    "profiles": {
+      "samplesPerSecondPerInstance": 10,
+      "maxSampleBytes": 512
+    }
+  },
+  "retentionSeconds": 3600,
+  "load": {
+    "services": 2,
+    "instancesPerService": 2,
+    "appRequestsPerSecond": 20,
+    "queryClients": 4,
+    "aggregationWindowSeconds": 60,
+    "warmupSeconds": 60,
+    "steadySeconds": 300,
+    "overloadFactor": 2,
+    "overloadSeconds": 60,
+    "outageSeconds": 30,
+    "replaySeconds": 120
+  },
+  "limits": {
+    "appCpuIncreasePercent": 10,
+    "appRssIncreaseMiB": 128,
+    "appP95IncreasePercent": 10,
+    "appP99IncreasePercent": 15,
+    "ingestP95Ms": 1000,
+    "visibleP95Ms": 3000,
+    "queryP95Ms": 2000,
+    "storageMiB": 2048,
+    "maxQueueMiBPerSignal": 32,
+    "maxQueueAgeSeconds": 60,
+    "retryCount": 3,
+    "retryBackoffSeconds": [
+      1,
+      2,
+      4
+    ],
+    "maxUnexplainedDrops": 0,
+    "steadyDrops": 0,
+    "duplicateIds": 0,
+    "maxShutdownSeconds": 10,
+    "maxRecoverySeconds": 120
+  },
+  "candidates": [
+    {
+      "candidateId": "clickhouse",
+      "components": [
+        "clickhouse/clickhouse-server:26.8.36.3"
+      ],
+      "rawOwner": "clickhouse",
+      "cacheOwner": "disabled",
+      "executionBlocked": true,
+      "blockedReasons": [
+        "HUMAN_ORACLE_MISSING",
+        "DISTRIBUTION_REVIEW_PENDING",
+        "SIGNAL_ADAPTERS_UNVERIFIED",
+        "PROFILE_SUPPORT_INCOMPLETE"
+      ]
+    },
+    {
+      "candidateId": "elastic",
+      "components": [
+        "docker.elastic.co/elasticsearch/elasticsearch:9.5.6"
+      ],
+      "rawOwner": "elasticsearch",
+      "cacheOwner": "disabled",
+      "executionBlocked": true,
+      "blockedReasons": [
+        "HUMAN_ORACLE_MISSING",
+        "DISTRIBUTION_REVIEW_PENDING",
+        "SIGNAL_ADAPTERS_UNVERIFIED",
+        "PROFILE_SUPPORT_INCOMPLETE"
+      ]
+    },
+    {
+      "candidateId": "specialists",
+      "components": [
+        "postgres:17.11",
+        "grafana/tempo:2.10.8",
+        "grafana/loki:3.7.8",
+        "grafana/pyroscope:2.3.2",
+        "prom/prometheus:v3.15.0"
+      ],
+      "rawOwner": "per-signal backend; PostgreSQL references only",
+      "cacheOwner": "disabled",
+      "executionBlocked": true,
+      "blockedReasons": [
+        "HUMAN_ORACLE_MISSING",
+        "DISTRIBUTION_REVIEW_PENDING",
+        "SIGNAL_ADAPTERS_UNVERIFIED",
+        "PROFILE_SUPPORT_INCOMPLETE"
+      ]
+    },
+    {
+      "candidateId": "federation",
+      "components": [
+        "postgres:17.11"
+      ],
+      "rawOwner": "unselected existing provider; PostgreSQL references only",
+      "cacheOwner": "disabled",
+      "executionBlocked": true,
+      "blockedReasons": [
+        "HUMAN_ORACLE_MISSING",
+        "DISTRIBUTION_REVIEW_PENDING",
+        "SIGNAL_ADAPTERS_UNVERIFIED",
+        "PROFILE_SUPPORT_INCOMPLETE",
+        "PROVIDER_NOT_PINNED"
+      ]
+    }
+  ]
+}

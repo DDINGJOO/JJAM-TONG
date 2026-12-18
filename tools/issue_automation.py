@@ -64,6 +64,10 @@ def load_config(path):
     for key, default in (("max_files", DEFAULT_MAX_FILES), ("max_bytes", DEFAULT_MAX_BYTES), ("max_github_bytes", DEFAULT_MAX_GH_BYTES), ("max_pages", DEFAULT_MAX_PAGES)):
         value.setdefault(key, default)
         if not isinstance(value[key], int) or isinstance(value[key], bool) or value[key] < 1: _fail("invalid " + key)
+    if "dispatch_timeout_seconds" in value:
+        seconds = value["dispatch_timeout_seconds"]
+        if "dispatch_base_ref" not in value or type(seconds) is not int or not 1 <= seconds <= runner.MAX_TIMEOUT:
+            _fail("invalid isolated dispatch timeout")
     priorities = value.setdefault("priority_issue_numbers", [])
     if not isinstance(priorities, list) or not all(isinstance(number, int) and not isinstance(number, bool) and number > 0 for number in priorities) or len(set(priorities)) != len(priorities): _fail("invalid priority_issue_numbers")
     for key in ("source_root", "state_dir", "prompt_file"):
@@ -605,6 +609,7 @@ def _task(config, issue, snapshot):
         argv = _rework_argv(prompt_path, snapshot["rework_fence"], argv)
     task = {"id": "issue-" + str(issue_input["number"]), "ticket": "#" + str(issue_input["number"]), "owner": config["gh_account"], "scopes": scopes, "dependencies": [], "argv": argv, "timeout_seconds": runner.MAX_TIMEOUT, "input_key": "github-issue", "input_revision": revision, "input_fingerprint": input_identity}
     if "dispatch_base_ref" in config:
+        task["timeout_seconds"] = config.get("dispatch_timeout_seconds", runner.MAX_TIMEOUT)
         task["validation_argv"] = [sys.executable, "-B", str(Path(__file__).resolve()), "validate-dispatch",
                                    *_review_validation_args(prompt_path.parent.parent, issue_input["number"],
                                                             input_identity, snapshot["head"], scopes, declaration)]
@@ -620,6 +625,8 @@ def _blocked_recovery(state): return any(record.get("state") in {"running", "rec
 
 def precheck(config, client=None, check_lock=True):
     if check_lock and _outer_busy(config["state_dir"]): return {"ok": True, "status": "skipped", "reason": "automation_running"}
+    if os.path.lexists(Path(config["state_dir"]) / "issue-automation" / "parallel"):
+        return {"ok": True, "status": "skipped", "reason": "parallel_scheduler_state"}
     client = client or GhClient(config["gh_account"], config["max_github_bytes"])
     checked, _, _ = _check_queue(config, client)
     return checked
@@ -1504,16 +1511,24 @@ def audit_dispatch(handoff, *, after=0):
             "after": after, "next_after": items[-1]["issue"] if more else None}
 
 
-def run(config, dry_run=False, client=None, *, verify_profile=None):
+def run(config, dry_run=False, client=None, *, verify_profile=None, expected_dispatch=None):
     if dry_run:
         return precheck(config, client)
     outer_state = Path(config["state_dir"]) / "issue-automation"
     with runner.CoordinatorLock(outer_state):
+        if os.path.lexists(outer_state / "parallel"):
+            return {"ok": True, "status": "skipped", "reason": "parallel_scheduler_state"}
         if verify_profile is not None:
             verify_profile()
         client = client or GhClient(config["gh_account"], config["max_github_bytes"])
         checked, issues, prepared = _check_queue(config, client)
         isolated = "dispatch_base_ref" in config
+        if expected_dispatch is not None:
+            repository = "https://api.github.com/repos/{}/{}".format(config["repository_owner"], config["repository_name"])
+            candidate = next((item for item in issues if item["number"] == checked.get("issue")), {})
+            if (not isolated or checked != expected_dispatch or
+                    str(candidate.get("repository_url")).casefold() != repository.casefold()):
+                return {"ok": True, "status": "skipped", "reason": "batch_candidate_changed"}
         roadmap_recovery = "roadmap" in checked and checked.get("reason") == "dispatch_recovery_required"
         if isolated and (prepared is not None or checked.get("reason") in PM_REVIEW_REASONS or roadmap_recovery):
             confirmed, current, prepared = _check_queue(config, client)

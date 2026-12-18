@@ -75,6 +75,9 @@ class HistoryHttpBoundary:
         if not isinstance(max_retained_bytes, int) or isinstance(max_retained_bytes, bool) or max_retained_bytes < 1:
             raise ValueError("INVALID_CURSOR_RETENTION")
         self._reader = reader
+        self._endpoints = _ENDPOINTS
+        if getattr(reader, "public_profile", None):
+            self._endpoints = _ENDPOINTS | {"services", "service-changes", "analysis-entries"}
         self._scope = host_scope
         self._clock = clock
         self._ttl = cursor_ttl_seconds
@@ -86,11 +89,25 @@ class HistoryHttpBoundary:
         self._token_key = secrets.token_bytes(32)
         self._lock = RLock()
 
+    @property
+    def public_profile(self):
+        return getattr(self._reader, "public_profile", None)
+
+    def browser_context(self):
+        """Non-secret selectors for the explicitly enabled single-operator view."""
+        failure = self._scope_failure()
+        if failure or not self.public_profile:
+            return failure or _failure("UNSUPPORTED_HISTORY_PROFILE")
+        selection = self._reader.selection()
+        pin = hashlib.sha256(json.dumps([selection, self._scope.authorization_context_ref], sort_keys=True).encode()).hexdigest()
+        return {"profile": self.public_profile, "selection": selection, "pin": pin,
+                "authorizationContextRef": self._scope.authorization_context_ref}
+
     def query(self, endpoint: str, resource_id: str, request: Mapping) -> dict:
         """Return a page or a controlled failure without reflecting request data."""
         with self._lock:
             self._purge_expired()
-            if not isinstance(request, Mapping) or not isinstance(endpoint, str) or endpoint not in _ENDPOINTS or not isinstance(resource_id, str) or not _OPAQUE_ID.fullmatch(resource_id):
+            if not isinstance(request, Mapping) or not isinstance(endpoint, str) or endpoint not in self._endpoints or not isinstance(resource_id, str) or not _OPAQUE_ID.fullmatch(resource_id) or (endpoint == "services" and resource_id != "services"):
                 return _failure("INVALID_HISTORY_REQUEST")
             scope_failure = self._scope_failure()
             if scope_failure is not None:
@@ -108,7 +125,7 @@ class HistoryHttpBoundary:
 
     def safe_deep_link(self, endpoint: str, resource_id: str, selection: Mapping) -> dict:
         """Build only a relative link after an exact snapshot identity check."""
-        if not isinstance(endpoint, str) or endpoint not in _ENDPOINTS or not isinstance(resource_id, str) or not _OPAQUE_ID.fullmatch(resource_id) or not self._selection_matches(selection):
+        if not isinstance(endpoint, str) or endpoint not in self._endpoints or not isinstance(resource_id, str) or not _OPAQUE_ID.fullmatch(resource_id) or (endpoint == "services" and resource_id != "services") or not self._selection_matches(selection):
             return _failure("INVALID_DEEP_LINK")
         scope_failure = self._scope_failure()
         if scope_failure is not None:
@@ -167,6 +184,12 @@ class HistoryHttpBoundary:
         return self._page(saved["result"], normalized, offset, session_id)
 
     def _read(self, endpoint: str, resource_id: str) -> dict:
+        if endpoint == "services":
+            return self._reader.services()
+        if endpoint == "service-changes":
+            return self._reader.changes_for_service(resource_id)
+        if endpoint == "analysis-entries":
+            return self._reader.entries_for_analysis(resource_id)
         if endpoint == "change-builds":
             return self._reader.builds_for_change(resource_id)
         if endpoint == "build-analyses":
