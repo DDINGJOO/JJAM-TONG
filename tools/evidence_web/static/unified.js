@@ -1502,6 +1502,75 @@
     }
   }
 
+  async function targetSuccessorLines(group,teams,targets) {
+    requireFlow(canonical(group.actual) === canonical({origin:'recorded',status:'unknown',reason:'missing_scope'}));
+    const page = group.converging;
+    requireFlow(page.origin === 'synthetic');
+    if (page.status !== 'complete') {
+      fields(page,page.status === 'restricted' ? 'origin status' : 'origin reason status');
+      const notice = page.status === 'restricted' ? '업무 이관 내역을 조회할 권한이 없습니다.' : new Map([
+        ['partial/transfer_gap','업무 이관 이력 수집에 공백이 있습니다.'],
+        ['partial/late_transfer','업무 이관 정보를 조사 시점 이후에 확인했습니다.'],
+        ['partial/predecessor_mismatch','업무를 넘긴 팀이 당시 담당 팀과 다릅니다.'],
+        ['partial/transfer_scope_mismatch','업무 이관 기록의 적용 범위가 다릅니다.'],
+        ['conflict/overlapping_transfers','유효 기간이 겹치는 업무 이관 기록이 있습니다.'],
+        ['unknown/unverified_component_teams','이관 기록과 대조할 담당 팀 근거가 다릅니다.']
+      ]).get(page.status+'/'+page.reason);
+      requireFlow(notice);
+      return {notice};
+    }
+    fields(page,'causation componentTeamsSha256 following investigationAt origin prior recovery status');
+    const at = page.investigationAt;
+    requireFlow(teams.status === 'complete' && Number.isSafeInteger(at) && at >= teams.knownAt &&
+      page.causation === 'unknown' && page.recovery === 'unknown' &&
+      page.componentTeamsSha256 === await sha256(new TextEncoder().encode(recurrenceText(teams))));
+    const lines = ['합성 예제 · 조사 시점 '+at+'초(Unix 시간) · 실측은 조회 범위가 없어 이관 여부를 확인할 수 없습니다.'];
+    for (const side of ['prior','following']) {
+      const row = page[side], before = teams[side];
+      fields(row,'observation requestReferenceSha256 successors');
+      requireFlow(row.requestReferenceSha256 === before.requestReferenceSha256 && row.observation === before.observation &&
+        Array.isArray(row.successors) && row.successors.length === before.teams.length);
+      lines.push((side === 'prior' ? '선행 실패' : '재시도')+' · 요청 '+row.requestReferenceSha256);
+      if (!row.successors.length) lines.push('접근 미관측');
+      row.successors.forEach((item,index)=>{
+        const team = before.teams[index], access = targets[side].accesses[index];
+        fields(item,'accessReferenceSha256 accessSourceSha256 asset callReferenceSha256 callSourceSha256 deployment');
+        requireFlow(item.accessReferenceSha256 === team.assetOwner.accessReferenceSha256 &&
+          item.accessSourceSha256 === team.assetOwner.accessSourceSha256 &&
+          item.callReferenceSha256 === team.callReferenceSha256 && item.callSourceSha256 === team.callSourceSha256);
+        lines.push('접근 '+(index+1)+' · 참조 '+item.accessReferenceSha256);
+        for (const [role,label] of [['deployment','배포'],['asset','자산']]) {
+          const owner = team[role+'Owner'], transfer = item[role];
+          if (owner.status === 'unregistered') {
+            fields(transfer,'status');
+            requireFlow(transfer.status === 'unknown');
+            lines.push(label+' · 당시 담당 미등록 · 인수 팀 미확인');
+            continue;
+          }
+          requireFlow(owner.status === 'reported' && digestValid(owner.teamSha256));
+          lines.push(label+' · 당시 담당 팀 '+owner.teamSha256);
+          if (transfer.status === 'unregistered') {
+            fields(transfer,'status');
+            lines.push(label+' · 이관 미등록 · 기존 팀이 계속 담당하는지는 알 수 없습니다.');
+            continue;
+          }
+          fields(transfer,'knownAt predecessorSha256 sourceSha256 status teamSha256 validFrom validUntil');
+          const {validFrom,validUntil,knownAt,teamSha256,sourceSha256} = transfer;
+          requireFlow(transfer.status === 'reported' && transfer.predecessorSha256 === owner.teamSha256 &&
+            digestValid(teamSha256) && teamSha256 !== owner.teamSha256 && digestValid(sourceSha256) &&
+            [validFrom,validUntil,knownAt].every(t=>Number.isSafeInteger(t) && t >= 0) &&
+            validFrom >= access.endedAt && validFrom <= at && at < validUntil && knownAt <= at);
+          lines.push(label+' · 인수 팀 '+teamSha256,
+            '유효 기간 '+validFrom+'초 이상 '+validUntil+'초 미만 · 인지 시각 '+knownAt+'초',
+            '이관 출처 '+sourceSha256);
+        }
+        if (item.deployment.status === 'reported' && item.deployment.teamSha256 === item.asset.teamSha256)
+          lines.push('배포와 자산의 인수 팀이 같습니다.');
+      });
+    }
+    return {lines};
+  }
+
   function targetTeamLines(page,owners,targets,paths) {
     requireFlow(page.origin === 'synthetic');
     if (!page.prior && !page.following) {
@@ -1680,7 +1749,7 @@
     return {lines};
   }
 
-  function retryDetails(page,links,groups,paths,versions,componentCalls,targets,targetOwners,targetTeams) {
+  function retryDetails(page,links,groups,paths,versions,componentCalls,targets,targetOwners,targetTeams,transfers) {
     const primary = links.converging;
     requireFlow(primary.origin === 'synthetic');
     if (!primary.relation) {
@@ -1734,6 +1803,7 @@
       if (calls?.targets?.lines && targetOwners) calls.targets.owners = ownerLines(targetOwners,targets);
       if (calls?.targets?.owners?.lines && targetTeams)
         calls.targets.owners.roles = targetTeamLines(targetTeams,targetOwners,targets,paths);
+      if (calls?.targets?.owners?.roles?.lines && transfers) calls.targets.owners.roles.transfers = transfers;
       (groups[a.index].links ??= []).push({title,lines,packages,calls});
     }
   }
@@ -1927,7 +1997,7 @@
                   if (view.notice) result.lines.push(view.notice);
                   else {
                     if (page.retryLinks) {
-                      const notice = retryDetails(page.requestOutcomes,page.retryLinks,view.groups,page.executionPaths,page.versions,page.componentCalls,page.targets,page.targetOwners,page.targetTeams);
+                      const notice = retryDetails(page.requestOutcomes,page.retryLinks,view.groups,page.executionPaths,page.versions,page.componentCalls,page.targets,page.targetOwners,page.targetTeams,page.transfers);
                       if (notice) result.lines.push(notice);
                     }
                     services[index].requestGroups = view.groups;
@@ -2382,6 +2452,19 @@
                                       detail.firstElementChild.focus();
                                       detail.firstElementChild.scrollIntoView({block:'center'});
                                     }));
+                                  const transfers = owners.roles.transfers;
+                                  if (transfers?.notice) roles.lastElementChild.before(node('p',null,transfers.notice));
+                                  if (transfers?.lines) {
+                                    const handoff = node('details');
+                                    handoff.append(node('summary',null,'조사 시점 업무 이관 내역'),
+                                      ...transfers.lines.map(text=>node('p',null,text)),
+                                      button('담당 팀 비교로 돌아가기',()=>{
+                                        handoff.open = false;
+                                        roles.firstElementChild.focus();
+                                        roles.firstElementChild.scrollIntoView({block:'center'});
+                                      }));
+                                    roles.lastElementChild.before(handoff);
+                                  }
                                   detail.lastElementChild.before(roles);
                                 }
                                 comparison.lastElementChild.before(detail);
@@ -3366,7 +3449,7 @@
     });
   }
 
-  function peerAssetNeighbors(evidence, showMatrix, showTeams, showBuilds, showHistory, showRequests, showAssignments, showAssets, showContacts, showAssetEvents, showComponents, showImpact, showImpactRequests, showSegments, showMethods, showCallers, showSites, showChanges, showDeployments, showReplacement, showOutcomes, downstream, showOwners, showRoles) {
+  function peerAssetNeighbors(evidence, showMatrix, showTeams, showBuilds, showHistory, showRequests, showAssignments, showAssets, showContacts, showAssetEvents, showComponents, showImpact, showImpactRequests, showSegments, showMethods, showCallers, showSites, showChanges, showDeployments, showReplacement, showOutcomes, downstream, showOwners, roleView) {
     const {assets,parallel} = evidence;
     const group = showMatrix ? evidence.neighbors : parallel.pm_core_peer_asset_neighbors;
     fields(group,'access actual empty gap synthetic');
@@ -3719,10 +3802,10 @@
                                                                                                 requireFlow(targets.converging && canonical(targets.actual) === canonical(group.actual));
                                                                                                 cutView.consumers.targets = targets.converging;
                                                                                                 if (showOwners) {
-                                                                                                  const owners = showRoles ? evidence.componentDependencyCutRetryComponentTargetOwners : parallel.pm_core_cut_retry_component_target_owners;
+                                                                                                  const owners = roleView ? evidence.componentDependencyCutRetryComponentTargetOwners : parallel.pm_core_cut_retry_component_target_owners;
                                                                                                   requireFlow(owners.converging && canonical(owners.actual) === canonical(group.actual));
                                                                                                   cutView.consumers.targetOwners = owners.converging;
-                                                                                                  if (showRoles) cutView.consumers.targetTeams = parallel.pm_core_cut_retry_component_target_teams.converging;
+                                                                                                  if (roleView) Object.assign(cutView.consumers,{targetTeams:roleView.teams,transfers:roleView.transfers});
                                                                                                 }
                                                                                               }
                                                                                             }
@@ -4067,7 +4150,9 @@
     // The join writer uses compact, sorted JSON. Reject duplicate keys and lossy numbers.
     // The timeline producer separates JSON tokens with spaces. Keep quoted text intact.
     const compact = canonical(doc);
-    const showRoles = doc.stage === 'pm_ux_cut_retry_component_target_owners_view';
+    const showTransfers = doc.stage === 'pm_ux_cut_retry_component_target_teams_view';
+    const showRoles = showTransfers || doc.stage === 'pm_ux_cut_retry_component_target_owners_view';
+    let roleView;
     const showOwners = showRoles || doc.stage === 'pm_ux_cut_retry_component_targets_view';
     const downstream = showOwners || doc.stage === 'pm_ux_cut_retry_component_calls_view' ? 'componentTargets' :
       doc.stage === 'pm_ux_cut_retry_component_versions_view' ? 'componentCalls' :
@@ -4182,11 +4267,14 @@
                       const owners = (showRoles ? doc.evidence.componentDependencyCutRetryComponentTargetOwners :
                         parallel.pm_core_cut_retry_component_target_owners).converging;
                       if (showRoles) {
-                        const roles = parallel.pm_core_cut_retry_component_target_teams;
+                        const roles = showTransfers ? doc.evidence.componentDependencyCutRetryComponentTargetTeams :
+                          parallel.pm_core_cut_retry_component_target_teams;
                         requireFlow(canonical(roles.actual) === canonical({origin:'recorded',status:'unknown',reason:'missing_scope'}));
                         if (roles.converging.prior || roles.converging.following)
                           requireFlow(owners.prior && owners.following && roles.converging.componentOwnersSha256 ===
                             await sha256(new TextEncoder().encode(recurrenceText(owners))));
+                        roleView = {teams:roles.converging,transfers:showTransfers ?
+                          await targetSuccessorLines(parallel.pm_core_cut_retry_target_team_successors,roles.converging,result) : null};
                       }
                       if (owners.prior || owners.following)
                         requireFlow(owners.componentTargetsSha256 === await sha256(new TextEncoder().encode(recurrenceText(result))));
@@ -4217,7 +4305,7 @@
           requireFlow(segments.recurrenceSha256 === await sha256(new TextEncoder().encode(recurrenceText(recurrence))));
         }
       }
-      if (neighbors) return {assets:peerAssetNeighbors(doc.evidence,matrix,teams,builds,timeline,segmentView,assignmentView,assetView,contactView,eventView,componentView,impactView,impactRequestView,requestSegmentView,methodView,callerView,siteView,changeView,deploymentView,replacementView,outcomeView,downstream,showOwners,showRoles),digest:expected};
+      if (neighbors) return {assets:peerAssetNeighbors(doc.evidence,matrix,teams,builds,timeline,segmentView,assignmentView,assetView,contactView,eventView,componentView,impactView,impactRequestView,requestSegmentView,methodView,callerView,siteView,changeView,deploymentView,replacementView,outcomeView,downstream,showOwners,roleView),digest:expected};
       if (requestAssets) return {assets:peerRequestAssets(doc.evidence),digest:expected};
       if (requests) return {assets:peerRequests(doc.evidence),digest:expected};
       if (peerClaims) return {assets:peerOwners(doc.evidence),digest:expected};
@@ -4280,7 +4368,7 @@
     return result;
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {targetTeamLines, ownerLines, targetLines, componentCallLines, versionLines, executionLines, retryDetails, intervalRequests, recurrenceText, intervalDetails, siblingEventDetails, siblingSpanDetails, siblingRequestDetails, siblingLines, cutContactLines, cutAssetComparison, commonEdgeVersions, dependencyComparison, serviceRecurrence, serviceDestinations, sharedEventHandoff, sharedFailureEvents, peerOutcomes, sharedUsers, downstreamContacts, failureCalls, changeOutcomes, changeReplacement, changeDeployments, siteChanges, callerSites, methodCallers, segmentMethods, requestSegments, impactRequests, componentImpact, componentViews, assetEvents, assetContacts, segmentAssets, requestTeams, segmentRequests, buildTimeline, bindFlowInputs, readFlow, orderedEvents, restore, selectedRow, callTarget, runtimeRenderer, matchingSpanLabel};
+    module.exports = {targetSuccessorLines, targetTeamLines, ownerLines, targetLines, componentCallLines, versionLines, executionLines, retryDetails, intervalRequests, recurrenceText, intervalDetails, siblingEventDetails, siblingSpanDetails, siblingRequestDetails, siblingLines, cutContactLines, cutAssetComparison, commonEdgeVersions, dependencyComparison, serviceRecurrence, serviceDestinations, sharedEventHandoff, sharedFailureEvents, peerOutcomes, sharedUsers, downstreamContacts, failureCalls, changeOutcomes, changeReplacement, changeDeployments, siteChanges, callerSites, methodCallers, segmentMethods, requestSegments, impactRequests, componentImpact, componentViews, assetEvents, assetContacts, segmentAssets, requestTeams, segmentRequests, buildTimeline, bindFlowInputs, readFlow, orderedEvents, restore, selectedRow, callTarget, runtimeRenderer, matchingSpanLabel};
     return;
   }
   const $ = id => document.getElementById(id);
