@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory, mkstemp
 from .flow_collect import _read, _tick, _unique
 
 _LIMIT = 512 * 1024
+_ALL_AUTHORIZED = object()
 _SCHEMA = "jjamtong.flow.v1"
 _OUTBOX = "jjamtong.audit-outbox.v1"
 _PAIR = "jjamtong.audit-outbox-pair.v1"
@@ -3260,11 +3261,14 @@ class FlowStore:
                     changed=changed, missingRequestRange=bounds)
 
     def release_recovery(self, store_sha256, collection_sha256, build_sha256, *,
-                         current_revision=None, policy=None):
+                         current_revision=None, policy=None, requested_traces=_ALL_AUTHORIZED):
         """Select restored summaries using a fresh, separately supplied policy.
 
         The caller establishes the current revision and trusted snapshot pins.
         Deletion overrides a grant. Never derive either list from the backup.
+        Omit requested_traces for all authorized rows. An explicit selection
+        must contain 1 to 512 distinct trace digests, within the snapshot bound.
+        Missing and unauthorized requests both contribute no rows.
         """
         restricted = dict(status="restricted")
         pins = dict(storeSha256=store_sha256, collectionSha256=collection_sha256,
@@ -3282,6 +3286,12 @@ class FlowStore:
                     isinstance(key, str) and _HASH.fullmatch(key) for key in keys):
                 return restricted
         visible = set(allowed).difference(deleted)
+        if requested_traces is not _ALL_AUTHORIZED:
+            if (not isinstance(requested_traces, list) or not 1 <= len(requested_traces) <= 512
+                    or not all(isinstance(key, str) and _HASH.fullmatch(key) for key in requested_traces)
+                    or len(set(requested_traces)) != len(requested_traces)):
+                return restricted
+            visible.intersection_update(requested_traces)
         evidence, error = self._restore_copy(self.path, store_sha256, collection_sha256)
         if error:
             return dict(status="unavailable", reason=error)
