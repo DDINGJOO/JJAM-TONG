@@ -743,6 +743,80 @@ def query_asset_impact(claims, *, organization, environment, resource,
     return result
 
 
+@dataclass(frozen=True)
+class AssetReplacement:
+    """A directed CMDB transition, with separate effective and knowledge clocks."""
+    organization: str
+    environment: str
+    prior: Tuple[str, str, str]
+    successor: Tuple[str, str, str]
+    source: str
+    effective_at: int
+    collected_at: int
+
+
+def query_asset_replacement_impact(claims, replacements, *, organization, environment,
+                                   prior, successor, known_at, asset_grants,
+                                   approved_sources, coverage="unknown"):
+    """Trace a single handoff in a bounded inventory of integer time ticks.
+
+    The caller grants both assets and scoped (organization, environment, source)
+    feeds. Within those feeds a retiring asset and its successor must each have
+    a unique handoff. Mapping candidates establish neither traffic nor cause.
+    """
+    scope = organization, environment
+    if not isinstance(claims, (list, tuple)) or len(claims) > 200:
+        return dict(status="unknown", reason="unsupported_inventory")
+    if not (all(map(_present, scope)) and _identified(prior) and _identified(successor)
+            and prior != successor and type(known_at) is int):
+        return dict(status="unknown", reason="missing_scope_or_time")
+    if (coverage == "denied" or not isinstance(asset_grants, (set, frozenset))
+            or not all((*scope, asset) in asset_grants for asset in (prior, successor))
+            or not isinstance(approved_sources, (set, frozenset)) or not approved_sources):
+        return dict(status="restricted")
+    if not isinstance(replacements, (list, tuple)) or len(replacements) > 200:
+        return dict(status="unknown", reason="unsupported_replacements")
+
+    transitions = set()
+    evidence = set()
+    for row in replacements:
+        if not isinstance(row, AssetReplacement):
+            return dict(status="unknown", reason="invalid_replacement")
+        if ((row.organization, row.environment) != scope
+                or (row.prior != prior and row.successor != successor)
+                or not _present(row.source) or (*scope, row.source) not in approved_sources):
+            continue
+        if not (_identified(row.prior) and _identified(row.successor)):
+            return dict(status="unknown", reason="invalid_replacement")
+        if any((*scope, asset) not in asset_grants for asset in (row.prior, row.successor)):
+            continue
+        if type(row.collected_at) is int and row.collected_at > known_at:
+            continue
+        if type(row.collected_at) is not int or type(row.effective_at) is not int:
+            return dict(status="unknown", reason="missing_time")
+        if row.effective_at > known_at:
+            continue
+        transitions.add((row.prior, row.successor, row.effective_at))
+        if (row.prior, row.successor) == (prior, successor):
+            evidence.add((row.source, row.collected_at))
+    if not evidence:
+        return dict(status="unknown", reason="no_authorized_replacement")
+    if len(transitions) != 1:
+        return dict(status="conflict", reason="ambiguous_replacement")
+    if not all(isinstance(row, AssetClaim) for row in claims):
+        return dict(status="unknown", reason="unsupported_inventory")
+
+    (_, _, effective_at), = transitions
+    lookup = dict(organization=organization, environment=environment,
+                  known_at=known_at, asset_grants=asset_grants)
+    before = query_asset_impact(claims, resource=prior, valid_at=effective_at - 1, **lookup)
+    after = query_asset_impact(claims, resource=successor, valid_at=effective_at, **lookup)
+    complete = coverage == "complete" and before["status"] == after["status"] == "candidates"
+    return dict(status="candidates" if complete else "partial", effectiveAt=effective_at,
+                replacementEvidence=[dict(source=s, collectedAt=t) for s, t in sorted(evidence)],
+                before=before, after=after, traffic="unknown", cause="unknown")
+
+
 def _impact_members(snapshot):
     """Check the provenance of every member before using absence as a difference."""
     candidates = snapshot.get("candidates")

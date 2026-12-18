@@ -4368,7 +4368,7 @@
     return result;
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {targetSuccessorLines, targetTeamLines, ownerLines, targetLines, componentCallLines, versionLines, executionLines, retryDetails, intervalRequests, recurrenceText, intervalDetails, siblingEventDetails, siblingSpanDetails, siblingRequestDetails, siblingLines, cutContactLines, cutAssetComparison, commonEdgeVersions, dependencyComparison, serviceRecurrence, serviceDestinations, sharedEventHandoff, sharedFailureEvents, peerOutcomes, sharedUsers, downstreamContacts, failureCalls, changeOutcomes, changeReplacement, changeDeployments, siteChanges, callerSites, methodCallers, segmentMethods, requestSegments, impactRequests, componentImpact, componentViews, assetEvents, assetContacts, segmentAssets, requestTeams, segmentRequests, buildTimeline, bindFlowInputs, readFlow, orderedEvents, restore, selectedRow, callTarget, runtimeRenderer, matchingSpanLabel};
+    module.exports = {targetSuccessorLines, targetTeamLines, ownerLines, targetLines, componentCallLines, versionLines, executionLines, retryDetails, intervalRequests, recurrenceText, intervalDetails, siblingEventDetails, siblingSpanDetails, siblingRequestDetails, siblingLines, cutContactLines, cutAssetComparison, commonEdgeVersions, dependencyComparison, serviceRecurrence, serviceDestinations, sharedEventHandoff, sharedFailureEvents, peerOutcomes, sharedUsers, downstreamContacts, failureCalls, changeOutcomes, changeReplacement, changeDeployments, siteChanges, callerSites, methodCallers, segmentMethods, requestSegments, impactRequests, componentImpact, componentViews, assetEvents, assetContacts, segmentAssets, requestTeams, segmentRequests, buildTimeline, verificationRecord, bindFlowInputs, readFlow, orderedEvents, restore, selectedRow, callTarget, runtimeRenderer, matchingSpanLabel};
     return;
   }
   const $ = id => document.getElementById(id);
@@ -4967,11 +4967,35 @@
     render();
     return box('u-card',caption,detail);
   }
-  function bindFlowInputs({file,restart,pin,refreshPin,environment,status,result,panel}, render) {
+  function verificationRecord({digest,verifiedRefresh,stored,assets}) {
+    const status = stored?.status ?? assets?.recorded?.status;
+    const coverage = assets?.partial || status === 'partial' ? 'partial' :
+      stored?.status === 'matched' ? 'full' : 'unknown';
+    const record = {schema:'jjamtong.verification.v1',fileSha256:digest,verification:'verified',coverage};
+    if (verifiedRefresh) record.refreshSha256 = verifiedRefresh;
+    return record;
+  }
+  function downloadRecord(record) {
+    const link = document.createElement('a');
+    link.download = 'verification.json';
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(record)],{type:'application/json'}));
+    try { link.click(); }
+    finally { setTimeout(() => URL.revokeObjectURL(link.href),0); }
+  }
+  function bindFlowInputs({file,restart,pin,refreshPin,environment,status,result,panel,download}, render,
+                          save = downloadRecord) {
     let revision = 0;
-    let selected;
+    let selected, record;
+    if (download) {
+      download.disabled = true;
+      download.addEventListener('click',() => {
+        if (record && panel.isConnected) save(record);
+      });
+    }
     function reset() {
       revision++;
+      record = undefined;
+      if (download) download.disabled = true;
       result.replaceChildren();
       status.textContent = !selected ? '근거 파일을 선택하세요.' :
         !digestValid(pin.value) ? '파일을 선택했습니다. 별도로 받은 64자리 소문자 SHA-256 지문을 입력하세요.' :
@@ -4985,7 +5009,14 @@
       status.textContent = '지문과 저장본을 확인하고 있습니다.';
       try {
         const data = await readFlow(selected,pin.value,refreshPin.value || undefined,environment.value.trim());
-        if (current === revision && panel.isConnected) render(data);
+        if (current !== revision || !panel.isConnected) return;
+        render(data);
+        if (download && current === revision) {
+          record = verificationRecord(data);
+          const label = {full:'전체',partial:'부분',unknown:'미확인'}[record.coverage];
+          status.textContent += ' · 파일 검증 성공 · 수집 자료 범위 ' + label;
+          download.disabled = false;
+        }
       } catch (error) {
         if (current !== revision) return;
         result.replaceChildren();
@@ -5048,7 +5079,9 @@
     refreshPin.style.maxWidth = pin.style.maxWidth = '100%';
     const restart = node('button','btn','조사 초기화');
     restart.type = 'button';
-    const verify = bindFlowInputs({file,restart,pin,refreshPin,environment,status,result,panel},
+    const download = node('button','btn','검증 기록 내려받기');
+    download.type = 'button';
+    const verify = bindFlowInputs({file,restart,pin,refreshPin,environment,status,result,panel,download},
       ({origin,rows,stored:s,digest,update,verifiedRefresh,impact,timeline,changes,comparisons,assets}) => {
         if (assets) {
           const {recorded,lines,partial} = assets;
@@ -5225,7 +5258,8 @@
         if (verifiedRefresh) proof.append(muted('갱신 지문 ' + verifiedRefresh));
         result.append(proof);
       });
-    choose.after(button('근거 검증',verify),restart);
+    choose.after(button('근거 검증',verify),download,restart,
+      muted('검증 기록에는 파일 본문 없이 지문과 검증 결과, 수집 자료 범위만 담깁니다. 전체는 파일에 담긴 요청 구간 기준입니다.'));
     return panel;
   }
   async function show(reset = false) {
