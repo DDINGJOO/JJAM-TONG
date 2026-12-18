@@ -4368,7 +4368,7 @@
     return result;
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {targetSuccessorLines, targetTeamLines, ownerLines, targetLines, componentCallLines, versionLines, executionLines, retryDetails, intervalRequests, recurrenceText, intervalDetails, siblingEventDetails, siblingSpanDetails, siblingRequestDetails, siblingLines, cutContactLines, cutAssetComparison, commonEdgeVersions, dependencyComparison, serviceRecurrence, serviceDestinations, sharedEventHandoff, sharedFailureEvents, peerOutcomes, sharedUsers, downstreamContacts, failureCalls, changeOutcomes, changeReplacement, changeDeployments, siteChanges, callerSites, methodCallers, segmentMethods, requestSegments, impactRequests, componentImpact, componentViews, assetEvents, assetContacts, segmentAssets, requestTeams, segmentRequests, buildTimeline, verificationRecord, bindFlowInputs, readFlow, orderedEvents, restore, selectedRow, callTarget, runtimeRenderer, matchingSpanLabel};
+    module.exports = {compareJoinFiles, targetSuccessorLines, targetTeamLines, ownerLines, targetLines, componentCallLines, versionLines, executionLines, retryDetails, intervalRequests, recurrenceText, intervalDetails, siblingEventDetails, siblingSpanDetails, siblingRequestDetails, siblingLines, cutContactLines, cutAssetComparison, commonEdgeVersions, dependencyComparison, serviceRecurrence, serviceDestinations, sharedEventHandoff, sharedFailureEvents, peerOutcomes, sharedUsers, downstreamContacts, failureCalls, changeOutcomes, changeReplacement, changeDeployments, siteChanges, callerSites, methodCallers, segmentMethods, requestSegments, impactRequests, componentImpact, componentViews, assetEvents, assetContacts, segmentAssets, requestTeams, segmentRequests, buildTimeline, verificationRecord, bindFlowInputs, readFlow, orderedEvents, restore, selectedRow, callTarget, runtimeRenderer, matchingSpanLabel};
     return;
   }
   const $ = id => document.getElementById(id);
@@ -5002,10 +5002,47 @@
       throw new FlowInputError('검증 기록이 손상됐거나 지원하지 않는 형식입니다. 기록을 다시 받으세요.');
     }
   }
-  function bindFlowInputs({file,receipt,restart,pin,refreshPin,environment,status,result,panel,download}, render,
+  function compareJoinFiles(first, second) {
+    if (!first.stored || !second.stored || first.update || second.update || first.origin !== second.origin)
+      throw new FlowInputError('출처 유형이 같은 연결 단계(join) 파일 두 개를 선택하세요.');
+    const a = first.stored, b = second.stored;
+    if (a.buildSha256 !== b.buildSha256 || [a,b].some(s => s.status === 'mismatch'))
+      throw new FlowInputError('빌드 불일치 · 같은 빌드의 요청을 수집한 파일을 선택하세요.');
+    const index = s => new Map(s.traces.map(t => [t.traceSha256,t]));
+    const left = index(a), right = index(b);
+    const rows = [];
+    for (const id of new Set([...left.keys(),...right.keys()])) {
+      const before = left.get(id), after = right.get(id);
+      const label = !before ? '재수집본에만 관측' : !after ? '첫 파일에만 관측' :
+        before.spanCount === after.spanCount && BigInt(before.startUnixNano) === BigInt(after.startUnixNano) &&
+        BigInt(before.endUnixNano) === BigInt(after.endUnixNano) ? '요약 일치' : '요약 변경';
+      rows.push({id,before,after,label});
+    }
+    const coverage = s => ({matched:'빌드 일치',partial:'부분 수집',unresolved:'미확인'})[s.status];
+    return {first,second,rows,caption:'두 파일 지문 일치 · 첫 파일 ' + coverage(a) +
+      ' · 재수집본 ' + coverage(b) + (rows.length ? ' · 요청 ' + rows.length + '건' : ' · 관측된 요청이 없습니다.')};
+  }
+
+  function renderJoinPair(result, {first,second,rows}) {
+    result.append(muted((first.origin === 'recorded' ? '기록 자료' : '합성 자료') +
+      ' · 관측 구간 수와 시작·종료 시각만 비교합니다. 한쪽에서 관측되지 않아도 삭제를 뜻하지 않습니다.'));
+    const describe = t => t ? '구간 ' + t.spanCount + '개 · ' + t.startUnixNano + ' ~ ' +
+      t.endUnixNano + ' (Unix 나노초)' : '미관측';
+    const source = (name,data) => muted(name + ' 출처 · 파일 ' + data.digest + ' · 소스 ' +
+      data.stored.sourceSha256 + ' · 로그 ' + data.stored.logSha256);
+    for (const {id,before,after,label} of rows) {
+      const detail = node('details');
+      detail.append(node('summary',null,label + ' · 요청 ' + id),
+        muted('첫 파일 · ' + describe(before)),muted('재수집본 · ' + describe(after)),
+        muted('빌드 ' + first.stored.buildSha256),source('첫 파일',first),source('재수집본',second));
+      result.append(detail);
+    }
+  }
+
+  function bindFlowInputs({file,pairFile,pairPin,receipt,restart,pin,refreshPin,environment,status,result,panel,download}, render,
                           save = downloadRecord) {
     let revision = 0;
-    let selected, record, reference;
+    let selected, record, reference, other;
     const coverageLabels = {full:'전체',partial:'부분',unknown:'미확인'};
     if (download) {
       download.disabled = true;
@@ -5027,6 +5064,11 @@
     async function verify() {
       reset();
       if (reference === null || !selected || !digestValid(pin.value) || (refreshPin.value && !digestValid(refreshPin.value))) return;
+      const pairing = other || pairPin?.value;
+      if (pairing && (!other || !digestValid(pairPin.value))) {
+        status.textContent = '재수집 파일과 별도로 받은 64자리 소문자 SHA-256 지문을 모두 지정하세요.';
+        return;
+      }
       const current = revision;
       status.textContent = '지문과 저장본을 확인하고 있습니다.';
       try {
@@ -5043,6 +5085,14 @@
         if (receiptData && receiptData.coverage !== computed.coverage)
           throw new FlowInputError('자료 범위 불일치 · 참고 기록 ' + coverageLabels[receiptData.coverage] +
             ' · 파일 재검증 ' + label + '. 기록과 파일을 다시 확인하세요.');
+        if (pairing) {
+          const second = await readFlow(other,pairPin.value);
+          if (current !== revision || !panel.isConnected) return;
+          const pair = compareJoinFiles(data,second);
+          renderJoinPair(result,pair);
+          status.textContent = pair.caption;
+          return;
+        }
         render(data);
         if (download && current === revision) {
           record = computed;
@@ -5062,12 +5112,17 @@
           '파일을 읽지 못했습니다. 파일 손상이나 내용 오류가 있는지 확인하고 정상 파일과 해당 지문을 다시 받으세요.';
       }
     }
-    for (const field of [pin,refreshPin,environment]) {
+    for (const field of [pin,refreshPin,environment,pairPin].filter(Boolean)) {
       field.addEventListener('input',reset);
       field.addEventListener('keydown',event => {
         if (event.key === 'Enter' && !event.isComposing) return verify();
       });
     }
+    pairFile?.addEventListener('change',() => {
+      other = pairFile.files[0];
+      pairFile.value = '';
+      return verify();
+    });
     receipt?.addEventListener('change',() => {
       reference = receipt.files[0] || null;
       receipt.value = '';
@@ -5079,7 +5134,8 @@
     });
     restart?.addEventListener('click',() => {
       reference = undefined;
-      selected = undefined;
+      selected = other = undefined;
+      if (pairFile) pairFile.value = pairPin.value = '';
       file.value = pin.value = refreshPin.value = environment.value = '';
       reset();
       pin.focus();
@@ -5129,7 +5185,14 @@
     restart.type = 'button';
     const download = node('button','btn','검증 기록 내려받기');
     download.type = 'button';
-    const verify = bindFlowInputs({file,receipt,restart,pin,refreshPin,environment,status,result,panel,download},
+    const pairFile = file.cloneNode();
+    pairFile.accept = '.json,application/json';
+    const pairPin = pin.cloneNode();
+    pairPin.style.maxWidth = '100%';
+    const pairLabel = node('label',null,'재수집 파일의 SHA-256 지문 ');
+    pairLabel.append(pairPin);
+    const pairChoice = button('재수집 파일 선택',() => pairFile.click());
+    const verify = bindFlowInputs({file,pairFile,pairPin,receipt,restart,pin,refreshPin,environment,status,result,panel,download},
       ({origin,rows,stored:s,digest,update,verifiedRefresh,impact,timeline,changes,comparisons,assets}) => {
         if (assets) {
           const {recorded,lines,partial} = assets;
@@ -5306,7 +5369,8 @@
         if (verifiedRefresh) proof.append(muted('갱신 지문 ' + verifiedRefresh));
         result.append(proof);
       });
-    choose.after(button('근거 검증',verify),download,restart,
+    choose.after(muted('두 파일 비교(선택) · 위에서 첫 연결 파일을 선택하고 아래에서 재수집한 연결 파일을 지정하세요. 각 파일은 최대 512 KiB, 요청 512건입니다. 비교 중에는 기록을 내려받을 수 없습니다. 단일 검증으로 돌아가려면 조사를 초기화하세요.'),
+      pairFile,pairChoice,pairLabel,button('근거 검증',verify),download,restart,
       muted('검증 기록에는 파일 본문 없이 지문과 검증 결과, 수집 자료 범위만 담깁니다. 전체는 파일에 담긴 요청 구간 기준입니다.'));
     return panel;
   }

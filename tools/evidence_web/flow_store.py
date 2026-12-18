@@ -254,6 +254,43 @@ class FlowStore:
         evidence = _decode(_read(collection, _LIMIT), collection_sha256, "collect", None)
         return self._write("store", collection_sha256, evidence)
 
+    def save_collection_candidate(self, store_sha256, collection_sha256, candidate,
+                                  candidate_sha256, destination):
+        """Publish only a strict extension of the pinned request summaries.
+
+        Retry an uncertain write with the same pins and destination. A successful
+        result verifies the separate snapshot, without promoting it to primary.
+        """
+        try:
+            prior = self.load(store_sha256, collection_sha256)
+            current = _decode(_read(candidate, _LIMIT), candidate_sha256, "collect", None)
+            target = FlowStore(destination)
+        except (OSError, TypeError, ValueError):
+            return dict(status="invalid-input")
+        if prior["status"] != "matched" or current["status"] != "matched":
+            return dict(status="incomplete")
+        if prior["buildSha256"] != current["buildSha256"]:
+            return dict(status="different-build")
+        before = {row["traceSha256"]: row for row in prior["traces"]}
+        after = {row["traceSha256"]: row for row in current["traces"]}
+        if any(after.get(key) != row for key, row in before.items()):
+            return dict(status="review-required")
+        added = len(after) - len(before)
+        if not added:
+            return dict(status="unchanged" if current == prior else "same-sample", added=0)
+        if prior["logSha256"] == current["logSha256"]:
+            return dict(status="inconsistent-log")
+
+        try:
+            digest = target._write("store", candidate_sha256, current)
+            _require(target.load(digest, candidate_sha256) == current)
+        except OSError:
+            return dict(status="retry-required")
+        except ValueError:
+            return dict(status="conflict")
+        return dict(status="saved", storeSha256=digest, collectionSha256=candidate_sha256,
+                    added=added)
+
     def save_audit_outbox(self, ready, *, allowed_refs=None):
         """Pin a ready batch in a fresh private file. Keep the digest separately."""
         selection = _outbox_selection(ready)
