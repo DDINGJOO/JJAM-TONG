@@ -26,43 +26,94 @@
   <div class="service-body">
     <header class="topbar"><div class="crumb"><span>Workspace</span><span>/</span><b>Local</b><span>/</span><span>서비스 분석</span></div><div class="top-right"><span class="badge green">소스 선언 분석</span><a class="btn" href="/demo">제품 데모 ↗</a><span class="avatar">JT</span></div></header>
     <main id="main" class="main">
-      <div class="page-head"><div><div class="eyebrow">SERVICE INTELLIGENCE</div><h1 id="serviceName">서비스 소스 분석</h1><p id="serviceContext">소스 선언과 정적 호출 후보를 탐색합니다. 런타임 실행 기록은 수집되지 않았습니다.</p></div><button id="retryAll" class="btn primary" type="button">다시 불러오기</button></div>
-      <div id="scopeBanner" class="scope-banner"><span class="connection-dot"></span><strong>소스 선언 분석</strong><span>배포 산출물·런타임·Trace는 연결되지 않았습니다.</span><time id="capturedAt">불러오는 중…</time></div>
+      <div class="page-head"><div><div class="eyebrow">SERVICE INTELLIGENCE</div><h1 id="serviceName">서비스 소스 분석</h1><p id="serviceContext">소스 선언과 정적 호출 후보를 탐색합니다. 선택한 API 또는 메서드의 저장 Trace 연결 상태를 별도로 확인합니다.</p></div><button id="retryAll" class="btn primary" type="button">다시 불러오기</button></div>
+      <div id="scopeBanner" class="scope-banner"><span class="connection-dot"></span><strong>소스 선언 분석</strong><span id="runtimeScope">런타임 Trace 연결 상태를 확인하는 중입니다.</span><time id="capturedAt">불러오는 중…</time></div>
       <nav class="mobile-nav" aria-label="모바일 메뉴"><a href="/demo#overview">전사 현황 <span class="sr-only">(제품 데모에서 설명)</span></a><a href="/service-analysis" class="active" aria-current="page">서비스 분석</a><a href="/demo#infra">인프라·자산 <span class="sr-only">(제품 데모에서 설명)</span></a><a href="/demo#sre">운영·보안 <span class="sr-only">(제품 데모에서 설명)</span></a></nav>
 
+      <div class="refresh-strip"><label id="autoRefreshWrap" class="helper" hidden><input id="autoRefresh" type="checkbox" checked> 새 근거 자동 확인 (5초)</label><div id="collectionState" class="helper" aria-live="polite" hidden></div><p id="pipelineState" class="helper" aria-live="polite" hidden></p>
+      </div>
       <section id="pageState" class="page-state loading" aria-live="polite">서비스 분석 정보를 불러오는 중…</section>
       <section id="workspace" hidden>
-        <section class="context-card" aria-label="분석 맥락">
-          <div><p class="eyebrow">선택한 소스 스냅샷</p><h2 id="revision">—</h2><p id="sourceMeta" class="muted">소스 식별자를 불러오는 중…</p></div>
-          <dl id="metrics" class="metrics" aria-label="소스 분석 요약"></dl>
-          <details><summary>소스·분석 세부 정보</summary><dl id="sourceDetails" class="details-list"></dl></details>
+        <section class="compact-context" aria-label="현재 분석 범위">
+          <div><p id="sourceSummaryTitle" class="eyebrow">현재 소스 스냅샷 요약</p><h2 id="revision">—</h2><p id="sourceMeta" class="muted">소스 식별자를 불러오는 중…</p></div>
+          <p id="analysisStatus" class="analysis-status">정적 후보 분석 상태를 확인하는 중입니다.</p>
         </section>
-        <div id="limitations" class="notices" aria-live="polite"></div>
-        <section class="explorer" aria-label="서비스 코드 탐색">
+        <p id="explorationScope" class="exploration-scope" aria-live="polite"></p>
+        <section id="comparisonContext" class="comparison-context" hidden aria-live="polite"></section>
+        <details id="analysisOverview" class="analysis-overview">
+          <summary>분석 정보와 수집 세부 사항</summary>
+          <section class="context-card" aria-label="분석 맥락">
+            <dl id="metrics" class="metrics" aria-label="소스 분석 요약"></dl>
+            <div id="limitations" class="notices" aria-live="polite"></div>
+            <details><summary>소스·분석 세부 정보</summary><dl id="sourceDetails" class="details-list"></dl></details>
+            <details id="applicationPanel" class="cause-panel">
+            <summary>앱 실행 지점의 소스 후보</summary>
+            <p class="helper">선택한 스냅샷·모듈에서 소스 후보를 찾습니다. 검색어는 적용하지 않으며, 실제 기동·API 등록·요청 실행의 증거가 아닙니다.</p>
+            <p id="applicationShape" class="helper">후보를 조회하면 해당 분석본에서 지원하는 호출 구문을 표시합니다.</p>
+            <div id="applicationState" class="list-state" aria-live="polite">열면 후보를 조회합니다.</div>
+            <button id="retryApplications" class="more retry" type="button" hidden>실행 후보 다시 시도</button>
+            <ul id="applicationList" class="application-list"></ul>
+            <button id="moreApplications" class="more" type="button" hidden>실행 후보 더 보기</button>
+            <p id="applicationCoverage" class="helper"></p>
+            <details><summary>수집 정책·한계 원문</summary><p id="applicationLimitations" class="helper"></p></details>
+            </details>
+            <details id="wholeCausePanel" class="cause-panel"><summary id="wholeCauseSummary">호출 위치 사유를 확인하는 중…</summary><div id="wholeCauseDetails" class="cause-details"></div></details>
+          </section>
+        </details>
+        <section class="workbench" aria-label="정적 후보 조사 작업면">
+          <section class="explorer" aria-label="서비스 코드 탐색">
           <nav class="tabs" role="tablist" aria-label="탐색 종류">
-            <button class="tab active" role="tab" id="endpointsTab" aria-controls="endpointsPane" aria-selected="true" data-tab="endpoints">API <span id="routeCount">0</span></button>
-            <button class="tab" role="tab" id="methodsTab" aria-controls="methodsPane" aria-selected="false" data-tab="methods">메서드 <span id="methodCount">0</span></button>
+            <button class="tab active" role="tab" id="endpointsTab" aria-controls="endpointsPane" aria-selected="true" tabindex="0" data-tab="endpoints">API <span id="routeCount">0</span></button>
+            <button class="tab" role="tab" id="classesTab" aria-controls="classesPane" aria-selected="false" tabindex="-1" data-tab="classes">클래스 <span id="classCount">0</span></button>
+            <button class="tab" role="tab" id="methodsTab" aria-controls="methodsPane" aria-selected="false" tabindex="-1" data-tab="methods">메서드 <span id="methodCount">0</span></button>
           </nav>
-          <div class="filterbar"><label>모듈 <select id="moduleFilter" aria-label="모듈 필터"><option value="">전체 모듈</option></select></label><label class="search"><span class="sr-only">검색</span><input id="search" type="search" autocomplete="off" placeholder="API 경로 · HTTP 메서드 · 컨트롤러 검색"></label><label class="private-toggle"><input id="includePrivate" type="checkbox" checked> private 메서드 보기 (선택한 루트는 유지)</label><span id="searchHelp" class="helper">서버에서 검색합니다.</span></div>
+          <div class="filterbar"><label id="snapshotFilterWrap" hidden>스냅샷 <select id="snapshotFilter" aria-label="스냅샷 범위"><option value="current">현재</option><option value="baseline">기준선</option></select></label><label>모듈 <select id="moduleFilter" aria-label="모듈 필터"><option value="">전체 모듈</option></select></label><label id="impactFilterWrap" hidden>변경 영향 <select id="impactFilter" aria-label="변경 영향 필터"><option value="all">전체 API</option><option value="changed">변경·영향 API</option></select></label><label id="apiRoleFilterWrap" hidden>표시 <select id="apiRoleFilter" aria-label="API 표시 범위"><option value="all">전체 API</option><option value="business" hidden>업무 API</option><option value="management">관리 API</option><option value="internal">내부 API</option><option value="unknown">분류 미설정</option></select></label><label class="search"><span class="sr-only">검색</span><input id="search" type="search" autocomplete="off" placeholder="API 경로 · HTTP 메서드 · 컨트롤러 검색"></label><label class="private-toggle"><input id="includePrivate" type="checkbox" checked> private 메서드 보기 (선택한 루트는 유지)</label><span id="searchHelp" class="helper">서버에서 검색합니다.</span></div>
           <section id="endpointsPane" class="pane" role="tabpanel" aria-labelledby="endpointsTab">
             <div class="pane-heading"><div><p class="eyebrow">HTTP API</p><h2>진입점</h2></div><p class="helper">handler가 없는 경로는 연결을 추정하지 않습니다.</p></div>
             <div id="endpointState" class="list-state" aria-live="polite"></div><button id="retryEndpoints" class="more retry" type="button" hidden>API 목록 다시 시도</button><div id="endpointList" class="result-list"></div><button id="moreEndpoints" class="more" type="button" hidden>API 더 보기</button>
           </section>
+          <section id="classesPane" class="pane" role="tabpanel" aria-labelledby="classesTab" hidden>
+            <div class="pane-heading"><div><p class="eyebrow">COLLECTED METHODS</p><h2>클래스</h2></div><p class="helper">수집된 메서드가 있는 클래스만 표시합니다. 모든 Java 타입 선언의 목록이 아닙니다.</p></div>
+            <div id="classState" class="list-state" aria-live="polite"></div><button id="retryClasses" class="more retry" type="button" hidden>클래스 목록 다시 시도</button><div id="classList" class="result-list"></div><button id="moreClasses" class="more" type="button" hidden>클래스 더 보기</button>
+          </section>
           <section id="methodsPane" class="pane" role="tabpanel" aria-labelledby="methodsTab" hidden>
-            <div class="pane-heading"><div><p class="eyebrow">SOURCE DECLARATIONS</p><h2>메서드</h2></div><div class="focus-toggle" role="group" aria-label="메서드 범위"><button type="button" data-focus="connected" aria-pressed="true">연결됨</button><button type="button" data-focus="all" aria-pressed="false">전체</button></div></div>
+            <div class="pane-heading"><div><p class="eyebrow">SOURCE DECLARATIONS</p><h2 id="methodsHeading">메서드</h2></div><div class="focus-toggle" role="group" aria-label="메서드 범위"><button type="button" data-focus="connected" aria-pressed="true">연결됨</button><button type="button" data-focus="all" aria-pressed="false">전체</button></div></div>
             <p id="hiddenMethods" class="helper"></p><div id="methodState" class="list-state" aria-live="polite"></div><button id="retryMethods" class="more retry" type="button" hidden>메서드 목록 다시 시도</button><div id="methodList" class="result-list"></div><button id="moreMethods" class="more" type="button" hidden>메서드 더 보기</button>
           </section>
+          </section>
+          <section class="analysis-grid">
+            <section class="graph-card"><div class="pane-heading"><div><p class="eyebrow">STATIC CANDIDATES</p><h2 id="graphTitle">메서드를 선택하세요</h2></div><div class="graph-actions"><button id="zoomOut" type="button" aria-label="그래프 축소">−</button><button id="zoomIn" type="button" aria-label="그래프 확대">+</button><button id="fitGraph" type="button">맞춤</button><button id="rootGraph" type="button">루트</button></div></div><p id="graphCaption" class="helper">소스 선언으로 해석된 호출 후보만 표시합니다. 실행 증거가 아닙니다.</p><p id="privateGraphLegend" class="helper private-path-legend" hidden>갈색의 짧은 점선은 숨긴 private 메서드를 거치는 호출 후보 경로입니다. 아래 목록에서 각 호출 위치를 확인할 수 있습니다.</p><div id="graphState" class="list-state">메서드나 API를 선택하면 호출 후보를 조회합니다.</div><button id="retryGraph" class="more retry" type="button" hidden>그래프 다시 시도</button><div id="graphViewport" class="graph-viewport" tabindex="0" aria-label="정적 호출 후보 그래프"><div id="graphPlane" class="graph-plane"><svg id="graphEdges" aria-hidden="true"></svg><div id="graphNodes"></div></div></div><details class="graph-foldout"><summary id="callsiteTitle">호출 선언 위치와 분석 사유</summary><p id="callsiteCauseSummary" class="helper"></p><p id="callsiteState" class="helper">그래프의 관계를 선택하면 선언된 분기 조건과 줄을 봅니다.</p><div id="callsiteList" class="callsite-list"></div><div id="callsiteDetail" class="callsite-detail" hidden></div><div id="graphNotes" class="notices"></div></details></section>
+            <aside class="inspector" aria-live="polite"><p class="eyebrow">선택한 선언</p><h2 id="detailTitle">아직 선택되지 않음</h2><p id="detailSummary" class="muted">목록에서 메서드 또는 API를 선택하세요.</p><div id="detailBody" hidden><details open><summary>선택한 선언과 변경 근거</summary><dl id="detailList" class="details-list"></dl><section id="impactEvidence" class="impact-evidence" hidden><h3>변경 영향 근거</h3><p id="impactEvidenceSummary" class="helper"></p><ul id="impactEvidenceList"></ul></section><section class="selected-cause"><h3>선택한 선언의 호출 위치 사유</h3><p id="detailCauseSummary" class="helper"></p></section></details><details><summary>전체 시그니처와 식별자</summary><pre id="identifier"></pre></details><button id="navigateMethod" type="button" class="more">선택한 버전 그래프로 이동</button><button id="navigateRuntime" type="button" class="more">같은 버전의 Trace 후보 보기</button></div></aside>
+          </section>
         </section>
-        <section class="analysis-grid">
-          <section class="graph-card"><div class="pane-heading"><div><p class="eyebrow">STATIC CANDIDATES</p><h2 id="graphTitle">메서드를 선택하세요</h2></div><div class="graph-actions"><button id="zoomOut" type="button" aria-label="그래프 축소">−</button><button id="zoomIn" type="button" aria-label="그래프 확대">+</button><button id="fitGraph" type="button">맞춤</button><button id="rootGraph" type="button">루트</button></div></div><p id="graphCaption" class="helper">소스 선언으로 해석된 호출 후보만 표시합니다. 실행 증거가 아닙니다.</p><p id="privateGraphLegend" class="helper private-path-legend" hidden>갈색의 짧은 점선은 숨긴 private 메서드를 거치는 호출 후보 경로입니다. 아래 목록에서 각 호출 위치를 확인할 수 있습니다.</p><div id="graphState" class="list-state">메서드나 API를 선택하면 호출 후보를 조회합니다.</div><button id="retryGraph" class="more retry" type="button" hidden>그래프 다시 시도</button><div id="graphViewport" class="graph-viewport" tabindex="0" aria-label="정적 호출 후보 그래프"><div id="graphPlane" class="graph-plane"><svg id="graphEdges" aria-hidden="true"></svg><div id="graphNodes"></div></div></div><section class="callsites" aria-labelledby="callsiteTitle"><h3 id="callsiteTitle">호출 선언 위치</h3><p id="callsiteState" class="helper">그래프의 관계를 선택하면 선언된 분기 조건과 줄을 봅니다.</p><div id="callsiteList" class="callsite-list"></div><div id="callsiteDetail" class="callsite-detail" hidden></div></section><div id="graphNotes" class="notices"></div></section>
-          <aside class="inspector" aria-live="polite"><p class="eyebrow">선택한 선언</p><h2 id="detailTitle">아직 선택되지 않음</h2><p id="detailSummary" class="muted">목록에서 메서드 또는 API를 선택하세요.</p><div id="detailBody" hidden><dl id="detailList" class="details-list"></dl><details><summary>전체 시그니처와 식별자</summary><pre id="identifier"></pre></details><button id="navigateMethod" type="button" class="more">이 메서드로 이동</button></div></aside>
-        </section>
+        <details id="runtimeInvestigation" class="runtime-investigation">
+          <summary>같은 버전의 저장 Trace 조사</summary>
+          <p class="helper">선택한 API 또는 메서드에 연결된 저장 Trace를 확인합니다. 수집기 상태와 부분 수집 여부를 함께 읽어 주세요.</p>
+          <section id="runtimePanel" class="runtime-panel" aria-labelledby="runtimeTitle" hidden>
+          <p id="runtimeWorkspaceState" class="workspace-stale" role="status" aria-live="polite" hidden></p>
+          <div class="pane-heading"><div><p class="eyebrow">STORED RUNTIME EVIDENCE</p><h2 id="runtimeTitle">선택한 API 또는 메서드의 Trace 후보</h2></div><button id="refreshRuntime" class="more" type="button">수동 새로고침</button></div>
+          <label id="runtimeMatchWrap" class="helper" hidden>실행 근거 <select id="runtimeMatch"><option value="route">HTTP 경로 직접 관측</option><option value="handler">handler 실행 후보</option></select></label>
+          <p id="runtimeSummary" class="helper">API 또는 메서드를 선택하면 같은 버전의 저장된 실행 후보를 조회합니다. 자동 확인을 켜면 저장된 새 기록을 주기적으로 조회합니다.</p>
+          <div id="runtimeContext" class="runtime-context" aria-live="polite"></div>
+          <section id="additionalEvidence" class="additional-evidence" aria-labelledby="additionalEvidenceTitle">
+            <div class="pane-heading"><div><p class="eyebrow">ADDITIONAL EVIDENCE INPUTS</p><h3 id="additionalEvidenceTitle">선택한 빌드의 로그 메타데이터와 SBOM</h3></div></div>
+            <p id="additionalEvidenceSummary" class="helper">선택한 API 또는 메서드를 확인하면 같은 선택·버전의 추가 근거 입력을 조회합니다.</p>
+            <div id="additionalEvidenceState" class="list-state" aria-live="polite"></div><button id="retryAdditionalEvidence" class="more retry" type="button" hidden>추가 근거 다시 시도</button>
+            <details id="logEvidenceDetails"><summary id="logEvidenceSummary">로그 메타데이터</summary><p class="helper">로그 본문은 보관·표시하지 않습니다. 선택한 빌드의 메타데이터는 이 API·메서드 실행의 증거가 아닙니다.</p><div id="logEvidenceList" class="evidence-list"></div><button id="moreLogEvidence" class="more" type="button" hidden>로그 메타데이터 더 보기</button><details id="logEvidenceReasons"><summary>로그 상태·사유</summary><div id="logEvidenceReasonList" class="evidence-notes"></div></details></details>
+            <details id="sbomEvidenceDetails"><summary id="sbomEvidenceSummary">SBOM 구성요소 목록</summary><p class="helper">SBOM은 선택한 빌드의 구성요소 목록입니다. 실제 실행·취약점 영향·서명된 출처를 뜻하지 않습니다.</p><label class="sbom-search" for="sbomEvidenceSearch">구성요소 검색 <input id="sbomEvidenceSearch" type="search" autocomplete="off" placeholder="ID·이름·version·purl"></label><p id="sbomEvidencePage" class="helper" role="status"></p><div id="sbomEvidenceList" class="evidence-list"></div><button id="moreSbomEvidence" class="more" type="button" hidden>구성요소 더 보기</button><section id="sbomComponentDetail" class="sbom-component-detail" hidden><h4>선택한 구성요소의 직접 관계</h4><p id="sbomComponentSummary" class="helper"></p><div id="sbomRelationshipList" class="evidence-list"></div><button id="moreSbomRelationships" class="more" type="button" hidden>직접 관계 더 보기</button></section><details id="sbomEvidenceReasons"><summary>SBOM 상태·출처·사유</summary><div id="sbomEvidenceReasonList" class="evidence-notes"></div></details></details>
+          </section>
+          <div id="runtimeState" class="list-state" aria-live="polite"></div><button id="retryRuntime" class="more retry" type="button" hidden>런타임 후보 다시 시도</button><div id="runtimeList" class="runtime-list"></div><button id="moreRuntime" class="more" type="button" hidden>Trace 후보 더 보기</button>
+          <section id="traceDetail" class="trace-detail" hidden aria-live="polite"><div class="pane-heading"><div><p class="eyebrow">SELECTED STORED TRACE</p><p id="traceCheckedAt" class="helper"></p><h3 id="traceTitle">Trace</h3></div></div><p id="traceSummary" class="helper"></p><div id="traceState" class="list-state"></div><button id="retryTrace" class="more retry" type="button" hidden>선택한 Trace 다시 시도</button><section id="traceIntegrityPanel" class="trace-integrity" aria-label="선택한 Trace의 원본 대조" hidden></section><button id="retryTraceIntegrity" class="more retry" type="button" hidden>원본 대조 다시 시도</button><section id="federationPanel" hidden aria-label="Trace federation"></section><div id="traceSpans" class="trace-spans"></div></section>
+          </section>
+        </details>
       </section>
       <footer class="footer"><span>JJAM-TONG PLATFORM · 출처·버전·시점이 있는 근거</span><span>정적 후보와 실제 실행을 구분합니다.</span></footer>
     </main>
   </div>
 </div></div>
 <script src="/graph-view.js"></script>
+<script src="/service-presentation.js"></script>
+<script src="/federation-view.js"></script>
 <script src="/service.js"></script>
 </body>
 </html>

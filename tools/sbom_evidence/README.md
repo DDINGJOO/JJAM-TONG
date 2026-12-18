@@ -7,6 +7,9 @@ supplied or is the schema default), producer/creation claims, component/package
 claims, raw license claims, dependency relationship states, SPDX
 `documentDescribes` relationships, and the exact input SHA-256/byte count.
 
+The supported inputs follow [CycloneDX JSON 1.6](https://cyclonedx.org/docs/1.6/json/)
+and [SPDX 2.3](https://spdx.github.io/spdx-spec/v2.3/).
+
 It is not full-schema validation or inventory completion. Missing producer or
 creation metadata, duplicate, ambiguous, dangling, opaque, and unsupported facts
 remain explicit and make the import `PARTIAL`. CycloneDX `metadata.component`,
@@ -54,7 +57,7 @@ The CLI rejects duplicate JSON object keys in `--binding-json`.
 `artifactLink` is `DECLARED` for one nonblank caller-declared subject and
 `UNKNOWN` when no such subject is available. `javaV1Compatibility` is `DECLARED`
 when the caller supplies a `javaV1` object and `NOT_EVALUATED` otherwise. These
-statuses record caller input. The document's `ACCEPTED` or `PARTIAL` status
+statuses record caller input. The Java-v1 binding is optional across the SBOM contract. The document's `ACCEPTED` or `PARTIAL` status
 reflects normalization and remains independent of the binding. Trusted origin
 and artifact contents beyond the supplied byte comparison require other evidence.
 

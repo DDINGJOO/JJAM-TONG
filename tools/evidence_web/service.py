@@ -75,17 +75,24 @@ class PostgresCatalog:
 class EvidenceWorkspace:
     mode = "local-read-only"
 
-    def __init__(self, store, tenant, catalog=None, collection=None, telemetry_config=None):
+    def __init__(self, store, tenant, catalog=None, collection=None, telemetry_config=None,
+                 trace_store=None, trace_source_id=None):
         self.store, self.tenant = store, identifier(tenant)
         self.catalog = catalog if catalog is not None else PostgresCatalog(store)
         self.reader = EvidenceReader(store, store)
-        if collection is not None and (not isinstance(telemetry_config, str) or
-                                       not HEX64.fullmatch(telemetry_config)):
+        if collection is not None and (not isinstance(telemetry_config, str) or not HEX64.fullmatch(telemetry_config)):
             raise ValueError("Explicit telemetry configuration required for a trace capture")
+        if (trace_store is None) != (trace_source_id is None):
+            raise ValueError("Stored trace source requires both reader and source ID")
+        if collection is not None and trace_store is not None:
+            raise ValueError("Choose either startup capture or stored trace input")
         self.collection, self.telemetry_config = collection, telemetry_config
+        self.trace_store, self.trace_source_id = trace_store, trace_source_id
 
     @property
     def trace_source(self):
+        if self.trace_store is not None:
+            return "stored-ingest"
         return "startup-file-capture" if self.collection is not None else "not-configured"
 
     def context(self, params):
@@ -166,6 +173,10 @@ class EvidenceWorkspace:
         return asdict(self.reader.graph(request))
 
     def traces(self, params):
+        if self.trace_store is not None:
+            self._only(params, {"run_id", "index_sha256", "limit", "offset"})
+            limit, offset = page(params)
+            return self.trace_store.query_traces(self.tenant, self.trace_source_id, self._ref(params), limit, offset)
         self._only(params, {"limit", "offset"})
         limit, offset = page(params)
         counts = {}
@@ -197,6 +208,8 @@ class EvidenceWorkspace:
         ref, trace_id = self._ref(params), params["trace_id"]
         if not valid_id(trace_id, 32):
             raise ValueError("Invalid trace ID")
+        if self.trace_store is not None:
+            return self.trace_store.query_trace(self.tenant, self.trace_source_id, ref, trace_id)
         if self.collection is None:
             return {"status": "UNRESOLVED", "reason": "TRACE_CAPTURE_NOT_CONFIGURED", "traceId": trace_id}
         result = self.reader.trace(ref, self.collection, trace_id, self.telemetry_config)

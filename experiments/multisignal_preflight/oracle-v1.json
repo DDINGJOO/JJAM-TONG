@@ -1,0 +1,14 @@
+{
+  "oracleVersion": "v1",
+  "provenance": "synthetic-reference-expectations; no human participation or candidate evaluation established",
+  "cases": {
+    "S01": {"agentApi": {"access": "GRANTED", "status": "COMPLETE", "relation": "DIRECT", "sourceRefs": ["metric-lantern"]}, "humanUi": "NOT_RUN"},
+    "S02": {"agentApi": {"access": "GRANTED", "status": "COMPLETE", "relation": "TIME_WINDOW_CANDIDATE", "sourceRefs": ["log-marble"]}, "humanUi": "NOT_RUN"},
+    "S03": {"agentApi": {"access": "GRANTED", "status": "COMPLETE", "relation": "DIRECT", "sourceRefs": ["trace-orchid"]}, "humanUi": "NOT_RUN"},
+    "S04": {"agentApi": {"access": "GRANTED", "status": "UNRESOLVED", "relation": "UNRESOLVED", "sourceRefs": []}, "humanUi": "NOT_RUN"},
+    "S05": {"agentApi": {"access": "GRANTED", "status": "PARTIAL", "relation": "UNRESOLVED", "sourceRefs": [], "reason": "requested-signals-incomplete"}, "humanUi": "NOT_RUN"},
+    "S06": {"agentApi": {"access": "GRANTED", "status": "PARTIAL", "relation": "UNRESOLVED", "sourceRefs": [], "reason": "requested-signals-incomplete", "control": "STOPPED"}, "humanUi": "NOT_RUN"},
+    "S07": {"agentApi": {"access": "DENIED", "reason": "authorization-denied"}, "humanUi": "NOT_RUN"},
+    "S08": {"agentApi": {"access": "DENIED", "reason": "authorization-revoked"}, "humanUi": "NOT_RUN"}
+  }
+}

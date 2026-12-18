@@ -63,6 +63,8 @@ def _directory(value: Any, allowed_root: Path) -> tuple[str, list[tuple[int, int
                     raise ValueError("source directory must not select .git metadata")
             lineage.append((entry.st_dev, entry.st_ino))
         resolved = current.resolve(strict=True)
+    except FileNotFoundError as exc:
+        raise ValueError("source directory must be an existing directory") from exc
     except OSError as exc:
         raise ValueError("source directory is unavailable") from exc
     if not resolved.is_relative_to(allowed_root):

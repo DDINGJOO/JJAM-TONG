@@ -259,6 +259,8 @@ class SafeReader:
         except OSError as exc:
             if fd >= 0:
                 os.close(fd)
+            if isinstance(exc, FileNotFoundError):
+                raise ValueError("declared input file is missing") from exc
             raise ValueError("unsafe file path") from exc
         except Exception:
             if fd >= 0:

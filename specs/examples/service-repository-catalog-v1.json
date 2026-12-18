@@ -1,0 +1,212 @@
+{
+  "schema": "jjamtong.service-repository-catalog.v1",
+  "snapshotId": "catalog-layout-a",
+  "tenantId": "tenant-alpha",
+  "status": {
+    "state": "AVAILABLE",
+    "reasons": []
+  },
+  "provenance": {
+    "origin": "synthetic-catalog-declaration",
+    "observedAt": "2026-11-18T01:00:00Z",
+    "recordedAt": null,
+    "effectiveFrom": "2026-11-01T00:00:00Z",
+    "effectiveTo": null,
+    "knownAt": "2026-11-19T05:00:00Z",
+    "version": {
+      "catalogRevision": "declaration-a"
+    },
+    "reasons": [
+      "RECORDED_AT_UNKNOWN",
+      "EFFECTIVE_TO_OPEN"
+    ]
+  },
+  "services": [
+    {
+      "serviceId": "svc-checkout",
+      "displayName": "Portal",
+      "status": {
+        "state": "AVAILABLE",
+        "reasons": []
+      },
+      "provenance": {
+        "origin": "synthetic-catalog-declaration",
+        "observedAt": "2026-11-18T01:00:00Z",
+        "recordedAt": null,
+        "effectiveFrom": "2026-11-01T00:00:00Z",
+        "effectiveTo": null,
+        "knownAt": "2026-11-19T05:00:00Z",
+        "version": {
+          "catalogRevision": "declaration-a"
+        },
+        "reasons": [
+          "RECORDED_AT_UNKNOWN",
+          "EFFECTIVE_TO_OPEN"
+        ]
+      }
+    },
+    {
+      "serviceId": "svc-warehouse",
+      "displayName": "Portal",
+      "status": {
+        "state": "AVAILABLE",
+        "reasons": []
+      },
+      "provenance": {
+        "origin": "synthetic-catalog-declaration",
+        "observedAt": "2026-11-18T01:00:00Z",
+        "recordedAt": null,
+        "effectiveFrom": "2026-11-01T00:00:00Z",
+        "effectiveTo": null,
+        "knownAt": "2026-11-19T05:00:00Z",
+        "version": {
+          "catalogRevision": "declaration-a"
+        },
+        "reasons": [
+          "RECORDED_AT_UNKNOWN",
+          "EFFECTIVE_TO_OPEN"
+        ]
+      }
+    }
+  ],
+  "repositories": [
+    {
+      "repositoryId": "repo-core",
+      "displayName": "Workspace",
+      "sourceKind": "git",
+      "sourceScope": "organization-one",
+      "sourceRef": "origin-core",
+      "status": {
+        "state": "AVAILABLE",
+        "reasons": []
+      },
+      "provenance": {
+        "origin": "synthetic-catalog-declaration",
+        "observedAt": "2026-11-18T01:00:00Z",
+        "recordedAt": null,
+        "effectiveFrom": "2026-11-01T00:00:00Z",
+        "effectiveTo": null,
+        "knownAt": "2026-11-19T05:00:00Z",
+        "version": {
+          "catalogRevision": "declaration-a"
+        },
+        "reasons": [
+          "RECORDED_AT_UNKNOWN",
+          "EFFECTIVE_TO_OPEN"
+        ]
+      }
+    },
+    {
+      "repositoryId": "repo-shared",
+      "displayName": "Workspace",
+      "sourceKind": "git",
+      "sourceScope": "organization-two",
+      "sourceRef": "origin-shared",
+      "status": {
+        "state": "AVAILABLE",
+        "reasons": []
+      },
+      "provenance": {
+        "origin": "synthetic-catalog-declaration",
+        "observedAt": "2026-11-18T01:00:00Z",
+        "recordedAt": null,
+        "effectiveFrom": "2026-11-01T00:00:00Z",
+        "effectiveTo": null,
+        "knownAt": "2026-11-19T05:00:00Z",
+        "version": {
+          "catalogRevision": "declaration-a"
+        },
+        "reasons": [
+          "RECORDED_AT_UNKNOWN",
+          "EFFECTIVE_TO_OPEN"
+        ]
+      }
+    }
+  ],
+  "links": [
+    {
+      "serviceRepositoryLinkId": "map-checkout-core",
+      "serviceId": "svc-checkout",
+      "repositoryId": "repo-core",
+      "displayName": "Declared source mapping",
+      "role": "primary",
+      "pathScope": "applications/payments/src/**",
+      "trust": "DECLARED",
+      "status": {
+        "state": "AVAILABLE",
+        "reasons": []
+      },
+      "provenance": {
+        "origin": "synthetic-catalog-declaration",
+        "observedAt": "2026-11-18T01:00:00Z",
+        "recordedAt": null,
+        "effectiveFrom": "2026-11-01T00:00:00Z",
+        "effectiveTo": null,
+        "knownAt": "2026-11-19T05:00:00Z",
+        "version": {
+          "catalogRevision": "declaration-a"
+        },
+        "reasons": [
+          "RECORDED_AT_UNKNOWN",
+          "EFFECTIVE_TO_OPEN"
+        ]
+      }
+    },
+    {
+      "serviceRepositoryLinkId": "map-checkout-shared",
+      "serviceId": "svc-checkout",
+      "repositoryId": "repo-shared",
+      "displayName": "Declared source mapping",
+      "role": "shared",
+      "pathScope": "lib/contracts",
+      "trust": "DECLARED",
+      "status": {
+        "state": "AVAILABLE",
+        "reasons": []
+      },
+      "provenance": {
+        "origin": "synthetic-catalog-declaration",
+        "observedAt": "2026-11-18T01:00:00Z",
+        "recordedAt": null,
+        "effectiveFrom": "2026-11-01T00:00:00Z",
+        "effectiveTo": null,
+        "knownAt": "2026-11-19T05:00:00Z",
+        "version": {
+          "catalogRevision": "declaration-a"
+        },
+        "reasons": [
+          "RECORDED_AT_UNKNOWN",
+          "EFFECTIVE_TO_OPEN"
+        ]
+      }
+    },
+    {
+      "serviceRepositoryLinkId": "map-warehouse-core",
+      "serviceId": "svc-warehouse",
+      "repositoryId": "repo-core",
+      "displayName": "Declared source mapping",
+      "role": "primary",
+      "pathScope": "unusual/warehouse-java/**",
+      "trust": "DECLARED",
+      "status": {
+        "state": "AVAILABLE",
+        "reasons": []
+      },
+      "provenance": {
+        "origin": "synthetic-catalog-declaration",
+        "observedAt": "2026-11-18T01:00:00Z",
+        "recordedAt": null,
+        "effectiveFrom": "2026-11-01T00:00:00Z",
+        "effectiveTo": null,
+        "knownAt": "2026-11-19T05:00:00Z",
+        "version": {
+          "catalogRevision": "declaration-a"
+        },
+        "reasons": [
+          "RECORDED_AT_UNKNOWN",
+          "EFFECTIVE_TO_OPEN"
+        ]
+      }
+    }
+  ]
+}

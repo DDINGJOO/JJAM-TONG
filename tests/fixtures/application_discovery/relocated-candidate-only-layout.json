@@ -1,0 +1,17 @@
+{
+  "schema": "jjamtong.source-layout.v1",
+  "modules": [
+    {
+      "id": "relocated-primary",
+      "sourceRoots": [
+        "relocated/services/first-service/custom-java"
+      ]
+    },
+    {
+      "id": "relocated-secondary",
+      "sourceRoots": [
+        "relocated/components/second-service/source/java"
+      ]
+    }
+  ]
+}

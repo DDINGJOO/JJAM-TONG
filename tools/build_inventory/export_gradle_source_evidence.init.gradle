@@ -1,0 +1,340 @@
+// Run in the owner CI checkout's root Gradle build after source generation, using --no-configuration-cache.
+// The spec supplies repository (origin URL without .git), revision, build, wrapperVersion, and modules.
+// Each module names its id, projectPath, and selected sourceSets (empty for inventory only).
+// Supply absolute paths to the spec and a new output in an existing directory that supports hard links.
+// This export records Java source inputs. Artifact, classpath, dependency, condition,
+// and generated-source provenance is unavailable. Existing generated Java is included
+// when Gradle lists it in SourceSet.java.files.
+import groovy.json.JsonLexer
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import groovy.json.JsonToken
+import groovy.json.JsonTokenType
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
+import java.nio.file.Path
+import java.nio.file.Paths
+import java.nio.file.attribute.BasicFileAttributes
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.format.DateTimeFormatterBuilder
+import java.util.regex.Pattern
+import org.gradle.api.GradleException
+import org.gradle.api.Project
+import org.gradle.api.invocation.Gradle
+import org.gradle.api.tasks.SourceSetContainer
+
+class JjamtongSourceEvidence {
+    private static final LinkOption NO_LINKS = LinkOption.NOFOLLOW_LINKS
+    private static final Pattern EDGE_WHITESPACE = Pattern.compile('(?U)^\\s|\\s$')
+
+    static void export(Gradle build) {
+        if (!build.includedBuilds.empty) {
+            throw new GradleException('Gradle source evidence does not support included builds')
+        }
+
+        Map properties = build.startParameter.projectProperties
+        Path specPath = absolutePath(properties.jjamtongEvidenceSpec, 'jjamtongEvidenceSpec')
+        Path output = absolutePath(properties.jjamtongEvidenceOutput, 'jjamtongEvidenceOutput')
+        requireDirectory(output.root, output.parent, 'output directory')
+        if (Files.exists(output, NO_LINKS)) {
+            throw new GradleException("Evidence output already exists: ${output}")
+        }
+        if (!attributes(specPath.root, specPath, 'evidence spec')?.regularFile) {
+            throw new GradleException('Evidence spec must be an existing regular file')
+        }
+
+        String serialized = Files.newInputStream(specPath, NO_LINKS).withCloseable { input ->
+            input.getText('UTF-8')
+        }
+        def parsed = parseSpec(serialized)
+        Map spec = fields(parsed, ['repository', 'revision', 'build', 'wrapperVersion', 'modules'], 'evidence spec')
+        ['repository', 'revision', 'build', 'wrapperVersion'].each { name -> requiredText(spec[name], name) }
+        if (!(spec.modules instanceof List) || spec.modules.empty || spec.modules.size() > 1000) {
+            throw new GradleException('Evidence spec requires 1 to 1000 modules')
+        }
+
+        Path root = build.rootProject.rootDir.toPath()
+        requireDirectory(root.root, root, 'build root')
+        Map javaProjects = [:]
+        build.rootProject.allprojects.each { Project project ->
+            if (!project.state.executed) {
+                throw new GradleException("Gradle project was not evaluated: ${project.path}")
+            }
+            def sourceSets = project.extensions.findByType(SourceSetContainer)
+            if (sourceSets != null) {
+                javaProjects[project.path] = project
+            }
+        }
+
+        List models = []
+        List declarations = []
+        List selections = []
+        Set<String> ids = new HashSet<>()
+        Set<String> projectPaths = new HashSet<>()
+        List<Path> declaredRoots = []
+        spec.modules.each { rawModule ->
+            Map module = fields(rawModule, ['id', 'projectPath', 'sourceSets'], 'evidence module')
+            String id = requiredText(module.id, 'module id')
+            String projectPath = requiredText(module.projectPath, 'projectPath')
+            if (!(id ==~ /[A-Za-z0-9_.-]{1,120}/) || id in ['.', '..'] || !ids.add(id)) {
+                throw new GradleException("Invalid or duplicate module id: ${id}")
+            }
+            if (!projectPaths.add(projectPath)) {
+                throw new GradleException("Duplicate Gradle project path: ${projectPath}")
+            }
+            Project project = javaProjects[projectPath]
+            if (project == null) {
+                throw new GradleException("No evaluated Java project at ${projectPath}")
+            }
+            if (!(module.sourceSets instanceof List)) {
+                throw new GradleException("Explicit sourceSets list required for ${projectPath}")
+            }
+            Set<String> selected = new LinkedHashSet<>()
+            module.sourceSets.each { name ->
+                if (!selected.add(sourceSetName(name))) {
+                    throw new GradleException("Duplicate selected source set ${name} in ${projectPath}")
+                }
+            }
+            Map inventory = inventoryModule(root, project, id, selected, declaredRoots)
+            models.add(inventory.model)
+            declarations.add(inventory.declaration)
+            if (!selected.empty) {
+                selections.add([id: id, sourceSets: selected.toList()])
+            }
+        }
+        Set omitted = javaProjects.keySet() - projectPaths
+        if (!omitted.empty) {
+            throw new GradleException("Evidence spec omits Java projects: ${omitted.sort().join(', ')}")
+        }
+        if (selections.empty) {
+            throw new GradleException('Evidence spec must select at least one Java source set')
+        }
+        if (models.sum { module -> module.sourceSets.sum { it.sources.files.size() } } > 50000) {
+            throw new GradleException('Gradle model exceeds the build manifest file reference limit')
+        }
+
+        Map model = [
+            schema: 'jjamtong.gradle-evaluated-model.v1', repository: spec.repository,
+            revision: spec.revision, build: spec.build,
+            recordedAt: new DateTimeFormatterBuilder().appendInstant(6).toFormatter().format(Instant.now()),
+            producer: [name: 'jjamtong-gradle-source-evidence', version: '1'],
+            gradleVersion: build.gradleVersion, wrapperVersion: spec.wrapperVersion,
+            moduleCoverage: 'complete', modules: models,
+        ]
+        publish(output, [
+            schema: 'jjamtong.gradle-source-evidence.v1',
+            model: model,
+            sourceRoots: [schema: 'jjamtong.gradle-evaluated-source-roots.v1', modules: declarations],
+            selection: [modules: selections],
+        ])
+    }
+
+    private static Object parseSpec(String serialized) {
+        // JsonSlurper keeps the last value for duplicate keys. Check keys before parsing into maps.
+        Deque<Set<String>> objectKeys = new ArrayDeque<>()
+        JsonLexer lexer = new JsonLexer(new StringReader(serialized))
+        JsonToken previous = null
+        while (lexer.hasNext()) {
+            JsonToken token = lexer.next()
+            switch (token.type) {
+                case JsonTokenType.OPEN_CURLY:
+                    objectKeys.push(new HashSet<String>())
+                    break
+                case JsonTokenType.CLOSE_CURLY:
+                    objectKeys.pop()
+                    break
+                case JsonTokenType.COLON:
+                    if (previous?.type == JsonTokenType.STRING && !objectKeys.empty &&
+                            !objectKeys.peek().add(previous.value as String)) {
+                        throw new GradleException("Duplicate field in evidence spec: ${previous.value}")
+                    }
+                    break
+            }
+            previous = token
+        }
+        return new JsonSlurper().parseText(serialized)
+    }
+
+    private static Map inventoryModule(Path root, Project project, String id, Set<String> selected,
+                                       List<Path> declaredRoots) {
+        Path projectDir = project.projectDir.toPath()
+        String relativeDir = relativePath(root, projectDir, 'project directory', true)
+        requireDirectory(root, projectDir, 'project directory')
+
+        Path descriptor = project.buildFile.toPath()
+        relativePath(root, descriptor, 'build file')
+        def descriptorAttributes = attributes(root, descriptor, 'build file')
+        if (descriptor.parent != projectDir || (descriptorAttributes != null && !descriptorAttributes.regularFile)) {
+            throw new GradleException("Unsafe build file in ${project.path}: ${descriptor}")
+        }
+
+        SourceSetContainer sourceSets = project.extensions.getByType(SourceSetContainer)
+        if (sourceSets.empty || !sourceSets.names.containsAll(selected)) {
+            throw new GradleException("Missing Java source sets in ${project.path}: ${selected - sourceSets.names}")
+        }
+        List modelSets = []
+        List rootSets = []
+        Set<String> sourcePaths = new HashSet<>()
+        sourceSets.sort { it.name }.each { sourceSet ->
+            String name = sourceSetName(sourceSet.name)
+            String label = "${project.path} source set ${name}"
+            def java = sourceSet.java
+            List<Path> roots = java.srcDirs.collect { it.toPath() }.sort()
+            List<Path> presentRoots = roots.findAll { Path path ->
+                relativePath(root, path, "${label} source directory")
+                def attrs = attributes(root, path, "${label} source directory")
+                if (attrs != null && !attrs.directory) {
+                    throw new GradleException("Expected a source directory in ${label}: ${path}")
+                }
+                attrs != null
+            }
+            boolean complete = !roots.empty && roots.size() == presentRoots.size()
+            if (selected.contains(name) && !complete) {
+                throw new GradleException("Selected ${label} has missing source directories: ${roots - presentRoots}")
+            }
+
+            List files = java.files.collect { it.toPath() }.sort().collect { Path path ->
+                String relative = relativePath(root, path, "${label} source file")
+                if (!presentRoots.any { path.startsWith(it) && path != it } ||
+                    !attributes(root, path, "${label} source file")?.regularFile) {
+                    throw new GradleException("Unsafe or missing source file in ${label}: ${relative}")
+                }
+                if (!sourcePaths.add(relative)) {
+                    throw new GradleException("Duplicate file across source sets in ${project.path}: ${relative}")
+                }
+                [path: relative, sha256: sha256(path)]
+            }
+            if (selected.contains(name) && !files.any { it.path.endsWith('.java') }) {
+                throw new GradleException("Selected ${label} has no evaluated Java inputs")
+            }
+
+            List directories = complete ? roots.collect { Path path ->
+                if (declaredRoots.any { path.startsWith(it) || it.startsWith(path) }) {
+                    throw new GradleException("Overlapping Gradle source directories: ${path}")
+                }
+                declaredRoots.add(path)
+                [path: relativePath(root, path, "${label} source directory"), origin: 'gradle-source-set-java']
+            } : []
+            String status = complete ? 'complete' : (presentRoots.empty ? 'unknown' : 'partial')
+            modelSets.add([name: name, sources: [state: 'present', files: files]])
+            rootSets.add([name: name, status: status, directories: directories])
+        }
+
+        Map unavailable = [state: 'unavailable', files: []]
+        return [
+            model: [
+                id: id, projectPath: project.path, projectDir: relativeDir, buildFileName: descriptor.fileName.toString(),
+                status: 'evaluated', sourceSets: modelSets, generatedSources: unavailable,
+                artifacts: unavailable, classpath: unavailable, conditions: unavailable,
+                dependencies: [state: 'unavailable', modules: []],
+            ],
+            declaration: [id: id, sourceSets: rootSets],
+        ]
+    }
+
+    private static Map fields(def value, List<String> names, String label) {
+        if (!(value instanceof Map) || value.keySet() != names.toSet()) {
+            throw new GradleException("Invalid fields for ${label}")
+        }
+        return value
+    }
+
+    private static String requiredText(def value, String label) {
+        if (!(value instanceof String) || value.empty || value != value.trim() ||
+            EDGE_WHITESPACE.matcher(value).find() || !StandardCharsets.UTF_8.newEncoder().canEncode(value)) {
+            throw new GradleException("Invalid ${label}")
+        }
+        return value
+    }
+
+    private static String sourceSetName(def value) {
+        String name = requiredText(value, 'source set name')
+        if (name.contains('/') || name.contains('\\')) {
+            throw new GradleException("Invalid source set name: ${name}")
+        }
+        return name
+    }
+
+    private static Path absolutePath(def value, String label) {
+        Path path = Paths.get(requiredText(value, label))
+        if (!path.absolute || path != path.normalize() || path.nameCount == 0) {
+            throw new GradleException("${label} must be an absolute, normalized file path")
+        }
+        return path
+    }
+
+    private static String relativePath(Path root, Path path, String label, boolean allowRoot = false) {
+        if (path != path.normalize() || !path.startsWith(root) || (!allowRoot && path == root)) {
+            throw new GradleException("Unsafe ${label}: ${path}")
+        }
+        String relative = root.relativize(path).toString().replace(File.separator, '/')
+        if (relative.contains('\\') || !StandardCharsets.UTF_8.newEncoder().canEncode(relative)) {
+            throw new GradleException("Unsafe ${label}: ${path}")
+        }
+        return relative
+    }
+
+    private static BasicFileAttributes attributes(Path anchor, Path path, String label) {
+        Path current = anchor
+        try {
+            BasicFileAttributes result = Files.readAttributes(current, BasicFileAttributes, NO_LINKS)
+            if (current == path) {
+                return result
+            }
+            for (Path part : anchor.relativize(path)) {
+                current = current.resolve(part)
+                result = Files.readAttributes(current, BasicFileAttributes, NO_LINKS)
+                if (result.symbolicLink || (current != path && !result.directory)) {
+                    throw new GradleException("Unsafe path component for ${label}: ${current}")
+                }
+            }
+            return result
+        } catch (NoSuchFileException ignored) {
+            return null
+        }
+    }
+
+    private static void requireDirectory(Path anchor, Path path, String label) {
+        if (!attributes(anchor, path, label)?.directory) {
+            throw new GradleException("Expected an existing ${label}: ${path}")
+        }
+    }
+
+    private static String sha256(Path path) {
+        MessageDigest digest = MessageDigest.getInstance('SHA-256')
+        Files.newInputStream(path, NO_LINKS).withCloseable { input ->
+            byte[] buffer = new byte[64 * 1024]
+            int count
+            while ((count = input.read(buffer)) != -1) {
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().encodeHex().toString()
+    }
+
+    private static void publish(Path output, Map evidence) {
+        Path temporary = Files.createTempFile(output.parent, '.jjamtong-source-evidence-', '.tmp')
+        try {
+            Files.write(temporary, (JsonOutput.toJson(evidence) + '\n').getBytes(StandardCharsets.UTF_8))
+            // Linking a complete sibling file publishes atomically and fails if the destination exists.
+            Files.createLink(output, temporary)
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
+    }
+}
+
+if (gradle.parent == null) {
+    gradle.projectsLoaded { Gradle build ->
+        build.rootProject.tasks.register('jjamtongExportSourceEvidence') { task ->
+            task.group = 'verification'
+            task.description = 'Export evaluated Java source inputs for JJAM-TONG.'
+            task.doLast {
+                JjamtongSourceEvidence.export(build)
+            }
+        }
+    }
+}

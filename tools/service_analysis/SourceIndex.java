@@ -3,15 +3,14 @@ import com.github.javaparser.ast.*;
 import com.github.javaparser.ast.body.*;
 import com.github.javaparser.ast.expr.*;
 import com.github.javaparser.ast.stmt.*;
+import com.github.javaparser.ast.type.*;
 import com.github.javaparser.resolution.declarations.*;
+import com.github.javaparser.resolution.UnsolvedSymbolException;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.*;
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
+import com.google.gson.*;
+import java.io.*;
 import java.nio.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -23,24 +22,38 @@ import java.util.stream.*;
 
 /** Conservative source declaration index; it never runs target code or reads target configuration. */
 public final class SourceIndex {
-  static final Gson JSON=new GsonBuilder().disableHtmlEscaping().create();
+  static final Gson JSON=new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
   static final Map<String,Map<String,Object>> METHODS=new TreeMap<>();
   static final Map<String,List<String>> DECLARATIONS=new HashMap<>();
   static final Map<String,Map<String,Integer>> DIAG_COUNTS=new TreeMap<>();
   static final Map<String,Integer> LIMIT_COUNTS=new TreeMap<>(), MODULE_FILES=new TreeMap<>();
+  static final Map<String,Integer> RESOLUTION_COUNTS=new TreeMap<>();
   static final List<Map<String,Object>> EDGES=new ArrayList<>(), ROUTES=new ArrayList<>();
+  static final List<Map<String,Object>> FIELDS=new ArrayList<>();
   static final List<Map<String,Object>> CALLS=new ArrayList<>();
   static final List<Map<String,Object>> FILE_DIAGNOSTICS=new ArrayList<>();
+  static final List<Map<String,Object>> APPLICATIONS=new ArrayList<>();
+  static final List<Map<String,Object>> SPRING_DIAGNOSTICS=new ArrayList<>();
   static final Map<CallableDeclaration<?>,String> CALLABLE_IDS=new IdentityHashMap<>();
   static final Set<String> SOURCE_CLASSES=new HashSet<>();
+  static final Map<String,TypeDeclaration<?>> SOURCE_TYPES=new HashMap<>();
   static int files,parsed,failed,abstractCount,unresolved,externalCalls;
-  static Path source; static String label;
-  static final int CACHE=32, MAX_GUARD_DEPTH=16, MAX_GUARD_LENGTH=512;
+  static Path source,gitRoot; static String label;
+  static final int CACHE=32, MAX_GUARD_DEPTH=16, MAX_GUARD_LENGTH=512, MAX_CLASSPATH_JARS=8;
+  static final long MAX_CLASSPATH_JAR_BYTES=32L*1024*1024, MAX_CLASSPATH_BYTES=64L*1024*1024;
 
   public static void main(String[] a) throws Exception {
     Map<String,String> args=arguments(a); source=Path.of(req(args,"--source")).toRealPath();
+    gitRoot=Path.of(args.getOrDefault("--git-root",source.toString())).toRealPath();
     Path output=Path.of(req(args,"--output")); label=args.getOrDefault("--label","service");
-    long started=System.nanoTime(); String revisionBefore=git("rev-parse","HEAD");
+    long outputBudget=Long.parseLong(args.getOrDefault("--max-output-bytes","67108864"));
+    if(outputBudget<=0)throw new IllegalArgumentException("serialized output budget must be positive");
+    List<ClasspathInput> classpath=classpath(args.getOrDefault("--classpath-json","[]"));
+    long started=System.nanoTime(); GitIdentity gitBefore=gitIdentity();
+    String layoutJson=args.get("--module-layout-json");
+    boolean includeAllSelectedJava=args.containsKey("--include-all-selected-java");
+    if(includeAllSelectedJava&&(layoutJson==null||!"true".equals(args.get("--include-all-selected-java"))))
+      throw new IllegalArgumentException("full Java source traversal requires an explicit layout");
     JsonObject layout=args.containsKey("--module-layout-json")?readLayout(args.get("--module-layout-json")):null;
     List<SourceRoot> roots=roots(source,layout);
     List<Path> java=files(roots,layout!=null);
@@ -50,6 +63,7 @@ public final class SourceIndex {
     ParserConfiguration parseCfg=new ParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21).setStoreTokens(true).setAttributeComments(false);
     MemoryTypeSolver memory=new MemoryTypeSolver();
     CombinedTypeSolver solver=new CombinedTypeSolver(memory,new ReflectionTypeSolver());
+    for(ClasspathInput input:classpath) solver.add(new JarTypeSolver(input.path));
     JavaSymbolSolver resolver=new JavaSymbolSolver(solver); parseCfg.setSymbolResolver(resolver);
     JavaParser parser=new JavaParser(parseCfg); List<Unit> units=new ArrayList<>();
     for(Path p:java) { MODULE_FILES.merge(module(p,roots),1,Integer::sum); try {
@@ -63,28 +77,72 @@ public final class SourceIndex {
       types.computeIfAbsent(clazz(type),k->new ArrayList<>()).add(type);
     JavaParserFacade facade=JavaParserFacade.get(solver);
     SOURCE_CLASSES.addAll(types.keySet());
+    for(var entry:types.entrySet()) if(entry.getValue().size()==1) SOURCE_TYPES.put(entry.getKey(),entry.getValue().get(0));
+    boolean cyclicSource=hasSimpleSourceCycle(types.values().stream().flatMap(Collection::stream).toList());
+    if(cyclicSource)limit("SOURCE_INHERITANCE_CYCLE_OR_DEPTH");
     for(var entry:types.entrySet()) {
       if(entry.getValue().size()!=1){limit("AMBIGUOUS_SOURCE_TYPE");continue;}
+      if(cyclicSource)continue;
       try { memory.addDeclaration(entry.getKey(),facade.getTypeDeclaration(entry.getValue().get(0))); }
-      catch(Exception error){limit("UNSUPPORTED_SOURCE_TYPE");}
+      catch(Exception|StackOverflowError error){limit("UNSUPPORTED_SOURCE_TYPE");}
     }
     for(Unit u:units) declarations(u);
+    Map<String,Object> springInjection=springInjection(units);
+    discoverApplications(units);
     for(Unit u:units) calls(u);
-    List<Path> postFiles=files(roots(source,layout),layout!=null); String post=digest(postFiles), revisionAfter=git("rev-parse","HEAD");
-    if(!samePaths(java,postFiles)||!pre.equals(post)||!Objects.equals(revisionBefore,revisionAfter))
+    List<Path> postFiles=files(roots(source,layout),layout!=null); String post=digest(postFiles); GitIdentity gitAfter=gitIdentity();
+    if(!samePaths(java,postFiles)||!pre.equals(post)||!gitBefore.equals(gitAfter))
       throw new IllegalStateException("selected source or git revision changed during collection; no exact snapshot published");
-    Map<String,Object> service=obj("name",label,"revision",revisionBefore,"dirty",!git("status","--porcelain").isEmpty(),"sourceSha256",pre,"capturedAt",Instant.now().toString(),"scope","SOURCE_DECLARATIONS","runtime","not-collected","artifact","not-linked");
+    if(!sameClasspath(classpath))throw new IllegalStateException("explicit dependency JAR changed during collection; no exact snapshot published");
+    Map<String,Object> service=obj("name",label,"revision",gitBefore.revision,"dirty",gitBefore.dirty,"sourceSha256",pre,"capturedAt",Instant.now().toString(),"scope","SOURCE_DECLARATIONS","runtime","not-collected","artifact","not-linked");
     List<Map<String,Object>> modules=MODULE_FILES.keySet().stream().map(m->obj("id",m,"name",m,"sourceFiles",MODULE_FILES.get(m),"methods",(int)METHODS.values().stream().filter(x->m.equals(x.get("module"))).count(),"routes",(int)ROUTES.stream().filter(x->m.equals(x.get("module"))).count())).toList();
     Map<String,Object> metrics=obj("sourceFiles",files,"parsedFiles",parsed,"failedFiles",failed,"methodCount",METHODS.size(),"routeCount",ROUTES.size(),"edgeCount",EDGES.size(),"unresolvedCallCount",unresolved,"externalCallCount",externalCalls,"abstractDeclarations",abstractCount,"analysisSeconds",(System.nanoTime()-started)/1_000_000_000.0,"maxRssBytes",0);
-    metrics.put("callSiteCount",CALLS.size());
-    Map<String,Object> provenance=obj("javaVersion",System.getProperty("java.version"),"parser","JavaParser 3.28.2","typePolicy","unique source AST declarations in memory; JDK reflection; no target dependency classpath","parsePolicy","JAVA_21; token ranges retained; comment attribution disabled; unsuccessful or partial parse rejected","guardPolicy","lexical branch guards only; not execution proof","snapshotPolicy","root-relative deterministic framed bytes; source-set and git revision rechecked");
+    metrics.put("callSiteCount",CALLS.size()); metrics.put("resolutionReasonCounts",new TreeMap<>(RESOLUTION_COUNTS));
+    String typePolicy=classpath.isEmpty()?"source AST declarations in memory; JDK reflection; no dependency classpath":"source AST declarations in memory; JDK reflection; explicit bounded dependency JARs";
+    String parsePolicy="JAVA_21; token ranges retained; comment attribution disabled; unsuccessful or partial parse rejected";
+    String snapshotPolicy="root-relative deterministic framed bytes; source-set, dependency JAR hashes, and original Git identity rechecked";
+    if(includeAllSelectedJava)snapshotPolicy+="; all directories within explicit roots";
+    String repositoryRef=gitBefore.remote;
+    String repositoryFingerprint=repositoryRef.isBlank()?"":stableId(repositoryRef);
+    String collectionPolicyFingerprint=stableId("jjamtong.service-source.v1|JavaParser 3.28.2|"+typePolicy+"|"+parsePolicy+"|"+snapshotPolicy);
+    Map<String,Object> provenance=obj("javaVersion",System.getProperty("java.version"),"parser","JavaParser 3.28.2","typePolicy",typePolicy,"parsePolicy",parsePolicy,"guardPolicy","lexical branch guards only; not execution proof","snapshotPolicy",snapshotPolicy,"repositoryFingerprintSha256",repositoryFingerprint,"collectionPolicyFingerprintSha256",collectionPolicyFingerprint);
     if(layout!=null)provenance.put("sourceLayout",layout);
-    Map<String,Object> out=obj("schema","jjamtong.service-source.v1","service",service,"metrics",metrics,"modules",modules,"limitations",limits(),"methods",new ArrayList<>(METHODS.values()),"endpoints",ROUTES,"edges",EDGES,"calls",CALLS,"diagnostics",diagnostics(),"provenance",provenance);
+    provenance.put("serializedOutputBudgetBytes",outputBudget);
+    if(!classpath.isEmpty())provenance.put("classpathInputs",classpath.stream().map(x->obj("kind","explicit-jar","sha256",x.sha256,"bytes",x.bytes)).toList());
+    Map<String,Object> out=obj("schema","jjamtong.service-source.v1","service",service,"metrics",metrics,"modules",modules,"limitations",limits(),"methods",new ArrayList<>(METHODS.values()),"fields",FIELDS,"endpoints",ROUTES,"edges",EDGES,"calls",CALLS,"diagnostics",diagnostics(),"provenance",provenance);
+    out.put("applicationDiscovery",applicationDiscovery());
+    out.put("springInjection",springInjection);
     out.put("fileDiagnostics",FILE_DIAGNOSTICS);
     Path parent=output.toAbsolutePath().getParent(); if(parent==null)throw new IllegalArgumentException("output requires a parent directory"); Files.createDirectories(parent);
-    Files.writeString(output,JSON.toJson(out)+"\n",StandardCharsets.UTF_8,StandardOpenOption.CREATE_NEW);
+    writeSnapshot(output,out,outputBudget);
+  }
+  static void writeSnapshot(Path output,Map<String,Object> value,long limit)throws IOException {
+    boolean created=false;
+    try {
+      OutputStream file=Files.newOutputStream(output,StandardOpenOption.CREATE_NEW);
+      created=true;
+      try(Writer writer=new OutputStreamWriter(new LimitedOutputStream(file,limit),StandardCharsets.UTF_8)) {
+        JSON.toJson(value,writer); writer.write('\n');
+      }
+    } catch(IOException|RuntimeException error) {
+      if(created)Files.deleteIfExists(output);
+      throw error;
+    }
+  }
+  static final class LimitedOutputStream extends FilterOutputStream {
+    final long limit; long written;
+    LimitedOutputStream(OutputStream out,long limit){super(out);this.limit=limit;}
+    void require(int bytes)throws IOException {
+      if(bytes>limit-written)throw new IOException("serialized output bytes exceeds configured budget");
+    }
+    @Override public void write(int value)throws IOException {require(1);out.write(value);written++;}
+    @Override public void write(byte[] bytes,int offset,int length)throws IOException {require(length);out.write(bytes,offset,length);written+=length;}
   }
   static void declarations(Unit u) {
+    for(FieldDeclaration field:u.cu.findAll(FieldDeclaration.class)) for(VariableDeclarator variable:field.getVariables()) {
+      String cls=clazz(field), key=u.module+":"+cls+"@"+u.path+"#"+variable.getNameAsString();
+      FIELDS.add(obj("key",stableId(key),"fingerprintSha256",stableId(field.toString())));
+    }
     for(CallableDeclaration<?> d:u.cu.findAll(CallableDeclaration.class)) {
       String cls=clazz(d), name=d instanceof ConstructorDeclaration?"<init>":d.getNameAsString(), sig=signature(d);
       // Keep the identifier of previously collected declarations, which used the unknown line sentinel.
@@ -93,7 +151,7 @@ public final class SourceIndex {
       boolean abs=d instanceof MethodDeclaration m&&m.getBody().isEmpty()&&!m.isNative(); if(abs)abstractCount++;
       String visibility=d.isPublic()?"public":d.isProtected()?"protected":d.isPrivate()?"private":"package";
       List<String> noise=new ArrayList<>();if(d instanceof ConstructorDeclaration)noise.add("constructor");if(accessor(d))noise.add("simple-accessor");
-      METHODS.put(id,obj("id",id,"module",u.module,"className",cls,"name",name,"signature",sig,"path",u.path,"line",line(d.getName()),"kind",d instanceof ConstructorDeclaration?"constructor":"method","visibility",visibility,"abstract",abs,"static",d.isStatic(),"incoming",0,"outgoing",0,"noiseReasons",noise));
+      METHODS.put(id,obj("id",id,"module",u.module,"className",cls,"name",name,"signature",sig,"path",u.path,"line",line(d.getName()),"kind",d instanceof ConstructorDeclaration?"constructor":"method","visibility",visibility,"abstract",abs,"static",d.isStatic(),"fingerprintSha256",stableId(d.toString()),"incoming",0,"outgoing",0,"noiseReasons",noise));
       DECLARATIONS.computeIfAbsent(key(cls,name,sig),k->new ArrayList<>()).add(id); routes(u,d,id,cls);
     }
   }
@@ -104,6 +162,357 @@ public final class SourceIndex {
   static void fileFailure(Path path,List<SourceRoot> roots) {
     failed++;limit("PARSE_FAILURE");
     FILE_DIAGNOSTICS.add(obj("code","PARSE_FAILURE","path",relative(path),"module",module(path,roots),"message","Source file could not be parsed completely; declarations and calls are unknown."));
+    SPRING_DIAGNOSTICS.add(springDiagnostic("PARSE_FAILURE",module(path,roots),relative(path),0));
+  }
+  static Map<String,Object> springInjection(List<Unit> units) {
+    List<Map<String,Object>> records=new ArrayList<>();
+    for(Unit u:units) for(CallableDeclaration<?> callable:u.cu.findAll(CallableDeclaration.class)) {
+      String consumer=CALLABLE_IDS.get(callable);
+      if(consumer==null)continue;
+      String kind=callable instanceof ConstructorDeclaration?"constructor_parameter":springBean(callable,u)==AnnotationEvidence.POSITIVE?"bean_factory_parameter":null;
+      if(kind==null)continue;
+      for(int index=0;index<callable.getParameters().size();index++)
+        records.add(springParameter(u,callable,consumer,index,kind));
+    }
+    records.sort(Comparator.comparing((Map<String,Object> x)->(String)x.get("module"))
+        .thenComparing(x->(String)x.get("path")).thenComparingInt(x->((Number)x.get("line")).intValue())
+        .thenComparing(x->(String)x.get("consumerRef")).thenComparingInt(x->((Number)x.get("parameterIndex")).intValue()));
+    SPRING_DIAGNOSTICS.sort(Comparator.comparing((Map<String,Object> x)->(String)x.get("module"))
+        .thenComparing(x->(String)x.get("path")).thenComparingInt(x->((Number)x.get("line")).intValue())
+        .thenComparing(x->(String)x.get("code")));
+    boolean partial=failed>0||!SPRING_DIAGNOSTICS.isEmpty()||records.stream().anyMatch(x->x.get("status").equals("PARTIAL"));
+    return obj("schema","jjamtong.spring-injection-declarations.v1","policy","source-declarations-only.v1",
+        "status",partial?"PARTIAL":"DECLARATIONS_ONLY","records",records,"diagnostics",new ArrayList<>(SPRING_DIAGNOSTICS),
+        "limitations",List.of("Does not establish bean registration or selection.","Does not evaluate profiles, constants, or other configuration.","Does not include runtime evidence.","Does not complete proxy, condition, or meta-annotation support.","Does not repair framework call graphs."));
+  }
+  static Map<String,Object> springParameter(Unit u,CallableDeclaration<?> callable,String consumer,int index,String kind) {
+    Parameter parameter=callable.getParameter(index); String id=stableId(u.module+":"+consumer+":"+index); List<String> reasons=new ArrayList<>(List.of("SOURCE_DECLARATION_ONLY"));
+    String requestedType; String typeEvidence="RESOLVED_TYPE";
+    try { requestedType=parameter.getType().resolve().describe()+(parameter.isVarArgs()?"[]":""); }
+    catch(Exception|StackOverflowError error) { requestedType=parameter.getType().asString()+(parameter.isVarArgs()?"[]":""); typeEvidence="SOURCE_SPELLING_ONLY"; reasons.add("REQUESTED_TYPE_UNRESOLVED"); }
+    AnnotationValue qualifier=springQualifier(parameter,u); if(qualifier.status.equals("UNRESOLVED"))reasons.addAll(qualifier.reasonCodes);
+    List<Map<String,Object>> profiles=new ArrayList<>();
+    TypeDeclaration<?> type=ownerType(callable);
+    ProfileValue typeProfiles=springProfiles(type,"type",id,u); if(typeProfiles.value!=null)profiles.add(typeProfiles.value); if(typeProfiles.partial)reasons.addAll(typeProfiles.reasonCodes);
+    ProfileValue callableProfiles=springProfiles(callable,"callable",id,u); if(callableProfiles.value!=null)profiles.add(callableProfiles.value); if(callableProfiles.partial)reasons.addAll(callableProfiles.reasonCodes);
+    boolean partial=!typeEvidence.equals("RESOLVED_TYPE")||qualifier.status.equals("UNRESOLVED")||typeProfiles.partial||callableProfiles.partial;
+    return obj("id",id,"kind",kind,"consumerRef",consumer,"parameterIndex",index,"requestedType",requestedType,"typeEvidence",typeEvidence,
+        "qualifier",obj("status",qualifier.status,"value",qualifier.value,"reasonCodes",qualifier.reasonCodes),"profileDeclarations",profiles,
+        "module",u.module,"className",clazz(callable),"path",u.path,"line",line(parameter),"provenance",obj("kind","source","ref",id,"path",u.path,"line",line(parameter)),
+        "status",partial?"PARTIAL":"DECLARED","reasonCodes",reasons);
+  }
+  static AnnotationValue springQualifier(Parameter parameter,Unit u) {
+    List<AnnotationExpr> annotations=parameter.getAnnotations().stream().filter(a->a.getName().getIdentifier().equals("Qualifier")).toList();
+    if(annotations.isEmpty())return new AnnotationValue("ABSENT",null,List.of());
+    List<AnnotationExpr> relevant=new ArrayList<>(); boolean ambiguous=false;
+    for(AnnotationExpr annotation:annotations) { AnnotationEvidence evidence=springAnnotation(annotation,"org.springframework.beans.factory.annotation.Qualifier",u); if(evidence==AnnotationEvidence.POSITIVE)relevant.add(annotation); else if(evidence==AnnotationEvidence.AMBIGUOUS) { ambiguous=true; springDiagnosticOnce("SPRING_QUALIFIER_ANNOTATION_AMBIGUOUS",u,annotation); } }
+    if(relevant.isEmpty())return ambiguous?new AnnotationValue("UNRESOLVED",null,List.of("QUALIFIER_ANNOTATION_UNRESOLVED")):new AnnotationValue("ABSENT",null,List.of());
+    if(ambiguous||relevant.size()!=1)return new AnnotationValue("UNRESOLVED",null,List.of(ambiguous?"QUALIFIER_ANNOTATION_UNRESOLVED":"QUALIFIER_REPEATED"));
+    AnnotationExpr annotation=relevant.get(0);
+    Expression value=annotationValue(annotation); if(value!=null&&value.isStringLiteralExpr())return new AnnotationValue("LITERAL",value.asStringLiteralExpr().asString(),List.of());
+    springDiagnosticOnce("SPRING_QUALIFIER_VALUE_UNRESOLVED",u,annotation);
+    return new AnnotationValue("UNRESOLVED",null,List.of("QUALIFIER_VALUE_UNRESOLVED"));
+  }
+  static ProfileValue springProfiles(Node annotated,String scope,String ref,Unit u) {
+    if(!(annotated instanceof com.github.javaparser.ast.nodeTypes.NodeWithAnnotations<?> node))return new ProfileValue(null,false,List.of());
+    List<AnnotationExpr> annotations=node.getAnnotations().stream().filter(a->a.getName().getIdentifier().equals("Profile")).toList();
+    if(annotations.isEmpty())return new ProfileValue(null,false,List.of());
+    List<String> values=new ArrayList<>(); boolean partial=false;
+    boolean relevant=false;
+    for(AnnotationExpr annotation:annotations) {
+      AnnotationEvidence evidence=springAnnotation(annotation,"org.springframework.context.annotation.Profile",u);
+      if(evidence==AnnotationEvidence.NONE)continue;
+      relevant=true;
+      if(evidence!=AnnotationEvidence.POSITIVE) { partial=true; springDiagnosticOnce("SPRING_PROFILE_ANNOTATION_AMBIGUOUS",u,annotation); continue; }
+      List<Expression> expressions=profileValues(annotationValue(annotation));
+      if(expressions.isEmpty()||expressions.stream().anyMatch(x->!x.isStringLiteralExpr())) { partial=true; springDiagnosticOnce("SPRING_PROFILE_VALUE_UNRESOLVED",u,annotation); continue; }
+      for(Expression expression:expressions)values.add(expression.asStringLiteralExpr().asString());
+    }
+    if(!relevant)return new ProfileValue(null,false,List.of());
+    if(partial)return new ProfileValue(obj("scope",scope,"status","UNRESOLVED","values",List.of(),"provenance",obj("kind","source","ref",ref,"path",u.path,"line",line(annotated))),true,List.of("PROFILE_DECLARATION_UNRESOLVED"));
+    return new ProfileValue(obj("scope",scope,"status","LITERAL","values",values,"provenance",obj("kind","source","ref",ref,"path",u.path,"line",line(annotated))),false,List.of());
+  }
+  static AnnotationEvidence springBean(CallableDeclaration<?> callable,Unit u) {
+    if(!(callable instanceof MethodDeclaration method))return AnnotationEvidence.NONE;
+    boolean positive=false, ambiguous=false;
+    for(AnnotationExpr annotation:method.getAnnotations())if(annotation.getName().getIdentifier().equals("Bean")) {
+      AnnotationEvidence evidence=springAnnotation(annotation,"org.springframework.context.annotation.Bean",u);
+      if(evidence==AnnotationEvidence.POSITIVE)positive=true;
+      if(evidence==AnnotationEvidence.AMBIGUOUS) { ambiguous=true; springDiagnosticOnce("SPRING_BEAN_ANNOTATION_AMBIGUOUS",u,annotation); }
+    }
+    return positive?AnnotationEvidence.POSITIVE:ambiguous?AnnotationEvidence.AMBIGUOUS:AnnotationEvidence.NONE;
+  }
+  static AnnotationEvidence springAnnotation(AnnotationExpr annotation,String qualified,Unit u) {
+    String name=annotation.getNameAsString(), simple=qualified.substring(qualified.lastIndexOf('.')+1);
+    if(name.equals(qualified))return AnnotationEvidence.POSITIVE;
+    if(!name.equals(simple))return AnnotationEvidence.NONE;
+    CompilationUnit cu=annotation.findCompilationUnit().orElse(null); if(cu==null)return AnnotationEvidence.NONE;
+    List<ImportDeclaration> exact=cu.getImports().stream().filter(i->!i.isStatic()&&!i.isAsterisk()&&i.getNameAsString().equals(qualified)).toList();
+    boolean collision=cu.getImports().stream().anyMatch(i->!i.isStatic()&&!i.isAsterisk()&&i.getName().getIdentifier().equals(simple)&&!i.getNameAsString().equals(qualified));
+    if(collision||exact.size()>1)return AnnotationEvidence.AMBIGUOUS;
+    if(exact.size()==1)return annotationShadowed(annotation,simple)?AnnotationEvidence.AMBIGUOUS:AnnotationEvidence.POSITIVE;
+    boolean wildcard=cu.getImports().stream().anyMatch(i->!i.isStatic()&&i.isAsterisk()&&i.getNameAsString().equals(qualified.substring(0,qualified.lastIndexOf('.'))));
+    return wildcard?AnnotationEvidence.AMBIGUOUS:AnnotationEvidence.NONE;
+  }
+  static boolean annotationShadowed(AnnotationExpr annotation,String name) {
+    CompilationUnit cu=annotation.findCompilationUnit().orElse(null);
+    if(cu!=null&&cu.getTypes().stream().anyMatch(type->type.getNameAsString().equals(name)))return true;
+    for(Node p=annotation.getParentNode().orElse(null);p!=null;p=p.getParentNode().orElse(null)) {
+      if(p instanceof CallableDeclaration<?> callable&&typeParameterNamed(callable,name))return true;
+      if(p instanceof TypeDeclaration<?> type&&(typeParameterNamed(type,name)||annotationMemberTypeShadowed(type,name)))return true;
+    }
+    if(cu!=null&&cu.findAll(TypeDeclaration.class).stream().anyMatch(type->annotationLocalTypeShadowed(type,annotation,name)))return true;
+    return false;
+  }
+  static boolean annotationMemberTypeShadowed(TypeDeclaration<?> type,String name) {
+    return annotationMemberTypeNamed(type,name,Collections.newSetFromMap(new IdentityHashMap<>()),new int[]{0});
+  }
+  static boolean annotationMemberTypeNamed(TypeDeclaration<?> type,String name,Set<TypeDeclaration<?>> path,int[] steps) {
+    if(++steps[0]>128||!path.add(type))return true;
+    try {
+      if(type.getMembers().stream().anyMatch(member->member instanceof TypeDeclaration<?> nested&&nested.getNameAsString().equals(name)))return true;
+      if(type instanceof ClassOrInterfaceDeclaration cls)for(ClassOrInterfaceType parent:parents(cls)) {
+        TypeDeclaration<?> inherited=sourceType(parent);
+        // Missing hierarchy evidence cannot prove that an imported simple name is unshadowed.
+        if(inherited==null||annotationMemberTypeNamed(inherited,name,path,steps))return true;
+      }
+      return false;
+    } finally { path.remove(type); }
+  }
+  static boolean annotationLocalTypeShadowed(TypeDeclaration<?> type,AnnotationExpr annotation,String name) {
+    return type.getNameAsString().equals(name)&&!(type.getParentNode().orElse(null) instanceof CompilationUnit)
+        &&!(type.getParentNode().orElse(null) instanceof TypeDeclaration<?>)&&before(type,annotation)&&sameLexicalScope(type,annotation);
+  }
+  static Expression annotationValue(AnnotationExpr annotation) {
+    if(annotation instanceof SingleMemberAnnotationExpr single)return single.getMemberValue();
+    if(annotation instanceof NormalAnnotationExpr normal) {
+      List<MemberValuePair> values=normal.getPairs().stream().filter(p->p.getNameAsString().equals("value")).toList();
+      return values.size()==1?values.get(0).getValue():null;
+    }
+    return null;
+  }
+  static List<Expression> profileValues(Expression value) { if(value==null)return List.of(); return value.isArrayInitializerExpr()?value.asArrayInitializerExpr().getValues():List.of(value); }
+  static TypeDeclaration<?> ownerType(Node node) { for(Node p=node.getParentNode().orElse(null);p!=null;p=p.getParentNode().orElse(null))if(p instanceof TypeDeclaration<?> type)return type; return null; }
+  static void springDiagnosticOnce(String code,Unit u,Node node) { springDiagnosticOnce(code,u.module,u.path,line(node)); }
+  static void springDiagnosticOnce(String code,String module,String path,int line) { if(SPRING_DIAGNOSTICS.stream().noneMatch(x->x.get("code").equals(code)&&x.get("module").equals(module)&&x.get("path").equals(path)&&((Number)x.get("line")).intValue()==line))SPRING_DIAGNOSTICS.add(springDiagnostic(code,module,path,line)); }
+  static Map<String,Object> springDiagnostic(String code,String module,String path,int line) { return obj("code",code,"module",module,"path",path,"line",line); }
+  enum AnnotationEvidence { POSITIVE, AMBIGUOUS, NONE }
+  record AnnotationValue(String status,String value,List<String> reasonCodes){}
+  record ProfileValue(Map<String,Object> value,boolean partial,List<String> reasonCodes){}
+  static Map<String,Object> applicationDiscovery() {
+    List<Map<String,Object>> records=new ArrayList<>(APPLICATIONS);
+    records.sort(Comparator.comparing((Map<String,Object> x)->(String)x.get("module"))
+        .thenComparing(x->(String)x.get("path"))
+        .thenComparingInt(x->((Number)x.get("line")).intValue())
+        .thenComparingInt(x->((Number)x.get("column")).intValue()));
+    return obj("schema","jjamtong.source-applications.v1",
+        "status",failed==0&&records.stream().allMatch(x->x.get("status").equals("CANDIDATE"))?"CANDIDATES_ONLY":"PARTIAL",
+        "policy","spring-static-run.v2","records",records,
+        "limitations",List.of(
+            obj("code","SOURCE_CANDIDATES_NOT_RUNTIME_PROOF","message","Source candidates are not proof of application startup, registered APIs, or observed requests."),
+            obj("code","DIRECT_RUN_SHAPE","message","Supports run(Class<?>) and run(Class<?>, String...), plus run(Class<?>[], String[]) when source types establish the array; other direct shapes remain unresolved."),
+            obj("code","CALLABLE_OWNER_BOUNDARY","message","Calls in initializers and deferred lambda bodies have no callable owner in this schema and remain unsupported."),
+            obj("code","INSTANCE_RUN_UNFINISHED","message","instance-run remains unfinished."),
+            obj("code","BUILDER_UNFINISHED","message","builder remains unfinished."),
+            obj("code","SERVLET_INITIALIZER_UNFINISHED","message","servlet-initializer remains unfinished."),
+            obj("code","KOTLIN_UNFINISHED","message","kotlin remains unfinished."),
+            obj("code","WRAPPERS_OR_DYNAMIC_EVALUATION_UNFINISHED","message","wrappers-or-dynamic-evaluation remains unfinished.")));
+  }
+  static void discoverApplications(List<Unit> units) {
+    for(Unit u:units) for(MethodCallExpr call:u.cu.findAll(MethodCallExpr.class)) {
+      if(!call.getNameAsString().equals("run"))continue;
+      CallableDeclaration<?> owner=callableOwner(call);
+      String ownerId=owner==null?null:CALLABLE_IDS.get(owner);
+      String evidence=applicationEvidence(u,call,owner);
+      if(evidence==null)continue;
+      boolean supported=ownerId!=null&&directRunShape(call);
+      String status=supported&&Set.of("FULLY_QUALIFIED","EXPLICIT_IMPORT","STATIC_IMPORT").contains(evidence)?"CANDIDATE":ownerId==null?"UNSUPPORTED":"UNRESOLVED";
+      String reason=status.equals("CANDIDATE")?evidence:status.equals("UNSUPPORTED")?"NO_CALLABLE_OWNER":directRunShape(call)?"AMBIGUOUS_OR_SHADOWED":"UNSUPPORTED_SIGNATURE";
+      int column=call.getRange().map(x->x.begin.column).orElse(0);
+      String cls=clazz(call);
+      APPLICATIONS.add(obj("id",stableId(u.module+":"+cls+"#spring-static-run@"+u.path+":"+line(call)+":"+column),
+          "module",u.module,"className",cls,"ownerMethodId",ownerId,"path",u.path,"line",line(call),"column",column,
+          "kind","SPRING_APPLICATION_STATIC_RUN","status",status,"typeEvidence",evidence,"reasonCodes",List.of(reason)));
+    }
+  }
+  static CallableDeclaration<?> callableOwner(MethodCallExpr call) {
+    for(Node p=call.getParentNode().orElse(null);p!=null;p=p.getParentNode().orElse(null)) {
+      if(p instanceof LambdaExpr)return null;
+      if(p instanceof CallableDeclaration<?> d)return d;
+      // A field/initializer (including one declared by a local class) is not owned by
+      // the method which happens to lexically contain that class declaration.
+      if(p instanceof FieldDeclaration||p instanceof InitializerDeclaration||p instanceof TypeDeclaration<?>)return null;
+    }
+    return null;
+  }
+  static boolean directRunShape(MethodCallExpr call) {
+    int count=call.getArguments().size(); if(count==0)return false;
+    Expression primary=call.getArgument(0);
+    if(primary.isClassExpr()) {
+      if(count==1)return true;
+      if(count==2)return isStringArgument(call.getArgument(1),false);
+      for(int i=1;i<count;i++)if(!isStringValue(call.getArgument(i)))return false;
+      return true;
+    }
+    return count==2&&sourceClassArray(primary)&&isStringArgument(call.getArgument(1),true);
+  }
+  static boolean isStringArgument(Expression expression,boolean arrayOnly) {
+    if(expression.isStringLiteralExpr())return !arrayOnly;
+    try { String type=expression.calculateResolvedType().describe(); return arrayOnly?type.equals("java.lang.String[]"):(type.equals("java.lang.String")||type.equals("java.lang.String[]")); }
+    catch(Exception|StackOverflowError ignored) { return false; }
+  }
+  static boolean isStringValue(Expression expression) {
+    if(expression.isStringLiteralExpr())return true;
+    try { return expression.calculateResolvedType().describe().equals("java.lang.String"); }
+    catch(Exception|StackOverflowError ignored) { return false; }
+  }
+  static boolean sourceClassArray(Expression expression) {
+    if(!isClassArray(expression))return false;
+    Expression value=arrayValue(expression);
+    if(value==null)return false;
+    if(!value.isArrayCreationExpr())return true; // A typed Class<?>[] parameter is a supported source shape.
+    ArrayCreationExpr array=value.asArrayCreationExpr();
+    return array.getInitializer().isPresent()&&!array.getInitializer().get().getValues().isEmpty()
+        &&array.getInitializer().get().getValues().stream().allMatch(SourceIndex::sourceClassLiteral);
+  }
+  static boolean isClassArray(Expression expression) {
+    try {
+      var type=expression.calculateResolvedType();
+      return type.isArray()&&type.asArrayType().getComponentType().isReferenceType()
+          &&type.asArrayType().getComponentType().asReferenceType().getQualifiedName().equals("java.lang.Class");
+    } catch(Exception|StackOverflowError ignored) {
+      if(expression.isArrayCreationExpr())return classType(expression.asArrayCreationExpr().getElementType());
+      if(!expression.isNameExpr())return false;
+      String name=expression.asNameExpr().getNameAsString();
+      Optional<VariableDeclarator> variable=expression.findAncestor(CallableDeclaration.class).flatMap(owner->owner.findAll(VariableDeclarator.class).stream()
+          .filter(v->v.getNameAsString().equals(name)&&before(v,expression)&&sameLexicalScope(v,expression)).max(Comparator.comparing(v->v.getRange().map(r->r.begin).orElse(new Position(0,0)))));
+      if(variable.isPresent())return variable.get().getType().isArrayType()&&classType(variable.get().getType().asArrayType().getComponentType());
+      return expression.findAncestor(CallableDeclaration.class).map(owner->parameterClassArray(owner,name)).orElse(false);
+    }
+  }
+  static boolean parameterClassArray(CallableDeclaration<?> owner,String name) { for(Parameter parameter:owner.getParameters())if(parameter.getNameAsString().equals(name))return parameter.getType().isArrayType()&&classType(parameter.getType().asArrayType().getComponentType()); return false; }
+  static boolean classType(Type type) { try { return type.resolve().asReferenceType().getQualifiedName().equals("java.lang.Class"); } catch(Exception|StackOverflowError ignored) { return false; } }
+  static Expression arrayValue(Expression expression) {
+    if(!expression.isNameExpr())return expression;
+    String variable=expression.asNameExpr().getNameAsString();
+    return expression.findAncestor(CallableDeclaration.class).flatMap(owner->owner.findAll(VariableDeclarator.class).stream()
+        .filter(v->v.getNameAsString().equals(variable)&&before(v,expression)&&sameLexicalScope(v,expression))
+        .max(Comparator.comparing(v->v.getRange().map(r->r.begin).orElse(new Position(0,0)))))
+        .flatMap(VariableDeclarator::getInitializer).orElse(expression);
+  }
+  static boolean before(Node declaration,Node use) { return declaration.getRange().isPresent()&&use.getRange().isPresent()&&declaration.getRange().get().begin.isBefore(use.getRange().get().begin); }
+  static boolean sourceClassLiteral(Expression expression) {
+    if(!expression.isClassExpr())return false;
+    try {
+      String name=expression.asClassExpr().getType().resolve().asReferenceType().getQualifiedName();
+      return SOURCE_TYPES.containsKey(name);
+    } catch(Exception|StackOverflowError ignored) { return false; }
+  }
+  static String applicationEvidence(Unit u,MethodCallExpr call,CallableDeclaration<?> owner) {
+    CompilationUnit cu=u.cu;
+    if(call.getScope().isEmpty()) {
+      boolean exact=cu.getImports().stream().anyMatch(i->i.isStatic()&&!i.isAsterisk()&&i.getNameAsString().equals("org.springframework.boot.SpringApplication.run"));
+      if(!exact)return null;
+      if(shadowed(call,owner,"run")||declaresRun(owner))return "AMBIGUOUS_OR_SHADOWED";
+      boolean collision=cu.getImports().stream().anyMatch(i->i.isStatic()&&i.getName().getIdentifier().equals("run")&&!i.getNameAsString().equals("org.springframework.boot.SpringApplication.run"));
+      return exact&&!collision?"STATIC_IMPORT":exact?"AMBIGUOUS_OR_SHADOWED":null;
+    }
+    Expression scope=call.getScope().orElseThrow();
+    if(scope instanceof NameExpr name&&name.getNameAsString().equals("SpringApplication")) {
+      if(shadowed(call,owner,"SpringApplication"))return "AMBIGUOUS_OR_SHADOWED";
+      boolean exact=cu.getImports().stream().anyMatch(i->!i.isStatic()&&!i.isAsterisk()&&i.getNameAsString().equals("org.springframework.boot.SpringApplication"));
+      boolean collision=cu.getImports().stream().anyMatch(i->!i.isStatic()&&!i.isAsterisk()&&i.getName().getIdentifier().equals("SpringApplication")&&!i.getNameAsString().equals("org.springframework.boot.SpringApplication"));
+      return exact&&!collision?"EXPLICIT_IMPORT":exact?"AMBIGUOUS_OR_SHADOWED":null;
+    }
+    if(scopeName(scope).equals("org.springframework.boot.SpringApplication"))
+      return shadowed(call,owner,"org")?"AMBIGUOUS_OR_SHADOWED":"FULLY_QUALIFIED";
+    return null;
+  }
+  static boolean shadowed(MethodCallExpr call,CallableDeclaration<?> owner,String name) {
+    if(call.findCompilationUnit().map(cu->cu.getTypes().stream().anyMatch(type->type.getNameAsString().equals(name))).orElse(false))return true;
+    for(Node p=call;p!=null;p=p.getParentNode().orElse(null)) {
+      if(p instanceof LambdaExpr lambda&&lambda.getParameters().stream().anyMatch(x->x.getNameAsString().equals(name)))return true;
+      if(p instanceof CallableDeclaration<?> callable&&(callable.getParameters().stream().anyMatch(x->x.getNameAsString().equals(name))||typeParameterNamed(callable,name)))return true;
+      if(p instanceof ClassOrInterfaceDeclaration type&&(typeParameterNamed(type,name)||declaresField(type,name)))return true;
+    }
+    return owner!=null&&(owner.findAll(VariableDeclarator.class).stream().anyMatch(v->v.getNameAsString().equals(name)&&before(v,call)&&sameLexicalScope(v,call))
+        ||owner.findAll(TypeDeclaration.class).stream().anyMatch(t->t.getNameAsString().equals(name)&&before(t,call)&&sameLexicalScope(t,call)));
+  }
+  static boolean typeParameterNamed(Node n,String name) { return n instanceof com.github.javaparser.ast.nodeTypes.NodeWithTypeParameters<?> typed&&typed.getTypeParameters().stream().anyMatch(x->x.getNameAsString().equals(name)); }
+  static boolean declaresField(ClassOrInterfaceDeclaration type,String name) { return declaresField(type,name,Collections.newSetFromMap(new IdentityHashMap<>())); }
+  static boolean declaresField(ClassOrInterfaceDeclaration type,String name,Set<TypeDeclaration<?>> visited) {
+    if(visited.size()>=128||!visited.add(type))return true;
+    if(type.getFields().stream().flatMap(f->f.getVariables().stream()).anyMatch(v->v.getNameAsString().equals(name)))return true;
+    for(ClassOrInterfaceType parent:parents(type)) { TypeDeclaration<?> source=sourceType(parent); if(!(source instanceof ClassOrInterfaceDeclaration inherited))return true; if(declaresField(inherited,name,visited))return true; }
+    return false;
+  }
+  static boolean sameLexicalScope(Node declaration,Node use) {
+    Node scope=lexicalScope(declaration);
+    return scope!=null&&inside(use,scope);
+  }
+  static Node lexicalScope(Node declaration) {
+    for(Node p=declaration.getParentNode().orElse(null);p!=null;p=p.getParentNode().orElse(null)) {
+      if(p instanceof CatchClause||p instanceof ForEachStmt||p instanceof ForStmt||p instanceof SwitchEntry||p instanceof TryStmt||p instanceof BlockStmt)return p;
+      if(p instanceof CallableDeclaration<?>||p instanceof TypeDeclaration<?>)return p;
+    }
+    return null;
+  }
+  static List<ClassOrInterfaceType> parents(ClassOrInterfaceDeclaration type) { List<ClassOrInterfaceType> result=new ArrayList<>(type.getExtendedTypes()); result.addAll(type.getImplementedTypes()); return result; }
+  static boolean hasSimpleSourceCycle(List<TypeDeclaration<?>> types) {
+    Map<String,List<TypeDeclaration<?>>> named=new HashMap<>(); for(TypeDeclaration<?> type:types)named.computeIfAbsent(type.getNameAsString(),k->new ArrayList<>()).add(type);
+    Set<TypeDeclaration<?>> visiting=Collections.newSetFromMap(new IdentityHashMap<>()), finished=Collections.newSetFromMap(new IdentityHashMap<>());
+    for(TypeDeclaration<?> type:types)if(simpleCycle(type,named,visiting,finished))return true;
+    return false;
+  }
+  static boolean simpleCycle(TypeDeclaration<?> type,Map<String,List<TypeDeclaration<?>>> named,Set<TypeDeclaration<?>> visiting,Set<TypeDeclaration<?>> finished) {
+    if(finished.contains(type))return false; if(visiting.size()>=128||!visiting.add(type))return true;
+    if(type instanceof ClassOrInterfaceDeclaration declaration)for(ClassOrInterfaceType parent:parents(declaration)) {
+      List<TypeDeclaration<?>> candidates=named.getOrDefault(parent.getName().getIdentifier(),List.of());
+      if(candidates.size()==1&&simpleCycle(candidates.get(0),named,visiting,finished))return true;
+    }
+    visiting.remove(type);finished.add(type);return false;
+  }
+  static boolean cyclicSourceType(TypeDeclaration<?> type,Set<TypeDeclaration<?>> visiting,Set<TypeDeclaration<?>> finished) {
+    if(finished.contains(type))return false;
+    if(visiting.size()>=128||!visiting.add(type))return true;
+    if(type instanceof ClassOrInterfaceDeclaration declaration) for(ClassOrInterfaceType parent:parents(declaration)) {
+      String own=clazz(type), raw=parent.getNameWithScope();
+      String pkg=own.contains(".")?own.substring(0,own.lastIndexOf('.')):"";
+      String name=raw.contains(".")?raw:(pkg.isEmpty()?raw:pkg+"."+raw);
+      TypeDeclaration<?> source=SOURCE_TYPES.get(name);
+      if(source==null) { name=sourceTypeName(parent); source=name==null?null:SOURCE_TYPES.get(name); }
+      if(source!=null&&cyclicSourceType(source,visiting,finished))return true;
+    }
+    visiting.remove(type); finished.add(type); return false;
+  }
+  static TypeDeclaration<?> sourceType(ClassOrInterfaceType parent) {
+    // Do not ask the symbol solver for an inheritance graph here: parser-accepted
+    // source cycles can make its inherited-method traversal recurse indefinitely.
+    String name=sourceTypeName(parent);
+    if(name==null||!SOURCE_TYPES.containsKey(name))return null;
+    return SOURCE_TYPES.get(name);
+  }
+  static String sourceTypeName(ClassOrInterfaceType parent) {
+    return sourceTypeName(parent,parent.getNameWithScope());
+  }
+  static String sourceTypeName(Node context,String raw) {
+    if(raw.contains("."))return raw;
+    CompilationUnit cu=context.findCompilationUnit().orElse(null); if(cu==null)return null;
+    String imported=cu.getImports().stream().filter(i->!i.isStatic()&&!i.isAsterisk()&&i.getName().getIdentifier().equals(raw)).map(i->i.getNameAsString()).findFirst().orElse(null);
+    if(imported!=null)return imported;
+    String pkg=cu.getPackageDeclaration().map(x->x.getNameAsString()).orElse("");
+    return pkg.isEmpty()?raw:pkg+"."+raw;
+  }
+  static boolean declaresRun(CallableDeclaration<?> owner) {
+    if(owner==null)return false;
+    for(Node p=owner;p!=null;p=p.getParentNode().orElse(null))if(p instanceof ClassOrInterfaceDeclaration type&&declaresRun(type,Collections.newSetFromMap(new IdentityHashMap<>())))return true;
+    return false;
+  }
+  static boolean declaresRun(ClassOrInterfaceDeclaration type,Set<TypeDeclaration<?>> visited) {
+    if(visited.size()>=128||!visited.add(type))return true;
+    if(!type.getMethodsByName("run").isEmpty())return true;
+    for(ClassOrInterfaceType parent:parents(type)) { TypeDeclaration<?> source=sourceType(parent); if(!(source instanceof ClassOrInterfaceDeclaration inherited))return true; if(declaresRun(inherited,visited))return true; }
+    return false;
   }
   static void calls(Unit u) { for(CallableDeclaration<?> d:u.cu.findAll(CallableDeclaration.class)) {
     String src=CALLABLE_IDS.get(d);
@@ -114,23 +523,41 @@ public final class SourceIndex {
   static boolean ownedBy(CallableDeclaration<?> owner,Node n,String src) {
     if(n.findAncestor(CallableDeclaration.class).orElse(null)!=owner)return false;
     for(Node p=n;p!=null;p=p.getParentNode().orElse(null)) {
-    if(p instanceof LambdaExpr){diag(src,"LAMBDA_CALL_OMITTED");CALLS.add(callRecord(src,(Expression)n,"DEFERRED_LAMBDA"));return false;} if(p instanceof CallableDeclaration<?>)return p==owner;
+    if(p instanceof LambdaExpr){diag(src,"LAMBDA_CALL_OMITTED");Map<String,Object> record=callRecord(src,(Expression)n,"DEFERRED_LAMBDA");reason(record,"DEFERRED_LAMBDA");CALLS.add(record);return false;} if(p instanceof CallableDeclaration<?>)return p==owner;
   }return false;}
+  static boolean duplicateSourceType(String name) {
+    return SOURCE_CLASSES.contains(name)&&!SOURCE_TYPES.containsKey(name);
+  }
+  static boolean ambiguousScope(Expression call) {
+    if(call instanceof ObjectCreationExpr creation)return duplicateSourceType(sourceTypeName(creation.getType()));
+    if(call instanceof MethodCallExpr method&&method.getScope().orElse(null) instanceof NameExpr scope)
+      return duplicateSourceType(sourceTypeName(scope,scope.getNameAsString()));
+    return false;
+  }
+  static void ambiguousCall(String src,Map<String,Object> record) {
+    unresolved++;diag(src,"AMBIGUOUS_SOURCE_DECLARATION");resolution(record,"AMBIGUOUS","AMBIGUOUS_SOURCE_DECLARATION");
+  }
   static void edge(String src,Expression call) {
     Map<String,Object> record=callRecord(src,call,"UNRESOLVED");CALLS.add(record);
     String target; try {
       ResolvedMethodLikeDeclaration r=call instanceof MethodCallExpr?((MethodCallExpr)call).resolve():((ObjectCreationExpr)call).resolve();
+      if(duplicateSourceType(r.declaringType().getQualifiedName())){ambiguousCall(src,record);return;}
       String name=r instanceof ResolvedConstructorDeclaration?"<init>":r.getName(), sig="("+IntStream.range(0,r.getNumberOfParams()).mapToObj(i->r.getParam(i).getType().describe()).collect(Collectors.joining(","))+")";
       List<String> ids=DECLARATIONS.getOrDefault(key(r.declaringType().getQualifiedName(),name,sig),List.of());
       if(ids.isEmpty()){
         record.put("declaredTarget",key(r.declaringType().getQualifiedName(),name,sig));
-        if(SOURCE_CLASSES.contains(r.declaringType().getQualifiedName())){unresolved++;diag(src,"SOURCE_DECLARATION_NOT_INDEXED");record.put("resolution","UNRESOLVED");}
-        else{externalCalls++;diag(src,"EXTERNAL_BOUNDARY");record.put("resolution","EXTERNAL_DECLARATION");}
+        if(SOURCE_CLASSES.contains(r.declaringType().getQualifiedName())){unresolved++;diag(src,"SOURCE_DECLARATION_NOT_INDEXED");resolution(record,"UNRESOLVED","SOURCE_DECLARATION_NOT_INDEXED");}
+        else{externalCalls++;diag(src,"EXTERNAL_BOUNDARY");resolution(record,"EXTERNAL_DECLARATION","EXTERNAL_DECLARATION");}
         return;
       }
-      if(ids.size()!=1){unresolved++;diag(src,"AMBIGUOUS_SOURCE_DECLARATION");record.put("resolution","AMBIGUOUS");return;} target=ids.get(0);
-    } catch(Exception e) { unresolved++;diag(src,"UNRESOLVED_CALL");return; }
-    record.put("resolution","SOURCE_DECLARATION");record.put("target",target);
+      if(ids.size()!=1){ambiguousCall(src,record);return;} target=ids.get(0);
+    } catch(UnsolvedSymbolException e) {
+      if(ambiguousScope(call)){ambiguousCall(src,record);return;}
+      unresolved++;diag(src,"UNRESOLVED_CALL");resolution(record,"UNRESOLVED","UNRESOLVED_SYMBOL");return;
+    } catch(UnsupportedOperationException e) { unresolved++;diag(src,"UNRESOLVED_CALL");resolution(record,"UNRESOLVED","UNSUPPORTED_RESOLUTION");return;
+    } catch(StackOverflowError error) { unresolved++;diag(src,"UNRESOLVED_CALL");resolution(record,"UNRESOLVED","UNSUPPORTED_RESOLUTION");return;
+    } catch(Exception e) { unresolved++;diag(src,"UNRESOLVED_CALL");resolution(record,"UNRESOLVED","ANALYZER_EXCEPTION");return; }
+    resolution(record,"SOURCE_DECLARATION","SOURCE_DECLARATION");record.put("target",target);
     EDGES.add(obj("source",src,"target",target,"kind","source-resolved","sites",List.of(obj("line",record.get("line"),"conditions",record.get("conditions")))));
     METHODS.get(src).put("outgoing",((Number)METHODS.get(src).get("outgoing")).intValue()+1); METHODS.get(target).put("incoming",((Number)METHODS.get(target).get("incoming")).intValue()+1);
   }
@@ -145,6 +572,8 @@ public final class SourceIndex {
     int sourceLine=line(position);
     return obj("id",src+":call:"+sourceLine+":"+position.getBegin().map(x->x.column).orElse(0),"source",src,"path",METHODS.get(src).get("path"),"line",sourceLine,"expression",expression,"resolution",resolution,"conditions",guards(call));
   }
+  static void resolution(Map<String,Object> record,String state,String code){record.put("resolution",state);reason(record,code);}
+  static void reason(Map<String,Object> record,String code){record.put("resolutionReason",code);RESOLUTION_COUNTS.merge(code,1,Integer::sum);}
   static String scopeName(Expression scope) {
     if(scope instanceof NameExpr name)return name.getNameAsString();
     if(scope instanceof ThisExpr)return "this";
@@ -167,7 +596,8 @@ public final class SourceIndex {
     for(String b:base.paths)for(String p:own.paths)for(String v:verbs) {
       boolean template=b.contains("{")||p.contains("{");
       String resolution=(b.equals("{unresolved}")||p.equals("{unresolved}"))?"unresolved":"literal";
-      ROUTES.add(obj("id",id+":route:"+ROUTES.size(),"module",u.module,"httpMethod",v,"path",join(b,p),"controller",cls,"handlerId",id,"source",obj("path",u.path,"line",own.line),"resolution",resolution,"pathKind",template?"template":"literal","notes",resolution.equals("unresolved")?List.of("Mapping expression was not evaluated."):List.of()));
+      String routePath=join(b,p);
+      ROUTES.add(obj("id",stableId(u.module+":"+cls+":"+v+":"+routePath),"module",u.module,"httpMethod",v,"path",routePath,"controller",cls,"handlerId",id,"source",obj("path",u.path,"line",own.line),"resolution",resolution,"pathKind",template?"template":"literal","fingerprintSha256",stableId(d.toString()+"|"+v+"|"+routePath),"notes",resolution.equals("unresolved")?List.of("Mapping expression was not evaluated."):List.of()));
     }
   }
   enum MappingStatus { ABSENT, SUPPORTED, UNSUPPORTED, STACKED }
@@ -300,7 +730,7 @@ public final class SourceIndex {
   static String clean(Expression e){if(e==null)return "";Expression c=e.clone();c.findAll(StringLiteralExpr.class).forEach(x->x.setString("<string>"));c.findAll(TextBlockLiteralExpr.class).forEach(x->x.setValue("<text-block>"));c.findAll(CharLiteralExpr.class).forEach(x->x.setChar('<'));String s=c.toString();return s.length()>MAX_GUARD_LENGTH?s.substring(0,MAX_GUARD_LENGTH)+"…":s;}
   static ClassOrInterfaceDeclaration ownerClass(Node n){for(Node p=n.getParentNode().orElse(null);p!=null;p=p.getParentNode().orElse(null))if(p instanceof ClassOrInterfaceDeclaration c)return c;return null;}
   static String clazz(Node n){List<String> names=new ArrayList<>();for(Node p=n;p!=null;p=p.getParentNode().orElse(null))if(p instanceof TypeDeclaration<?> t)names.add(t.getNameAsString());Collections.reverse(names);String pkg=n.findCompilationUnit().flatMap(CompilationUnit::getPackageDeclaration).map(x->x.getNameAsString()).orElse("");return pkg+(pkg.isEmpty()?"":".")+String.join(".",names);}
-  static String signature(CallableDeclaration<?> d){try{ResolvedMethodLikeDeclaration r=d instanceof MethodDeclaration m?m.resolve():((ConstructorDeclaration)d).resolve();return "("+IntStream.range(0,r.getNumberOfParams()).mapToObj(i->r.getParam(i).getType().describe()).collect(Collectors.joining(","))+")";}catch(Exception ignored){return "("+d.getParameters().stream().map(x->x.getType().asString()).collect(Collectors.joining(","))+")";}}
+  static String signature(CallableDeclaration<?> d){try{ResolvedMethodLikeDeclaration r=d instanceof MethodDeclaration m?m.resolve():((ConstructorDeclaration)d).resolve();return "("+IntStream.range(0,r.getNumberOfParams()).mapToObj(i->r.getParam(i).getType().describe()).collect(Collectors.joining(","))+")";}catch(Exception|StackOverflowError ignored){return "("+d.getParameters().stream().map(x->x.getType().asString()).collect(Collectors.joining(","))+")";}}
   static String key(String c,String n,String s){return c+"#"+n+s;}static int line(Node n){return n.getRange().map(x->x.begin.line).orElse(0);}
   static boolean accessor(CallableDeclaration<?> d){if(!(d instanceof MethodDeclaration m)||m.getBody().isEmpty())return false;List<Statement>s=m.getBody().get().getStatements();if(s.size()!=1)return false;Statement one=s.get(0);String n=m.getNameAsString();if(one.isReturnStmt())return one.asReturnStmt().getExpression().map(e->e.isFieldAccessExpr()&&(n.startsWith("get")||n.startsWith("is"))).orElse(false);if(one.isExpressionStmt()&&one.asExpressionStmt().getExpression().isAssignExpr()){AssignExpr a=one.asExpressionStmt().getExpression().asAssignExpr();return n.startsWith("set")&&a.getTarget().isFieldAccessExpr()&&m.getParameters().size()==1;}return false;}
   static String join(String a,String b){String x=(a+"/"+b).replaceAll("/+","/");return x.startsWith("/")?x:"/"+x;}
@@ -308,7 +738,7 @@ public final class SourceIndex {
   static Map<String,List<Map<String,Object>>> diagnostics(){Map<String,List<Map<String,Object>>> r=new TreeMap<>();DIAG_COUNTS.forEach((id,counts)->r.put(id,counts.entrySet().stream().map(e->obj("code",e.getKey(),"count",e.getValue(),"message",diagnosticMessage(e.getKey()))).toList()));return r;}
   static String diagnosticMessage(String c){return switch(c){case "EXTERNAL_BOUNDARY"->"Resolved call leaves the indexed source declarations; no dangling graph edge was emitted.";case "AMBIGUOUS_SOURCE_DECLARATION"->"Resolved declaration identity is duplicated across indexed modules; no arbitrary graph edge was emitted.";case "LAMBDA_CALL_OMITTED"->"Calls in lambda bodies are omitted rather than attributed to the enclosing callable.";default->"A source call could not be resolved conservatively.";};}
   static List<Map<String,Object>> limits(){return LIMIT_COUNTS.entrySet().stream().map(e->obj("code",e.getKey(),"count",e.getValue(),"message",limitMessage(e.getKey()))).toList();}
-  static String limitMessage(String c){return switch(c){case "PARSE_FAILURE"->"A Java source file could not be parsed completely.";case "GUARD_DEPTH_LIMIT"->"Nested guard collection is bounded and may omit outer guards.";case "SWITCH_FALLTHROUGH_UNSUPPORTED"->"Switch fallthrough is not modeled as a route or guard relationship.";case "ROUTE_HTTP_METHOD_UNKNOWN"->"RequestMapping without an explicit supported HTTP method is not emitted as an endpoint.";case "ROUTE_CONDITIONS_UNSUPPORTED"->"Mapping conditions such as headers, params, consumes, and produces are not modeled.";case "ROUTE_INHERITANCE_UNSUPPORTED"->"Controller inheritance is not followed for route discovery.";case "ROUTE_MULTIPLE_MAPPINGS_UNSUPPORTED"->"Multiple Spring mapping annotations on one declaration prevent resolving the handler route.";default->"A composed or unsupported mapping annotation was not guessed.";};}
+  static String limitMessage(String c){return switch(c){case "AMBIGUOUS_SOURCE_TYPE"->"Multiple source declarations share a qualified type name. The type was not registered for call resolution.";case "SOURCE_INHERITANCE_CYCLE_OR_DEPTH"->"Cyclic or deeper-than-128 source ancestry was not registered for type solving.";case "PARSE_FAILURE"->"A Java source file could not be parsed completely.";case "GUARD_DEPTH_LIMIT"->"Nested guard collection is bounded and may omit outer guards.";case "SWITCH_FALLTHROUGH_UNSUPPORTED"->"Switch fallthrough is not modeled as a route or guard relationship.";case "ROUTE_HTTP_METHOD_UNKNOWN"->"RequestMapping without an explicit supported HTTP method is not emitted as an endpoint.";case "ROUTE_CONDITIONS_UNSUPPORTED"->"Mapping conditions such as headers, params, consumes, and produces are not modeled.";case "ROUTE_INHERITANCE_UNSUPPORTED"->"Controller inheritance is not followed for route discovery.";default->"A composed or unsupported mapping annotation was not guessed.";};}
   record SourceRoot(String module,Path path){}
   static final Path GIT_METADATA_DIRECTORY=Path.of(".git");
   static final Set<String> LEGACY_EXCLUDED_DIRECTORIES=Set.of(".git","build",".gradle","node_modules");
@@ -433,7 +863,13 @@ public final class SourceIndex {
   }
   static String relative(Path path){return source.relativize(path).toString().replace('\\','/');}
   static String module(Path path,List<SourceRoot> roots){return root(path,roots).module;}
+  record ClasspathInput(Path path,long bytes,String sha256){}
+  static List<ClasspathInput> classpath(String value)throws Exception{String[] entries=JSON.fromJson(value,String[].class);if(entries==null)throw new IllegalArgumentException("explicit dependency JAR list required");if(entries.length>MAX_CLASSPATH_JARS)throw new IllegalArgumentException("too many explicit dependency JARs");List<ClasspathInput> result=new ArrayList<>();long total=0;Set<Path> seen=new HashSet<>();for(String entry:entries){Path requested=Path.of(entry);if(Files.isSymbolicLink(requested)||!entry.endsWith(".jar")||!Files.isRegularFile(requested))throw new IllegalArgumentException("classpath inputs must be explicit regular .jar files");Path path=requested.toRealPath();long bytes=Files.size(path);total+=bytes;if(bytes>MAX_CLASSPATH_JAR_BYTES||total>MAX_CLASSPATH_BYTES)throw new IllegalArgumentException("explicit dependency JAR input exceeds the collection budget");if(!seen.add(path))throw new IllegalArgumentException("duplicate explicit dependency JAR");result.add(new ClasspathInput(path,bytes,sha256(path)));}return List.copyOf(result);}
+  static boolean sameClasspath(List<ClasspathInput> before)throws Exception{for(ClasspathInput input:before)if(!Files.isRegularFile(input.path)||Files.size(input.path)!=input.bytes||!sha256(input.path).equals(input.sha256))return false;return true;}
+  static String sha256(Path path)throws Exception{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path)));}
   static String digest(List<Path> ps)throws Exception{MessageDigest md=MessageDigest.getInstance("SHA-256");for(Path p:ps){frame(md,relative(p).getBytes(StandardCharsets.UTF_8));frame(md,Files.readAllBytes(p));}return HexFormat.of().formatHex(md.digest());}static void frame(MessageDigest md,byte[] b){md.update(ByteBuffer.allocate(8).putLong(b.length).array());md.update(b);}static boolean samePaths(List<Path>a,List<Path>b){return a.stream().map(SourceIndex::relative).toList().equals(b.stream().map(SourceIndex::relative).toList());}
-  static String git(String...cmd){try{Process p=new ProcessBuilder(Stream.concat(Stream.of("git"),Arrays.stream(cmd)).toList()).directory(source.toFile()).redirectErrorStream(true).start();return new String(p.getInputStream().readAllBytes(),StandardCharsets.UTF_8).trim();}catch(Exception e){return"not-collected";}}
+  record GitIdentity(String revision,boolean dirty,String remote){}
+  static GitIdentity gitIdentity(){Optional<String> inside=git("rev-parse","--is-inside-work-tree");if(inside.isEmpty()||!inside.get().equals("true"))return new GitIdentity("unknown",true,"");Optional<String> revision=git("rev-parse","HEAD"),status=git("status","--porcelain","--untracked-files=all");if(revision.isEmpty()||status.isEmpty())return new GitIdentity("unknown",true,"");return new GitIdentity(revision.get(),!status.get().isEmpty(),git("config","--get","remote.origin.url").orElse(""));}
+  static Optional<String> git(String...cmd){try{List<String> command=new ArrayList<>();command.add("git");command.add("-C");command.add(gitRoot.toString());command.addAll(Arrays.asList(cmd));Process p=new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();String value=new String(p.getInputStream().readAllBytes(),StandardCharsets.UTF_8).trim();return p.waitFor()==0?Optional.of(value):Optional.empty();}catch(Exception e){return Optional.empty();}}
   static Map<String,String> arguments(String[] a){Map<String,String>m=new HashMap<>();for(int i=0;i<a.length;i+=2){if(i+1>=a.length||!a[i].startsWith("--"))throw new IllegalArgumentException("arguments are --name value pairs");m.put(a[i],a[i+1]);}return m;}static String req(Map<String,String>m,String k){if(!m.containsKey(k)||m.get(k).isBlank())throw new IllegalArgumentException("required "+k);return m.get(k);}static Map<String,Object> obj(Object...a){Map<String,Object>m=new LinkedHashMap<>();for(int i=0;i<a.length;i+=2)m.put((String)a[i],a[i+1]);return m;}record Unit(Path file,CompilationUnit cu,String module,String path){}
 }

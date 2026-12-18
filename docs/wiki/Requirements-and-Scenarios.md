@@ -75,3 +75,18 @@ BDD는 사용자의 행동과 기대 결과를 시나리오로 표현하는 방�
 [근거의 식별과 시간 모델](../requirements/EVIDENCE-MODEL.md)과 [BDD-MDL-001~013](../../specs/features/13-evidence-model.feature)은 같은 커밋의 다른 산출물, 모듈·서비스의 다대다, 롤링 배포, 자원 재생성·공유, 지연 수집·정정·충돌·조회 제한을 다룬다. #65의 하위 #76에서 작은 계약 실험과 기존 분석의 메타데이터 연결을 검증하며, 전체 도메인 수집·운영 권한 구현과 구분한다.
 
 [로컬 SBOM 입력 계약](../../tools/sbom_evidence/README.md)은 소프트웨어 자재 명세서(SBOM)에 선언된 구성요소·직접 관계와 출처를 기록한다. CycloneDX JSON 1.6과 SPDX JSON 2.3의 합성 입력으로 문서 바이트의 SHA-256을 기록하고, 로컬 산출물의 SHA-256을 호출자가 선언한 값과 대조하는 동작을 검증했다. 원본의 구성요소와 관계는 작성자의 선언으로 보존하며, 출처의 신뢰성 검증에는 별도 근거가 필요하다. 공백뿐인 대상 선언은 그대로 보존하며, 산출물 바이트의 해시가 일치해도 연결은 미확인(`UNKNOWN`)으로 남긴다. [#143](https://github.com/DDINGJOO/JJAM-TONG/issues/143) · [#152](https://github.com/DDINGJOO/JJAM-TONG/issues/152)
+
+[서비스별 변경 이력](../requirements/SERVICE-HISTORY.md)은 서비스와 저장소를 구분하고 `서비스 → PR·커밋 → 정확한 빌드·분석본 → API·메서드 → 같은 빌드 Trace`의 탐색 계약을 제안한다. #162의 로컬 reader는 세 고정 snapshot에서 build·artifact·재분석·source-only·잘못된 Trace 상위 관계를 독립 합성값으로 판별한다. [BDD-HIST-001~012](../../specs/features/17-service-history.feature)와 합성 oracle 26개는 기대값이며 서비스 목록·이력 화면 구현은 아니다. 빌드의 정적 그래프·SBOM과 개별 Trace의 실제 실행·로그 범위는 다르게 읽는다.
+
+[로컬 HTTP 조회 #171](https://github.com/DDINGJOO/JJAM-TONG/issues/171)은 이 reader의 세 연산을
+별도 loopback listener로 연결한다. 호출자가 지정한 세 snapshot과 호스트 범위를
+유지하며, 누락·미수집·불일치를 성공한 빈 목록으로 바꾸지 않는다. 최소 record만 지원하는
+[현재 전송 계약](../contracts/SERVICE-HISTORY-QUERY.md#로컬-http의-최소-전송-계약)과 전체 이력
+요구를 구분한다. 제한 상태의 하위 항목 전파는 [#174](https://github.com/DDINGJOO/JJAM-TONG/issues/174)에서
+검증하고, record별 출처·시각·확장 정보는 [#173](https://github.com/DDINGJOO/JJAM-TONG/issues/173)의
+[구현 전 공개 record 설계](../experiments/HISTORY-PUBLIC-RECORD-DESIGN.md)에서 대안·판별 회귀를
+정리한다. 기존 서비스 분석 화면에 이력 탐색이 연결됐다는 뜻은 아니다.
+
+[원자적 세대 발행](../requirements/SERVICE-WORKSPACE-PUBLICATION.md)은 손상된 새 후보를 거부하면 이전 분석 전체와 `STALE`을 유지한다. [로컬 결과](../experiments/SERVICE-WORKSPACE-PUBLICATION.md)는 단위·HTTP·브라우저 판정과 화면의 경고 보완, 입력을 매번 다시 읽는 비용을 구분한다.
+
+[Datadog 역량 참조와 근거 중심 탐색 매핑](../requirements/DATADOG-CAPABILITY-MAP.md)은 #188에서 인프라·Trace·로그·프로파일·보안·SBOM의 서비스 중심 탐색을 기존 BDD와 연결한다. 정적·관측·추론·합성 근거와 권한·시간·부분 상태를 섞지 않는 상세 행동 제안이며 실행 수락 결과가 아니다.

@@ -31,6 +31,8 @@
 
 예약 도구가 작업 지시를 전달한 뒤에는 [해당 회차의 종료 기록](../engineering/ISSUE-AUTOMATION.md#후속-실행의-종료-기록-확인하기)을 확인한다. 기록이 일치하면 검증 근거를 읽고 테스트 결과와 독립 검토 판정을 확인한다.
 
+[PM 운영 계약](../engineering/PM-REQUIREMENTS.md)은 제품 목표에서 에픽과 스토리를 먼저 정하고, QA·설계 토론을 거쳐 조율자가 배정할 태스크를 구체화하는 흐름을 설명한다. [첫 요구사항 검토](../engineering/PM-REQUIREMENTS-REVIEW.md)는 #101/#102의 일곱 요구를 `NOT_RUN` 인수 검증 상태로 보존하며, 실제 작업 상태는 계속 GitHub 이슈에서 읽는다.
+
 ## 어떤 이야기를 어디에 남기는가
 
 | 기록할 내용 | 원본 위치 | 연결할 근거 |
@@ -52,3 +54,24 @@
 문서 변경은 링크·원본 대응·공개 발행을 확인한다. 코드 변경은 관련 검증을 수행하고 미실행 범위를 적는다. 완료 조건과 근거를 확인한 태스크만 닫으며 부모의 완료는 별도 판정한다. 새 의존성은 소유자의 명시적 선택과 ADR 뒤 채택한다.
 
 위키 원본 관리와 GitHub Wiki 발행 절차는 [관리 안내](README.md)에 있다. 실제 소스 비밀·payload·개인정보·토큰·보안 이벤트를 공개 기록에 넣지 않는다.
+
+[개선 실행기 #116](https://github.com/DDINGJOO/JJAM-TONG/issues/116)은 최대 구현 2개·검토 1개의 의존 작업과 예산·중복 방지·재개를 다룬다. [Git과 실제 요청 연결 #117](https://github.com/DDINGJOO/JJAM-TONG/issues/117)은 공개 합성 테스트 브랜치에서 새 빌드·API 영향·저장 Trace·화면 갱신을 검증한다. [실행 범위와 재현](../experiments/CONTINUOUS-API-TRACE.md)을 따른다.
+
+[이슈 예약 연결 #135](https://github.com/DDINGJOO/JJAM-TONG/issues/135)은 기존 작업 폴더에서 착수할 수 있는 이슈를
+선택해 제한된 조율 실행에 전달하는 경로를 다룬다. [설정·실행·수용 기준](../engineering/ISSUE-AUTOMATION.md)에서
+변경 감지, 중복 실행 방지와 중단 복구를 확인한다. 현재 Mac의 예약 상태는 사용자 작업 서비스인
+launchd에서, 실제 작업 결과는 실행기의 기록에서 확인한다. 초기 Orca 예약은 비활성 상태로 둔다.
+
+정상 조회에서 착수할 하위 티켓이 없으면 PM 검토에 사용할 대기열 기록을 남긴다. 작업 인계에서는 로컬 검증, PR 검토, 기본 브랜치 반영을 구분한다. [대기열 인계 #204](https://github.com/DDINGJOO/JJAM-TONG/issues/204) · [PR 통합 추적 #213](https://github.com/DDINGJOO/JJAM-TONG/issues/213)
+
+자동 조율의 감독은 모델의 도구 셸이 아니라 실제 로컬 런처에서 확인한다. 경계와 반례는 [예약 실행 문서](../engineering/ISSUE-AUTOMATION.md#감독-확인의-실행-경계)와 [#142](https://github.com/DDINGJOO/JJAM-TONG/issues/142)에 남긴다.
+
+검토 대기 작업의 재개는 로컬 체크포인트의 소유자·실행·입력·파일 해시를 대조한다.
+[검토 메모 처리 #172](https://github.com/DDINGJOO/JJAM-TONG/issues/172)는 설명 메모와 재개 권한을
+구분한다. 과거 실패는 보존하며, 실행 명령의 정상 종료·독립 검토 통과·제품 수용을 따로 판단한다.
+
+[#138](https://github.com/DDINGJOO/JJAM-TONG/issues/138)은 관리 실행 뒤 독립 검토만 남은 leaf의 재개를
+검증한다. 재개는 이슈 라벨이나 경과 시간만으로 하지 않으며, 같은 로컬 소유자와 이전 실행·입력,
+검토 대기 체크포인트, 현재 소유 파일 해시가 모두 일치할 때만 후보가 된다.
+
+[공통 입력 #118](https://github.com/DDINGJOO/JJAM-TONG/issues/118)·[소스 배치 #119](https://github.com/DDINGJOO/JJAM-TONG/issues/119)·[다른 앱의 실행 검증 #121](https://github.com/DDINGJOO/JJAM-TONG/issues/121)은 대상별 가정을 공통 계약으로 바꾸는 작업을 추적한다. [재사용 기능의 검토 기준](../engineering/AGENT-ORCHESTRATION.md#재사용-기능의-검토-기준)에 따라 구조가 다른 입력과 실패 상태를 독립 검토한다. 한 대상의 통과를 전체 지원으로 확대하지 않는다.

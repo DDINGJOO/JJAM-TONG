@@ -51,6 +51,53 @@ export JJAMTONG_EVIDENCE_DSN='postgresql://evidence:synthetic-local-only@127.0.0
 
 현재 수집기는 매 확인마다 이미 저장한 artifact도 다시 검증하므로 반복 API 호출·다운로드 비용이 발생한다. 장애가 나면 다음 확인 때 재시도하지만 호출 제한에 따른 지수형 대기나 운영 작업 예산은 아직 없다. 페이지 범위 밖의 실행은 찾지 못할 수 있으며, 필요하면 `pull --run-id`로 지정한다. Playground의 분석 artifact 보관 기한은 7일이다. 그 안에 수집하지 못하고 만료·삭제된 결과는 DB에 자동 복원되지 않는다.
 
+## 특정 Actions 실행의 Gradle Java 소스를 가져온다
+
+소유자 CI에서 [Gradle 소스 명세를 생성](../build_inventory/README.md#소유자-gradle-실행에서-java-소스-명세-생성-208)하고, `source-evidence.json`과 `manifest.json`을 `jjamtong-gradle-source-{runId}-{runAttempt}` 아티팩트 하나에 넣는다. Gradle 명세의 `model.repository`는 `https://github.com/{owner}/{repo}`, `model.revision`은 해당 실행의 커밋, `model.build`는 `gh-{runId}-{runAttempt}`로 지정한다.
+
+`manifest.json`에는 `schema` (`jjamtong.github-gradle-source-evidence.v1`), `repository` (`owner/repo`), `repositoryId` (숫자), `workflow` (`.github/workflows/`부터의 경로), `revision`, `runId`, `runAttempt`, `evidenceSha256`을 담는다. `runId`와 `runAttempt`는 JSON 문자열이다. `evidenceSha256`에는 업로드할 `source-evidence.json` 원본 바이트의 SHA-256을 소문자 16진수로 적는다.
+
+```sh
+python3 -m tools.github_evidence_sync pull-gradle \
+  --repository example-org/warehouse --workflow java-sources.yaml \
+  --branch main --run-id 123456789 --run-attempt 2 --tenant local-example \
+  --checkout /absolute/warehouse --java-home /absolute/jdk-21 \
+  --output /absolute/warehouse-analysis/run-123456789-2
+```
+
+`JJAMTONG_GITHUB_TOKEN`의 Actions 읽기 권한과 해당 커밋의 깨끗한 체크아웃이 필요하다. 수집기는 성공한 `push` 또는 `workflow_dispatch`의 현재 회차가 지정한 값과 같을 때 아티팩트의 출처와 해시를 확인한다. 생성 Java가 명세에 있으면 로컬에도 같은 바이트가 있어야 한다. 해시·회차·커밋·소스 불일치나 누락은 오류로 반환한다. [GitHub Actions 아티팩트 API](https://docs.github.com/en/rest/actions/artifacts) · [워크플로 실행 API](https://docs.github.com/en/rest/actions/workflow-runs)
+
+출력 디렉터리의 `workspace.json`이 게시되면 서비스 분석 페이지에서 열 수 있다. `receipt.json`에는 Gradle 소스 검증과 Actions 전달 정보가 있다. 이전 버전의 `source.json`을 `--baseline`으로 지정하면 비교할 수 있다. 수집이 작업공간을 게시하기 전에 실패해도 출력 디렉터리가 남을 수 있으므로, 디렉터리가 생성된 경우에는 새 출력 경로로 재시도한다. 이 명령은 소스 파일을 생성하거나 대상 빌드를 실행하지 않는다.
+
+## GitHub 브랜치의 Gradle 소스 명세를 계속 수집한다
+
+`watch-gradle`은 지정한 브랜치 HEAD와 해당 커밋의 Actions 실행을 찾아 소스 명세를 검증한다. `--state-dir`은 저장소·워크플로·브랜치·테넌트 하나에 할당하고, 현재 상태와 비교 기준선을 유지하려면 재시작 때 같은 경로를 사용한다. 운영자가 직접 실행을 고르려면 `pull-gradle`을 사용한다. [브랜치 조회 API](https://docs.github.com/en/rest/branches/branches#get-a-branch) · [워크플로별 실행 조회 API](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow)
+
+```sh
+python3 -m tools.github_evidence_sync watch-gradle \
+  --repository example-org/warehouse --workflow java-sources.yaml \
+  --branch main --tenant local-example --java-home /absolute/jdk-21 \
+  --state-dir /absolute/warehouse-watch --interval 30
+
+python3 -m tools.service_analysis \
+  --workspace-pointer /absolute/warehouse-watch/workspace.json --port 0
+```
+
+토큰에는 지정 저장소의 Contents와 Actions 읽기 권한이 필요하다. CLI는 환경 변수 `JJAMTONG_GITHUB_TOKEN`에서 토큰을 읽는다. Git 소스는 공개 HTTPS 체크아웃에서 읽고, 대상 빌드를 수집기에서 실행하지 않는다. 명세에만 존재하는 생성 Java를 분석하려면 그 원본 바이트를 제공하는 별도 입력 경로가 필요하다. `--once`는 상태를 확인할 때 한 번만 폴링한다. 첫 수집이 성공하면 조회 서버를 시작할 수 있다.
+
+수집 실패나 실행 대기 중에는 마지막으로 게시한 작업공간이 그대로 열린다. 수집기 로그의 `pending`, `stale` 또는 `error`로 최신 버전 수집 상태를 확인한다. 화면의 작업공간 상태는 게시된 자료의 상태를 나타낸다. 한 작업공간에는 수집기 하나를 사용한다. 푸시가 빠르게 들어오면 최신 커밋으로 수렴하므로 모든 중간 푸시를 수집한다고 가정하지 않는다. 성공한 세대는 상태 디렉터리에 보관하며 디스크 보존 정책은 별도다. [#211](https://github.com/DDINGJOO/JJAM-TONG/issues/211)
+
+### macOS 로그인 시 자동 시작
+
+로컬 개발 Mac에 로그인할 때 수집기와 조회 서버를 실행하도록 사용자 LaunchAgent 두 개를 등록했다. 조회 서버는 마지막으로 게시된 작업공간을 같은 경로에서 읽는다. 수집기를 시작할 때는 지정한 GitHub CLI 계정의 인증 정보에 접근할 수 있어야 한다. 현재 로그인 세션에서 두 프로세스가 종료 후 자동으로 다시 뜨는 것을 확인했다. 실제 재부팅을 통한 확인은 남아 있다. [설치 및 검증 기록 #212](https://github.com/DDINGJOO/JJAM-TONG/issues/212) · [Apple의 사용자 LaunchAgent 안내](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html)
+
+```sh
+launchctl print "gui/$(id -u)/io.jjamtong.gradle-watch"
+launchctl print "gui/$(id -u)/io.jjamtong.gradle-source-ui"
+```
+
+로컬 로그는 `~/Library/Logs/JJAM-TONG/`에 있다. 새 폴링의 결과가 직전과 같으면 수집기 로그에 다시 쓰지 않는다. 조회 서버의 `/api/service/pipeline-status`는 게시된 작업공간을 읽을 수 있는지 보여 준다. 최신 GitHub 커밋이 반영됐는지 확인하려면 조회한 버전과 GitHub의 현재 브랜치 커밋을 대조한다.
+
 DB의 조직 라벨은 조회 조건이며 사용자 인증·인가를 대신하지 않는다. 신뢰할 수 있는 로컬 사용자를 위한 첫 도구다. 기업 권한·감사·장기 보존, 다중 작업자·자동 확장과 대형 프로젝트의 수용량은 앞으로 검증한다.
 
 오프라인 경계 검증과 로컬 PostgreSQL 회귀 검증은 다음 명령으로 실행한다. PostgreSQL 검증은 위 환경 변수가 설정되어 있어야 실제 DB에 수행된다.

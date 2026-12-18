@@ -126,6 +126,15 @@ export JJAMTONG_EVIDENCE_DSN='postgresql://evidence:synthetic-local-only@127.0.0
 
 파일은 **서버가 시작할 때 한 번** 읽고 허용 항목만 메모리에 보관한다. 파일이 바뀌어도 자동으로 다시 읽지 않는다. Trace는 이 단계에서 DB에 저장하지 않는다. `Ctrl+C`로 서버를 종료하며 DB나 다른 컨테이너를 정리하지 않는다.
 
+이미 [Trace 수집 도구](../trace_ingest/README.md)로 PostgreSQL에 저장한 실행 기록은 수집 경로 식별자 `source_id`로 선택한다. 이 방식에서는 Trace 목록과 상세를 조회할 때마다 DB를 읽는다.
+
+```sh
+.local/storage-lab/venv/bin/python -m tools.evidence_web \
+  --tenant "$TENANT" --trace-source-id "$SOURCE_ID" --port 28744
+```
+
+브라우저에서 해당 분석본을 고르고 `Trace` 탭을 연다. `실행 기록 새로고침`은 선택한 분석 ID와 해시에 연결된 저장 기록을 다시 조회한다. DB에 새 기록을 넣는 작업은 별도로 실행해야 한다. 마지막 수집 시각과 부분 수집 상태를 함께 표시하며 앱의 지속 수집이나 화면 자동 갱신을 뜻하지 않는다. `--trace-source-id`와 시작 파일 옵션은 함께 사용하지 않는다.
+
 ## 기존 제품 화면 재사용
 
 실제 조회 화면은 기존 JJAM-TONG 프로토타입 HTML의 밝은 화면과 왼쪽 메뉴를 재사용한다. 빌드를 선택하면 선택 영역이 접히며 `변경`에서 다시 열 수 있다. 다른 메뉴를 보고 서비스 분석으로 돌아와도 선택한 빌드·메서드·조회 결과를 유지한다.
@@ -178,7 +187,7 @@ node --check tools/evidence_web/static/app.js
 
 실제 PostgreSQL 시험은 DSN을 명시해야 실행한다. 브라우저 QA(Quality Assurance, 품질 검증)와 실제 Boot 근거의 연결은 [로컬 화면 검증](../../docs/experiments/LOCAL-EVIDENCE-WORKSPACE.md)에 기록한다. 저장된 자유 형식의 진단·출처 설명은 브라우저에 그대로 보내지 않고 정해진 설명과 원본 한계 항목 수만 전달한다. 시작·종료 시간이 없거나 역전된 실행 구간은 시간값을 제거하고 부분 결과로 표시한다.
 
-조직 라벨은 조회 범위이며 사용자 인증·인가가 아니다. HTTP 서버는 개발용이며 운영 인터넷 공개·프록시 배포·기업용 접근 통제를 지원하지 않는다. 정적 분석본은 목록을 새로고침해 확인하고 Trace는 시작 파일의 고정 캡처를 사용한다. 지속 수집·실시간 화면 갱신·전체 MSA 타임라인과는 구분한다.
+조직 라벨은 조회 범위이며 사용자 인증·인가가 아니다. HTTP 서버는 개발용이며 운영 인터넷 공개·프록시 배포·기업용 접근 통제를 지원하지 않는다. 정적 분석본은 목록을 새로고침해 확인한다. Trace는 서버 설정에 따라 시작 파일의 고정 캡처 또는 지정한 수집 경로의 DB 기록을 읽는다. 저장된 Trace를 읽는 `--trace-source-id`는 주 DB 단독 조회에서만 사용할 수 있다. 전체 MSA 타임라인의 수집·조합은 별도 검증 대상이다.
 
 [조직별 읽기 역할](../evidence_store/README.md#조직별-읽기-역할)을 쓸 때 PostgreSQL이 권한 거절을 명시하면 HTTP 403과 `ACCESS_DENIED`를 반환한다. 연결 실패의 원인을 구분할 수 없으면 503을 유지한다.
 
@@ -973,3 +982,82 @@ past = compare_analysis_runs(identity, history_rows, organization="lab",
 `matched`는 식별 정보가 일치하는 실행 구간을 찾았다는 뜻이다. 다른 빌드만 확인되면 `mismatch`, 연결을 판단할 수 없으면 `unresolved`다. 일치한 구간 외에 불일치나 거부된 기록, 시간 충돌이 있으면 `partial`이다. 추적별 시작·종료 시각은 일치한 구간의 범위다. 이 결과만으로 요청 전체의 소요 시간이나 실제 배포, 지연 원인을 확정할 수 없다.
 
 워크로드를 따로 조회할 때는 `query_workload_page(..., source_resources={("inventory", ("vm", "west", "batch", "1")), ("watch", ("vm", "west", "batch", "2"))})`처럼 출처와 전체 자원 식별자를 쌍으로 지정한다. 이 예에서는 같은 이름의 가상 머신 중 inventory가 기록한 1세대와 watch가 기록한 2세대만 선택한다. 다른 조건과 함께 적용한 뒤 페이지를 나눈다. 쌍을 바꾸면 첫 페이지부터 다시 조회한다.
+
+## 별도 로컬 이력 HTTP 조회
+
+`history_main`은 호스트가 명시한 catalog/history/analysis 세 파일을 시작 시 한 번 고정하는 별도
+loopback listener다. PostgreSQL workspace 서버와 기존 서비스 분석 화면은 이 경로를 사용하지
+않는다. `current`나 저장소 이름으로 버전을 추정하지 않으며, 파일을 바꿨다면 새 설정으로 다시
+시작해야 한다. #171의 인수 검증에는 #174의 제한 상태 전파 수정도 포함한다.
+
+기존 개발용 Python 환경에서 실행한다. 이 실행만을 위해 새 의존성을 설치하지 않는다.
+
+```sh
+python3 -m tools.evidence_web.history_main --manifest /absolute/path/history-host.json --port 28760
+```
+
+manifest는 다음 형태다. SHA 자리에는 발행자가 고정한 실제 파일 바이트의 SHA-256을 넣는다.
+`<64 lowercase hex characters>`는 설명용 자리이므로 그대로 실행할 수 없다.
+
+```json
+{
+  "schema": "jjamtong.local-history-http-manifest.v1",
+  "scope": {"tenantId": "tenant-example", "authorizationContextRef": "host-local-scope"},
+  "snapshots": {
+    "catalog": {"path": "registry/catalog.json", "snapshotId": "catalog-example", "sha256": "<64 lowercase hex characters>"},
+    "history": {"path": "versions/history.json", "snapshotId": "history-example", "sha256": "<64 lowercase hex characters>"},
+    "analysis": {"path": "versions/analysis.json", "snapshotId": "analysis-example", "sha256": "<64 lowercase hex characters>"}
+  }
+}
+```
+
+manifest는 64 KiB, 각 snapshot은 4 MiB 이하다. snapshot 경로는 manifest 부모 아래의 상대
+경로이며, symlink·비정규 파일·경로 탈출·크기 초과·읽는 중 파일 변경은 거절한다. Unix의 no-follow·
+directory FD·nonblocking open 기능이 필요하다. 필요한 기능이나 schema/ID/SHA/tenant 검증이
+실패하면 listener를 시작하지 않는다. 이것은 로컬 고정 파일 reader이며 네트워크 파일 시스템의
+원자성이나 운영 HA를 보장하지 않는다. HA는 장애에도 서비스를 유지하는 고가용성을 뜻한다.
+
+| GET 경로 | 읽는 근거 |
+| --- | --- |
+| `/api/history/changes/{changeId}/builds` | 선택한 변경에 연결된 빌드·산출물 |
+| `/api/history/builds/{buildId}/analyses` | 선택한 빌드의 독립 분석 실행 |
+| `/api/history/traces/{traceRef}` | 정확한 빌드·분석본과 일치하는 Trace 참조 |
+
+필수 query는 `authorizationContextRef`와 `catalogSnapshot/historySnapshot/analysisSnapshot`
+각각의 `.snapshotId`, `.digestSha256`, `.tenantId`다. 호스트의 ref 문자열은 인증 자격증명이 아니다.
+선택 필드는 `pageSize`(기본 25, 1~100), `sort`(`id:asc`만), `cursor`, `filter`(JSON 객체 문자열)다.
+filter는 생략하거나 `{}`만 지원하고 다른 객체는 비성공으로 반환한다. 같은 cursor를 다시 읽을
+때도 동일한 snapshot·범위·페이지 설정을 보낸다. 만료를 첫 페이지나 최신 결과로 대체하지 않는다.
+
+```python
+import json
+from urllib.parse import urlencode
+from urllib.request import urlopen
+
+# 신뢰하는 호출자가 선택한 같은 manifest를 읽는 합성 로컬 예시다.
+with open("/absolute/path/history-host.json", encoding="utf-8") as stream:
+    manifest = json.load(stream)
+query = {"authorizationContextRef": manifest["scope"]["authorizationContextRef"], "pageSize": 1}
+for kind, snapshot in manifest["snapshots"].items():
+    prefix = kind + "Snapshot."
+    query[prefix + "snapshotId"] = snapshot["snapshotId"]
+    query[prefix + "digestSha256"] = snapshot["sha256"]
+    query[prefix + "tenantId"] = manifest["scope"]["tenantId"]
+url = "http://127.0.0.1:28760/api/history/changes/change-example/builds?" + urlencode(query)
+with urlopen(url, timeout=5) as response:
+    result = json.load(response)
+```
+
+`change-example`도 선택한 history 파일의 실제 ID로 바꾼다. 필드 누락·중복·알 수 없는 필드·잘못된
+URL/encoding·전송 타입은 HTTP 400, 없는 경로는 404다. 문법이 맞는 요청의 미수집·없는 대상·
+버전/범위 불일치·cursor/예산 거절은 HTTP 200의 `status.state/reasons`로 읽는다. 200만으로 데이터
+조회 성공을 판단하지 않는다. Host/Origin/cross-site는 403, POST/PUT/PATCH/DELETE/OPTIONS/HEAD는 405, 응답 상한은
+413, 동시 연결 상한은 503이다. 기존 no-store·nosniff·same-origin 정책과 응답 4 MiB·동시 연결
+8개 상한을 유지한다. 원본·로컬 경로·설정 scope ref·예외 문자열을 오류 body에 넣지 않는다.
+
+최소 공개 record의 필드와 wire 상한은 [서비스 이력 조회 계약](../../docs/contracts/SERVICE-HISTORY-QUERY.md#로컬-http의-최소-전송-계약)을
+따른다. 지원하지 않는 확장은 `UNSUPPORTED_HISTORY_HTTP_RECORD`로 시작 전에 거절한다.
+record별 출처·시각·확장 정보는 [#173](https://github.com/DDINGJOO/JJAM-TONG/issues/173)에 남아
+있으며, 원본을 지운 성공 응답으로 대신하지 않는다. 서비스 목록·변경 목록·analysis 상세·이력 UI·
+원격 PR 수집·조직 인증/인가·영속/서버 간 공유 cursor도 후속 구현이다. 합성 로컬 검증은 기업 환경의
+수용량을 증명하지 않는다.

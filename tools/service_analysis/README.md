@@ -4,6 +4,8 @@
 
 ## 실행
 
+루트·중첩·복수 소스 루트를 명시하고 선택한 빌드 근거까지 연결하려면 [공통 프로젝트 입력](../../docs/requirements/PROJECT-ANALYSIS.md)을 사용한다. 아래 `collect` 명령은 소스 수집을 직접 실행하는 경로다.
+
 기존 [Java 분석 도구](../java-call-analysis/README.md)의 캐시된 JavaParser 의존성과 JDK 21을 사용한다. 조회 서버는 기존 [근거 화면](../evidence_web/README.md)의 Python 환경을 재사용한다. 대상 앱이나 Gradle을 실행하지 않는다.
 
 ```sh
@@ -18,9 +20,128 @@ python3 -m tools.service_analysis.collect \
   --port 28742
 ```
 
-`http://127.0.0.1:28742/service-analysis`에서 읽는다. 기존 서버와 데이터를 바꾸지 않는다. 서버는 시작할 때 분석본 하나를 메모리에 올린다. Git 변경이나 파일 변경을 자동으로 재수집하지 않으므로 다른 분석본을 열려면 수집한 뒤 이 서버를 다시 실행한다. 이 경로의 저장 형태는 로컬 JSON이며 기존 PostgreSQL의 빌드 근거를 대체하지 않는다.
+기본 입력은 소스 AST와 JDK reflection뿐이다. 합성 비교에서만 정확히 지정한 의존성 JAR을 추가할 수 있으며, 자동 탐색·빌드·다운로드는 하지 않는다.
 
-실제 프로젝트의 입력·결과·캡처는 Git에서 제외한 `.local/`에 보존한다. 소스 루트 `src/main/java`를 탐색하며 설정·비밀번호·요청 인수·반환 본문을 수집하지 않는다.
+```sh
+python3 -m tools.service_analysis.collect \
+  --source /path/to/synthetic-project \
+  --output .local/service-page/private/with-dependency.json \
+  --java-home /path/to/jdk-21 \
+  --classpath-jar /exact/synthetic-dependency.jar
+```
+
+`--classpath-jar`는 최대 8개, JAR 하나당 32 MiB와 전체 64 MiB로 제한한다. 일반 파일이 아니거나 누락·중복·크기 초과인 입력은 거부한다. 수집 전후에 바이트 수와 SHA-256을 다시 확인하므로 변경된 JAR은 원자 발행 전에 거부한다. 결과에는 경로나 타입 이름 대신 `explicit-jar`·바이트 수·SHA-256만 provenance로 남긴다. 이는 해당 JAR이 대상 소스·빌드·배포와 일치한다는 증거가 아니다.
+
+`http://127.0.0.1:28742/service-analysis`에서 읽는다. 기존 서버와 데이터를 바꾸지 않는다. `--snapshot`으로 실행한 서버는 시작할 때 분석본 하나를 메모리에 올린다. 이 모드에서 다른 분석본을 열려면 수집한 뒤 서버를 다시 실행한다. 재시작 없이 교체하는 `--workspace-pointer` 모드는 마지막 절을 따른다. 이 경로의 저장 형태는 로컬 JSON이며 기존 PostgreSQL의 빌드 근거를 대체하지 않는다.
+
+실제 프로젝트의 입력·결과·캡처는 Git에서 제외한 `.local/`에 보존한다. 기본 모드는 `src/main/java`를 탐색하고 `--module-layout`은 명시한 소스 루트만 선택한다. 설정·비밀번호·요청 인수·반환 본문은 수집하지 않는다.
+
+### 직접 수집의 자원 예산
+
+[#128](https://github.com/DDINGJOO/JJAM-TONG/issues/128)은 직접 수집에도 아래 기본 상한을 적용한다. 값은 양의 정수이며, 바이트 수가 상한과 같으면 허용한다. 선택한 Java 파일만 세며 다른 소스 루트와 제외 디렉터리는 합산하지 않는다.
+
+| 옵션 | 기본 상한 |
+| --- | ---: |
+| `--max-source-files` | 20,000개 |
+| `--max-source-file-bytes` | 파일당 10 MiB |
+| `--max-source-bytes` | 전체 128 MiB |
+| `--max-output-bytes` | 직렬화한 결과 64 MiB |
+
+입력 초과는 컴파일러와 분석 JVM을 실행하기 전에 거절한다. Java는 UTF-8 결과를 쓰는 중 바이트 상한을 적용하고, launcher도 JSON을 읽기 전과 메타데이터를 추가한 뒤에 검사한다. 실패·시간 초과·수집 중 입력 변경은 기존 결과를 교체하지 않으며 임시 파일을 정리한다. 예산 설정은 출처 정보와 비교 정책 해시에 포함하므로 다른 예산의 분석을 같은 정책으로 간주하지 않는다.
+
+[#130](https://github.com/DDINGJOO/JJAM-TONG/issues/130)의 제한된 증분은 사전 검사 뒤 선택한 Java 바이트를 전용 staging 디렉터리에 복사하고, 분석기는 그 복사본만 읽게 한다. 발행한 `provenance.inputCapture`에는 상대 경로와 캡처한 바이트의 SHA-256을 묶은 manifest(입력 목록)의 해시, 항목 수와 전체 바이트가 남는다. 따라서 수집 도중 원본 파일이 바뀌어도 그 실행의 분석 입력은 바뀌지 않으며, 같은 크기의 다른 바이트는 다른 manifest로 구분한다. 이것은 원본 저장소의 Git revision·신뢰성이나 실행 환경의 격리를 증명하지 않는다.
+
+이 캡처는 운영체제 격리나 전체 입력 동결이 아니다. 탐색·캡처 전에 생기는 경쟁, AST를 메모리에 보관하는 비용, 프로세스의 RSS·CPU·임시 디스크·동시 실행 예산, timeout/kill/restart 경합은 계속 #130의 미완료 검증 범위다. `-Xmx2g`는 JVM 힙 설정이며 프로세스 전체 메모리의 상한이 아니다. 공통 프로젝트 입력의 기존 모듈 수·소스 루트 제한과 이 직접 수집의 예산도 구분한다.
+
+[#140](https://github.com/DDINGJOO/JJAM-TONG/issues/140)은 이 복사 과정에서 비어 있는 선택 소스 루트가 사라지는 회귀를 수정한다. 검증한 루트의 상대 디렉터리 구조를 보존하므로, 같은 모듈의 다른 루트에 Java 소스가 있으면 빈 선택 루트를 함께 둘 수 있다. 모듈 전체에 소스가 없으면 기존 `module-source-unavailable` 판정을 유지한다.
+
+## 변경된 코드에서 관련 API 찾기
+
+같은 저장소를 같은 수집 정책으로 분석한 두 스냅샷을 비교한다. `--baseline`에 이전 스냅샷을 지정하면 API의 추가·수정·삭제와 하위 메서드 변경의 정적 영향 후보를 함께 조회한다.
+
+```sh
+.local/storage-lab/venv/bin/python -m tools.service_analysis \
+  --snapshot .local/service-page/current.json \
+  --baseline .local/service-page/baseline.json \
+  --port 28743
+```
+
+`/service-analysis`의 `변경 영향` 필터에서 `변경·영향 API`를 선택한다. API를 누르면 선택한 버전의 호출 후보와 변경 영향 근거를 확인한다. 삭제된 API는 이전 스냅샷에서 조회한다. 같은 Git revision이라도 작업 중인 소스가 다를 수 있으므로 소스 해시를 함께 확인한다.
+
+에이전트는 `GET /api/service/comparison`으로 비교 상태를 확인하고, `GET /api/service/endpoints?impact=changed`로 후보 목록을 읽는다. 각 항목의 `snapshotVersion`과 근거의 `snapshotVersion`을 유지해 `/api/service/method`와 `/api/service/graph`의 `version`에 전달한다. `current`는 현재 스냅샷, `baseline`은 이전 스냅샷이다. `impactEvidence.methodIds`는 해당 버전에서 API 진입 메서드부터 변경 선언까지 이어지는 호출 후보 경로다.
+
+메서드의 정규화된 선언을 해시로 비교하고, 이전·현재 그래프에서 호출자를 역으로 탐색한다. 화면의 private 표시와 그래프 깊이는 영향 계산을 바꾸지 않는다. 파싱 실패나 비교에 필요한 정보가 부족하면 부분 결과 또는 판정 불가로 남긴다. 기준선이 없으면 현재 스냅샷만 탐색한다. 필드·상수 변경의 사용 관계, 프록시·리플렉션 등 동적 호출과 서비스 간 전파는 이 비교로 확정하지 않는다. 소스 변경은 수집을 다시 실행해야 반영한다. 수집기 자체에는 Git 감시가 없으며, 마지막 절의 별도 로컬 파이프라인이 감지와 재수집을 연결한다.
+
+시나리오와 재현 결과는 [코드 변경과 API 영향 검증](../../docs/experiments/API-CHANGE-IMPACT.md)에 기록한다.
+
+## 클래스와 같은 빌드의 Trace 찾기
+
+`클래스` 탭은 수집된 메서드가 있는 클래스를 모듈별로 보여준다. 클래스를 선택하면 해당 모듈과 클래스의 메서드를 찾는다. 전체 Java 타입 목록이나 생성된 메서드의 완전한 목록은 아니다. `GET /api/service/classes`는 `version`, `module`, `q`, `limit`, `offset`을, 메서드 목록은 여기에 정확한 `class_name` 필터를 지원한다.
+
+선택적으로 `--runtime-config /path/to/bindings.json`을 전달하면 기존 PostgreSQL의 실행 기록과 연결한다. 이 경우 기존 근거 저장 환경의 `JJAMTONG_EVIDENCE_DSN`도 필요하다. 설정·API 계약과 검증 결과는 [소스와 실행 기록 연결](../../docs/experiments/API-TRACE-LINK.md)에 기록한다.
+
+런타임 Trace를 조회할 때 서버는 소스·빌드 산출물·불변 분석 색인의 일치 여부를 먼저 확인한다. 연결된 API의 Trace 목록도 **핸들러 실행 후보**다. 이 절에서 재조회한 이전 저장 기록에는 HTTP 경로가 없으므로 해당 URL의 직접 관측으로 표현하지 않는다. 오버로드가 구분되지 않으면 후보를 유지하며, 빈 목록은 미실행의 증거가 아니다. 저장한 부분 수집 상태와 수집 신선도를 함께 읽어야 한다. 설정이 없거나 빌드가 다르면 연결하지 않는다. 이 기능은 지속 수집이나 모든 관측 신호의 저장소 채택을 뜻하지 않는다.
+
+## API 표시 범위와 수집 상태
+
+`--api-presentation /path/to/api-presentation.json`으로 운영자가 선언한 API 역할을 표시한다.
+`jjamtong.api-presentation.v1` 형식의 `endpoints` 배열에 `endpointId` 또는 정확한
+`httpMethod`·`path`, `role`, `provenance.source`를 지정한다. 역할은 `business`,
+`management`, `internal`, `unknown`이며, 설정이 없으면 `unknown`과 `NOT_CONFIGURED`로 남는다.
+경로의 단어나 특정 서비스 이름으로 역할을 추정하지 않는다. 파일은 시작 시 고정하며 최대
+1 MiB·4,096개 선언을 허용한다.
+
+사람 화면은 불러온 범위에서 업무 API를 먼저 보여 주고, 역할 필터를 바꿔도 선택한 상세를
+유지한다. 서버의 원본 목록·검색·페이지는 보존한다. `presentationCountsScope`는
+`RETURNED_PAGE`이며 화면의 역할 건수도 현재 불러온 항목만 센다. 다음 페이지를 아직 읽지
+않았다면 현재 필터가 비어 있어도 더 불러올 수 있다. 미설정 로그·SBOM은 수집 실패와 구분한다.
+
+`--collection-status /path/to/capture-state.json`은 명시한 로컬 수집기의
+heartbeat(수집기가 최근 응답했다는 신호)를
+`GET /api/service/collection-status`와 화면에 제공한다. 빌드 `LINKED`와 별개이며, 최근
+응답이어도 과거 수집 범위가 부분 상태일 수 있다. 지원 상태·입력 예산·재시작 검증은
+[수집 복구 기록](../../docs/experiments/TRACE-CAPTURE-RECOVERY.md)을 따른다.
+
+모듈의 `failureReason`은 마지막 단계가 `FAILED`이고 현재 모듈의 정확한
+`CONTAINER_ABSENT:<module>` 코드인 경우 `SOURCE_CONTAINER_UNAVAILABLE`를 반환한다.
+확인된 보관 상한 실패는 `RAW_RETENTION_LIMIT`, 두 원인에 해당하지 않는 실패는
+`UNCLASSIFIED_FAILURE`다. 실패 단계가 아니면 `null`이며 로컬 원시 오류는 반환하지 않는다.
+heartbeat의 `health: STALE`과 `lastStatus: FAILED`는 함께 존재할 수 있으며, 과거
+`PARTIAL`·`UNVERIFIED`를 현재 응답 신선도로 해제하지 않는다.
+[실패 원인과 재기동 검증](../../docs/experiments/LOCAL-RUNTIME-RECOVERY.md)에 소비자 경계를 기록한다.
+
+`retention`은 모듈별 원시 로그 보관 상태다. 측정한 항목에 `usedBytes`, `limitBytes`,
+`remainingBytes`, `warningRemainingBytes`, `observedAt`을 제공한다. `status`는 남은 용량이
+`warningRemainingBytes`보다 크면 `AVAILABLE`, 그 이하의 양수이면 `NEAR_LIMIT`, 0이면
+`AT_LIMIT`다. 현재 캡처기는 Docker 로그의 최대 읽기 예산을 경고 기준으로 기록한다. 측정하지
+못했거나 이전 상태 파일에 필드가 없으면 `UNKNOWN`을 반환한다. 실제 쓰기 거부는
+`lastStatus`와 `failureReason`에서 확인한다. 예를 들어 여유가 1바이트여도 그보다 큰 쓰기는
+거부한다. [보관 한도 검증](../../docs/experiments/LOCAL-CAPTURE-RETENTION-SUPERVISION.md)
+
+`--trace-integrity-config /path/to/registry.json`은 명시한 입력 대조 보고서를 시작 시
+고정한다. 레지스트리의 `schema`는 `jjamtong.trace-integrity-registry.v1`이며,
+`reports`에는 `id`·`path`·`sha256`을 지정한다. 상대 경로는 레지스트리 파일의
+디렉터리를 기준으로 한다. 보고서 변경을 반영하려면 서버를 다시 시작한다.
+
+`GET /api/service/trace-integrity`에는 `runtime-trace`와 같은 `endpoint_id` 또는
+`method_id`, `version`, `match`, `trace_id`를 전달한다. 지속 교체 모드의
+`workspace_generation`도 유지한다. 기존 실행 연결 검증으로 확인한
+테넌트·수집원·분석본·Trace ID에 정확히 맞는 v2 보고서만 조회한다. 호출자가 경로나
+테넌트를 지정할 수 없고, v1의 일부 예시로 특정 Trace의 전체 차이를 추정하지 않는다.
+사람 화면에서는 저장 Trace의 상세 안에서 같은 결과를 읽는다.
+
+보고서 가용 상태와 입력 대조 결과는 구분한다. 보고서가 없다는 응답은 입력 일치를
+뜻하지 않으며, 차이를 발견해도 원본과 DB를 수정하거나 후보 입력을 자동 채택하지
+않는다. 조회 계약·자원 예산은 [ADR 0016](../../docs/decisions/0016-trace-integrity-query.md),
+검증 결과는 [Trace 무결성 보고서 조회](../../docs/experiments/TRACE-INTEGRITY-QUERY.md)에 남긴다.
+
+`--federation-config /path/to/federation.json`으로 등록한 여러 서비스의 정확한 버전을
+한 Trace에서 조회할 수 있다. 기존 `runtime-trace`에 `federation`이 추가되고,
+`federated-trace`, `federated-method`, `federated-graph` 경로를 제공한다. 서비스별 최대
+100 spans·전체 400 spans를 조회하며, 호출자가 소스 경로나 tenant를 바꿀 수 없다.
+등록 형식·원본 선택 재검증·오버로드와 미지원 경계는
+[다중 서비스 Trace 계약](../../docs/contracts/RUNTIME-FEDERATION.md)에 기록한다. 이 목록은
+로컬 운영자의 명시적 설정이며 운영용 사용자 인증·인가를 대신하지 않는다.
 
 ### 화면과 조회 서버의 버전 호환성
 
@@ -32,9 +153,31 @@ python3 -m tools.service_analysis.collect \
 
 ## 수집한 원본과 화면 표시
 
+### 앱 실행 지점의 소스 후보
+
+[#124](https://github.com/DDINGJOO/JJAM-TONG/issues/124)의 독립 정답표와 [#125](https://github.com/DDINGJOO/JJAM-TONG/issues/125)의 수집기는 `SpringApplication.run()`의 직접 정적 호출을 소스 후보로 보존한다. 명시한 모듈·소스 루트에서 AST를 재사용하며 대상 빌드를 실행하지 않는다. 완전한 타입 경로, 정확한 타입 import, 정확한 static import의 근거를 구분한다. 이름 충돌과 지원 범위를 벗어난 호출 형식은 확정 후보로 승격하지 않는다.
+
+[#129](https://github.com/DDINGJOO/JJAM-TONG/issues/129)의 `spring-static-run.v2`는 두 정적 호출 형태를 구분한다. 클래스 리터럴(`App.class`) 뒤에는 인수를 생략하거나 `String` 가변 인수를 전달할 수 있다. `String[]`은 유일한 후속 인수로 전달할 때만 허용한다. 여러 시작 클래스를 담은 `Class<?>[]` 형태에는 정확히 하나의 `String[]` 인수가 필요하다. 배열과 인수의 타입 근거가 부족하면 미해결로 남긴다. 인라인 배열의 초기값은 선택한 소스에서 유일하게 해석되는 클래스 리터럴로 제한한다. 외부·JDK 타입만 담은 인라인 배열은 미해결로 남길 수 있다. 타입이 정해진 배열 인수의 수용은 실제 배열 내용이나 기동 앱을 확인했다는 뜻이 아니다. 이 구분은 [Spring 정적 API](https://docs.spring.io/spring-boot/docs/3.0.0/api/org/springframework/boot/SpringApplication.html)와 [Java 메서드 호출 규칙](https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.12)을 따른다. 대상 프로젝트의 의존성이나 실제 기동을 확인한 것은 아니다.
+
+이전 `spring-static-run.v1` 분석본은 두 인수만 지원한 당시 정책으로 조회한다. 새로 수집한 결과와 묵시적으로 같은 정책으로 바꾸지 않는다. 초기화 코드와 람다 본문에는 호출 메서드를 만들어 붙이지 않으며, 현재 소유 모델 밖의 위치는 `UNSUPPORTED`와 `NO_CALLABLE_OWNER`로 보존한다. 이름 가림과 해석하지 못한 상속은 확정 근거로 쓰지 않는다.
+
+화면의 **앱 실행 지점의 소스 후보**를 열면 선택한 스냅샷·모듈에서 조회한다. API 탭은 기본 탐색으로 유지하며 검색어는 이 후보 목록에 적용하지 않는다. 앱 후보를 API에 연결하거나 `main → Controller` 호출을 만들지 않는다.
+
+에이전트는 `GET /api/service/applications?version=current&module=orders-http&limit=25&offset=0`을 사용한다. `version`은 `current` 또는 `baseline`, `limit`은 1~100이다. 모듈 필터를 생략하면 전체 모듈을 조회한다. 응답은 `snapshotVersion`·`sourceIdentity`·`availability`·`items`·`total`·`hasMore`·`statusCounts`·한계를 보존한다. 상태별 건수는 선택한 모듈의 전체 결과 기준이며 페이지를 바꾸어도 같은 분모를 유지한다. 지속 교체 모드에서는 기존 `workspace_generation` 계약도 적용한다.
+
+| `availability` | 해석 |
+| --- | --- |
+| `CANDIDATES_ONLY` | 지원하는 소스 구문의 후보다. 실제 기동·API 등록·요청 실행은 확인하지 않았다. 0건도 앱 전체의 부재를 뜻하지 않는다. |
+| `PARTIAL` | 분석본에 파싱 실패 또는 미해결·미지원 위치가 있다. 선택한 모듈의 결과만으로 전체를 확정하지 않는다. |
+| `NOT_COLLECTED` | 예전 분석본에 선택 필드가 없다. `total`은 `null`이며 후보 0건과 구분한다. |
+| `INVALID` | 수집 필드나 소유 메서드의 대응이 유효하지 않다. 성공 또는 앱 부재로 바꾸지 않는다. |
+
+각 위치는 모듈·클래스·알려진 소유 메서드·상대 경로·행/열·결정적 ID와 사유를 가진다. 호출 인수·문자열·소스 본문을 이 기록에 넣지 않는다. 인스턴스 `run`, Builder, 서블릿 초기화, Kotlin, 래퍼·동적 평가는 추가 구현·검증 대상이다. 평가된 빌드 모델 연결 [#122](https://github.com/DDINGJOO/JJAM-TONG/issues/122)와 전체 혼합 전략 비교 [#123](https://github.com/DDINGJOO/JJAM-TONG/issues/123)는 계속 진행한다.
+
 | 기능 | 의미 |
 | --- | --- |
 | API 탐색 | 지원하는 HTTP 매핑 선언과 진입 메서드를 연결한다. 경로·HTTP 메서드·컨트롤러·모듈로 검색한다. |
+| 클래스 탐색 | 수집한 메서드가 있는 클래스만 모듈별로 조회한다. 전체 타입 목록으로 해석하지 않는다. |
 | 메서드 탐색 | 소스 선언을 보존하고 기본 목록에서 생성자·단순 접근자·고립된 비 API 선언을 숨긴다. 전체 보기로 복원한다. 호출 후보가 없는 API는 유지한다. |
 | private 선언 표시 | Java `private` 선언의 화면 표시만 전환하며 플랫폼의 조회 권한은 바꾸지 않는다. [#167](https://github.com/DDINGJOO/JJAM-TONG/issues/167)에서는 숨긴 선언을 경유하는 정적 후보 관계를 짧은 점선으로 표시한다. 호출 위치 목록에서 경유 경로 하나와 각 호출의 조건을 확인한다. private 메서드 보기를 켜면 조회 범위에 포함된 원래 후보를 다시 볼 수 있다. |
 | 호출 후보 | 깊이·노드·연결 수를 제한해 조회한다. 표시 상한에 따른 생략을 알린다. |
@@ -58,12 +201,34 @@ python3 -m tools.service_analysis.collect \
 
 Repository 선언까지 해석한 관계와 실제 DB 접근은 별개다. Spring Data의 생성 구현이나 상속한 외부 메서드, Lombok 생성 코드를 소스 분석으로 완전히 확보했다고 주장하지 않는다. SDK를 필수로 도입하지 않으며 실제 등록 라우트·실행 증거·정확한 빌드와의 결합은 별도 검증 대상이다.
 
+호출 위치에는 기존 `resolution`과 별도로 고정된 `resolutionReason`을 남기고, `metrics.resolutionReasonCounts`는 같은 호출 위치 단위로 합산한다. 가능한 값은 `SOURCE_DECLARATION`, `EXTERNAL_DECLARATION`, `DEFERRED_LAMBDA`, `AMBIGUOUS_SOURCE_DECLARATION`, `SOURCE_DECLARATION_NOT_INDEXED`, `UNRESOLVED_SYMBOL`, `UNSUPPORTED_RESOLUTION`, `ANALYZER_EXCEPTION`이다. 마지막 세 값은 해석 결과의 분류일 뿐, 누락 classpath·생성 코드·분석기 결함 등 근본 원인을 확정하지 않는다. 예외 메시지·스택·비공개 타입 이름은 저장하지 않는다. 이 필드가 없는 이전 스냅샷의 원인 집계는 `not-collected`이며, 0이나 해결됨으로 해석하지 않는다.
+
+## 같은 빌드의 로그 메타데이터와 SBOM
+
+[#153](https://github.com/DDINGJOO/JJAM-TONG/issues/153)은 선택한 API·메서드의 정확한 빌드에
+명시한 파일 입력을 연결한다. `--evidence-inputs-config /path/to/inputs.json`을 기존 실행 옵션에
+추가한다. [입력 설정과 조회 계약](../../docs/requirements/SERVICE-EVIDENCE-INPUTS.md)에
+스키마·선택자·상태를 정리했다. 새 입력 없이도 기존 소스·Trace 탐색을 사용할 수 있으며,
+추가 근거는 `NOT_CONFIGURED`로 표시한다.
+
+화면은 상태·건수를 먼저 표시하고 로그 메타데이터와 SBOM 구성요소를 펼쳐 본다.
+Trace를 열면 로그만 해당 문맥으로 좁히고 SBOM은 빌드 범위로 유지한다. 에이전트는
+`/api/service/evidence-inputs`에서 같은 선택과 범위·사유를 읽는다. 로그 본문·임의 속성은
+제외하며, 부분 수집과 입력 불일치를 정상 또는 미실행으로 바꾸지 않는다.
+설정·참조 파일은 서버 시작 시 읽어 고정한다. 새 분석의 ref와 다르면 연결하지 않으므로
+자동 수집·자동 재발행의 완료로 해석하지 않는다.
+
 ## 검증
 
 ```sh
 .local/storage-lab/venv/bin/python -m unittest \
   tools.service_analysis.test_workspace \
   tools.service_analysis.test_collector_contract \
+  tools.service_analysis.test_resolution_causes \
+  tools.service_analysis.test_runtime \
+  tools.service_analysis.test_evidence_inputs \
+  tools.service_analysis.test_evidence_inputs_edges \
+  tools.trace_ingest.test_ingest \
   tools.evidence_web.test_workspace -v
 node tools/evidence_web/test_graph_view.cjs
 node --test tools/evidence_web/test_method_search_view.cjs
@@ -83,3 +248,13 @@ node --check tools/evidence_web/static/prototype.js
 | 스냅샷 크기 | 2,695,138바이트 | 2,763,911바이트 |
 
 이 표는 중복 매핑 처리를 포함한 변경본의 측정이다. 앞선 위치 보존 변경본에서도 같은 입력을 각각 세 번 실행했다. 당시 경과 시간 중앙값은 0.603초에서 0.605초로, 최대 상주 메모리 중앙값은 289.19 MiB에서 269.88 MiB로 변했다. 두 차례의 측정에서 메모리 변화 방향이 달랐다. 이 수치는 단일 합성 입력과 로컬 실행의 관측값이다. 보존한 토큰의 힙 사용량은 별도로 측정하지 않았다.
+
+## 불변 분석의 지속 교체
+
+`--workspace-pointer`는 소스·기준선·실행 연결을 함께 게시한 세대를 읽는다. v1은 시작 옵션의 추가 입력 설정을 고정하고, v2는 포인터가 추가 근거 설정과 원시 입력도 함께 소유한다. v2 발행 예와 경로·예산·실패 계약은 [서비스 작업공간 v2 발행](../../docs/requirements/SERVICE-WORKSPACE-PUBLICATION.md)을 따른다. `/api/service/pipeline-status`로 현재 세대와 `CURRENT` 또는 `STALE`을 확인하고, 조회의 `workspace_generation`으로 선택한 세대를 고정한다. 이전 세대를 고정한 요청은 교체 뒤 HTTP 409으로 거부한다. API의 `match=route`는 직접 저장한 SERVER HTTP 메서드·경로로 조회하고 `match=handler`는 핸들러 실행 후보로 조회한다. [실행·수집·화면의 연결 예](../../docs/experiments/CONTINUOUS-API-TRACE.md)를 따른다.
+
+## 서비스·저장소 카탈로그의 로컬 읽기
+
+`catalog.py`는 고정한 JSON 바이트·스냅샷 ID·SHA-256·테넌트 범위에서 명시 서비스/저장소 ID 관계만 읽는다. 스냅샷·내부 매핑은 불변이고 반환 결과는 분리된 복사본이다. `catalog_cli.py`는 같은 reader의 JSON·사람용 출력을 제공한다. [입력·출처·상태·예산·실행 예제](../../docs/contracts/SERVICE-REPOSITORY-CATALOG.md)와 [합성 입력](../../specs/examples/service-repository-catalog-v1.json)을 참고한다.
+
+이 기능은 독립된 로컬 reader이며 현재 `/service-analysis` 화면의 데이터 경로를 바꾸지 않는다. 전체 서비스 목록·변경·빌드 이력 API/화면과 조직 인가·자동 온보딩은 후속 구현이다.

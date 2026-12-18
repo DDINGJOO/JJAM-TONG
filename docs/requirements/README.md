@@ -8,25 +8,41 @@
 
 [빌드 명세·기준선 비교](BUILD-INVENTORY.md)와 [14-build-inventory.feature](../../specs/features/14-build-inventory.feature)의 `BDD-BLD-001~006`은 #65의 하위 작업 #78을 다룬다. 발견 후보·파일 검증·선언 의존 관계 비교를 구분하며, 실제 실행과 과거 정답표의 전체 구현은 별도다.
 
+[공통 프로젝트 분석 입력](PROJECT-ANALYSIS.md)은 논리 모듈과 실제 소스 경로를 분리한다. 현재는 호출자가 명시한 입력의 수집·빌드 연결·실행 검증을 #118·#119·#121에서 추적한다. Gradle 평가 결과를 통한 자동 입력 생산은 #122에서 남은 작업으로 다룬다.
+
+[SBOM·소프트웨어 공급망 요구](SBOM.md)와 [15-sbom.feature](../../specs/features/15-sbom.feature)의 `BDD-SBOM-001~006`도 전체 구현 범위다. 보안 스토리 #27과 첫 로컬 입력 작업 #143에 연결하며, 구성요소 포함·실제 실행·취약점 영향의 근거를 구분한다. 아래의 초기 시나리오 집계와 별도로 추가한 명세이며 실행 수락을 뜻하지 않는다.
+
+[서비스 분석의 로그·SBOM 입력](SERVICE-EVIDENCE-INPUTS.md)과
+[16-service-evidence-inputs.feature](../../specs/features/16-service-evidence-inputs.feature)는
+선택한 빌드·Trace의 범위와 미설정·불일치·부분 결과를 다룬다.
+[#153](https://github.com/DDINGJOO/JJAM-TONG/issues/153)의
+[실제 로컬 검증](../experiments/SERVICE-EVIDENCE-INPUTS.md)은 이 명세 및 전체 플랫폼의 수락과 구분한다.
+
 | 스토리 | 명세 | 시나리오 ID | 구현 범위 |
 | --- | --- | --- | --- |
 | S01 메서드 관계 | [01-code-relations.feature](../../specs/features/01-code-relations.feature) | BDD-REL-001~004 | 구현 대상 |
 | S02 분석·실행 버전 | [02-version-identity.feature](../../specs/features/02-version-identity.feature) | BDD-VER-001~003 | 구현 대상 |
-| S03 자동 갱신 | [03-graph-refresh.feature](../../specs/features/03-graph-refresh.feature) | BDD-UPD-001~018 | 구현 대상 |
+| S03 자동 갱신 | [03-graph-refresh.feature](../../specs/features/03-graph-refresh.feature) | BDD-UPD-001~028 | 구현 대상 |
 | S04 에이전트 근거 조회 | [04-agent-evidence.feature](../../specs/features/04-agent-evidence.feature) | BDD-AGT-001~004 | 구현 대상 |
-| S05 SRE 분석 | [05-sre-analysis.feature](../../specs/features/05-sre-analysis.feature) | BDD-SRE-001~008 | 구현 대상 |
-| S06 인프라 문맥 | [06-infrastructure.feature](../../specs/features/06-infrastructure.feature) | BDD-INF-001~006 | 구현 대상 |
+| S05 SRE 분석 | [05-sre-analysis.feature](../../specs/features/05-sre-analysis.feature) | BDD-SRE-001~020 | 구현 대상 |
+| S06 인프라 문맥 | [06-infrastructure.feature](../../specs/features/06-infrastructure.feature) | BDD-INF-001~008 | 구현 대상 |
 | S07 자산·소유권 | [07-cmdb.feature](../../specs/features/07-cmdb.feature) | BDD-CMDB-001~003 | 구현 대상 |
 | S08 보안 상관 분석 | [08-security.feature](../../specs/features/08-security.feature) | BDD-SEC-001~003 | 구현 대상 |
 | S09 카탈로그 기반 자원 매핑 | [09-catalog-mapping.feature](../../specs/features/09-catalog-mapping.feature) | BDD-CAT-001~006 | 구현 대상 |
-| S03·S09 공통 자동 온보딩 | [10-automated-onboarding.feature](../../specs/features/10-automated-onboarding.feature) | BDD-ONB-001~010 | 구현 대상 |
+| S03·S09 공통 자동 온보딩 | [10-automated-onboarding.feature](../../specs/features/10-automated-onboarding.feature) | BDD-ONB-001~013 | 구현 대상 |
 | 전체 영역 공통 기업 운영 | [11-enterprise-operations.feature](../../specs/features/11-enterprise-operations.feature) | BDD-ENT-001~009 | 구현 대상 |
 | 전체 영역 공통 자동 확장·축소 | [12-autoscaling.feature](../../specs/features/12-autoscaling.feature) | BDD-ASC-001~009 | 구현 대상 |
 | 전체 영역 공통 식별과 시간 | [13-evidence-model.feature](../../specs/features/13-evidence-model.feature) | BDD-MDL-001~013 | 구현 대상 |
+| 전체 영역 공통 빌드 명세 | [14-build-inventory.feature](../../specs/features/14-build-inventory.feature) | BDD-BLD-001~006 | 구현 대상 |
+| S08·소프트웨어 공급망 | [15-sbom.feature](../../specs/features/15-sbom.feature) | BDD-SBOM-001~006 | 구현 대상 |
+| S05·빌드별 추가 근거 | [16-service-evidence-inputs.feature](../../specs/features/16-service-evidence-inputs.feature) | BDD-INPUT-001~009 | 구현 대상 |
+| 서비스·변경·빌드별 이력 | [17-service-history.feature](../../specs/features/17-service-history.feature) | BDD-HIST-001~012 | 구현 대상·조회 계약 제안 |
 
-[자동화 제품 기획](AUTOMATION.md)은 GitHub 기반 발견·등록·지속 갱신과 운영 자동화의 흐름, 확인한 방향·세부 제안·미결 정책을 구분한다. 온보딩 10개 시나리오는 기존 S03·S09의 명세·검증 태스크에 연결한다. 전체 명세는 13개 feature·96개 시나리오로 구성되어 있으며 실행기 없는 Draft다. 새 스토리·태스크를 중복 생성하지 않는다.
+[자동화 제품 기획](AUTOMATION.md)은 GitHub 기반 발견·등록·지속 갱신과 운영 자동화의 흐름, 확인한 방향·세부 제안·미결 정책을 구분한다. 온보딩 13개 시나리오는 기존 S03·S09의 명세·검증 태스크에 연결한다. 2026-12-18 기준 위 표의 명세는 17개 feature·156개 시나리오로 구성되어 있으며 실행기 없는 Draft다. 영어 `Scenario`와 한국어 `시나리오`를 함께 센 수치이며, 빌드 명세의 한국어 시나리오 6개를 포함한다. 새 스토리·태스크를 중복 생성하지 않는다.
 
 [수용량 검증 계획](../experiments/CAPACITY-VALIDATION.md)의 BDD-SRE-005~008은 업무 서비스의 계측 전후 수용량, 플랫폼의 수집·분석·조회와 데이터 규모, 과부하 복구와 서비스별 격리를 명세한다. T10 #19에서 목표·판정 조건을 검토하고 T25 #44의 로컬 적용 비교에 연결한다. 현재 수치 목표와 수용량 실측은 없다.
+
+BDD-SRE-009~014는 API 핸들러에서 같은 빌드의 Trace 후보로 이동하는 흐름, 같은 커밋의 다른 소스 거부, 클래스 표시 범위와 부분 수집·실패 상태를 명세한다. [연결 작업 #109](https://github.com/DDINGJOO/JJAM-TONG/issues/109)에서 실제 코드·화면의 검증 근거를 관리한다. 핸들러 실행에 기반한 후보와 HTTP 경로를 직접 관측한 실행을 구분한다.
 
 [기업 운영 요구](ENTERPRISE.md)의 BDD-ENT-001~009는 조직 격리·신원·최소 권한·기업 정책을 유지한 수용량·고가용성·실제 복원·업그레이드·감사·보존/삭제·확장 작업의 경계를 명세한다. 기존 #14/#15/#19/#26/#29/#37/#43/#44에 연결하며 세부 구조·수치 목표·운영 검증은 미결이다.
 
@@ -75,6 +91,12 @@
 
 추가로 플랫폼의 로컬·서버·클러스터 설치, 업그레이드·제거, 데이터 export/import와 스키마 호환성, 비밀·권한 설정의 이관을 논의한다. 지원 조합·앱 수정량·필요 권한·의존 인프라·자원 예산·이식 비용을 표로 정한 뒤 실제 실험으로 확인한다. 이 항목들의 세부 행동과 자동 검증 계획은 아직 미결이며, 현재 시나리오가 모든 이식 과정을 검증하는 것은 아니다. 대안은 [D06 설계 토론](../DISCUSSIONS.md#d06-이식성의-책임과-지원-범위를-어떻게-나눌-것인가)에 있다.
 
+## 코드 변경에서 영향받는 API 찾기
+
+사용자가 요청한 결과는 변경된 코드와 관련된 API를 찾는 것이다. API 경로 선언의 변경뿐 아니라 Service·Repository·보조 메서드의 변경에서 호출 후보를 역추적한다. 삭제된 호출의 영향을 놓치지 않도록 기준선과 현재 분석본의 관계를 함께 사용한다. 정적으로 연결되는 API와 실제 요청에서 실행된 API는 구분한다.
+
+[BDD-UPD-019~024](../../specs/features/03-graph-refresh.feature)는 하위 코드 변경·삭제·경로 변경·줄 이동·비교 근거 부재·표시 필터의 행동을 명세한다. 구현과 인수 근거는 [#104](https://github.com/DDINGJOO/JJAM-TONG/issues/104), 분석은 [#105](https://github.com/DDINGJOO/JJAM-TONG/issues/105), 화면은 [#106](https://github.com/DDINGJOO/JJAM-TONG/issues/106)에서 추적한다. 명세 파일 자체를 실행 테스트 통과로 집계하지 않는다. 실제 Playground 요청의 Trace 검증은 [#107](https://github.com/DDINGJOO/JJAM-TONG/issues/107)로 분리한다.
+
 ## 공통 용어와 합성 예제
 
 - **정적 후보 관계**는 분석 범위와 조건에서 가능한 호출이다. 실제 호출 증거와 구분한다.
@@ -116,3 +138,11 @@ BDD-UPD-011·012와 [#63](https://github.com/DDINGJOO/JJAM-TONG/issues/63)은 �
 ## 코드와 실행의 근거 모델
 
 [근거의 식별과 시간 모델](EVIDENCE-MODEL.md)과 [BDD-MDL-001~013](../../specs/features/13-evidence-model.feature)은 빌드·서비스·배포·자원을 구분하고 정적 후보·관측·선언·추론, 지연 수집·정정·철회·충돌·조회 제한을 명세한다. [#76](https://github.com/DDINGJOO/JJAM-TONG/issues/76)은 #65의 첫 하위 작업이다. [작은 실행 실험](../../experiments/evidence_model_lab/README.md)의 판정은 이 feature 파일을 실행한 수락 결과나 전체 도메인 수집 완료를 의미하지 않는다.
+
+BDD-UPD-025~026과 BDD-SRE-013~014는 새 분석 세대의 원자적 게시, 손상 게시의 복구, HTTP 경로 직접 관측과 열린 Trace 재확인을 명세한다. [로컬 연결 검증](../experiments/CONTINUOUS-API-TRACE.md)과 [#117](https://github.com/DDINGJOO/JJAM-TONG/issues/117)에 실제 실행 근거를 연결한다. 명세 파일은 실행된 회귀 시험과 별도로 관리한다.
+
+[서비스 이력 요구사항](SERVICE-HISTORY.md)과 [읽기 조회 계약 초안](../contracts/SERVICE-HISTORY-QUERY.md)은 서비스와 저장소의 다대다 관계, PR·커밋·정확한 빌드·재분석 및 같은 빌드 Trace의 탐색을 명세한다. BDD-HIST 12개와 [독립 합성 oracle 26개](../../specs/examples/service-history-oracle-v1.json)는 실행하지 않은 기대값이다. 첫 [로컬 서비스·저장소 읽기 계약](../contracts/SERVICE-REPOSITORY-CATALOG.md)은 [#161](https://github.com/DDINGJOO/JJAM-TONG/issues/161)에서 구현·검증하며, 전체 이력 조회와 화면은 [#162](https://github.com/DDINGJOO/JJAM-TONG/issues/162)·[#163](https://github.com/DDINGJOO/JJAM-TONG/issues/163)으로 잇는다.
+
+[소스·실행·로그·SBOM의 v2 세대 발행](SERVICE-WORKSPACE-PUBLICATION.md)은 BDD-INPUT-007~009의 한정된 행동을 [로컬 시험](../experiments/SERVICE-WORKSPACE-PUBLICATION.md)으로 확인한다. 이 결과를 전체 BDD 실행 수락이나 엔터프라이즈 수용량으로 합산하지 않는다.
+
+[Datadog 역량 참조와 근거 중심 탐색 매핑](DATADOG-CAPABILITY-MAP.md)은 #188에서 서비스 허브의 탐색 형태와 정적·실행·보안·공급망 근거의 구분을 기존 BDD에 연결한다. Datadog 채택·동등 기능·현재 구현의 근거는 아니다.

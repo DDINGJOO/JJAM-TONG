@@ -5,6 +5,8 @@ import argparse
 import json
 import os
 from pathlib import Path
+import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -51,6 +53,50 @@ def _single(args, continue_on_error=False):
         print(json.dumps(receipt.json(), sort_keys=True))
 
 
+def _pull_gradle(args):
+    from .gradle_artifact import collect_verified_gradle, fetch_gradle_source
+
+    token = os.environ.get("JJAMTONG_GITHUB_TOKEN")
+    if not token:
+        raise ValueError("JJAMTONG_GITHUB_TOKEN is required")
+    source = SourceConfig(args.repository, args.workflow, args.branch, args.tenant)
+    artifact = fetch_gradle_source(source, GitHubTransport(token), args.run_id, args.run_attempt)
+    result = collect_verified_gradle(source, artifact, args.checkout, args.java_home, args.output, args.baseline)
+    print(json.dumps(result, sort_keys=True))
+
+
+def _watch_gradle(args):
+    from .gradle_watch import GradleWatcher
+
+    token = os.environ.get("JJAMTONG_GITHUB_TOKEN")
+    if not token:
+        raise ValueError("JJAMTONG_GITHUB_TOKEN is required")
+    source = SourceConfig(args.repository, args.workflow, args.branch, args.tenant)
+    last = None
+    delay = args.interval
+    previous_handler = signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        with GradleWatcher(source, GitHubTransport(token), args.java_home, args.state_dir) as watcher:
+            while True:
+                try:
+                    outcome = watcher.poll()
+                except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                    outcome = {"status": "error", "reason": str(exc)}
+                if outcome != last:
+                    print(json.dumps(outcome, sort_keys=True), flush=True)
+                    last = outcome
+                failed = outcome["status"] == "error"
+                if args.once:
+                    return int(failed)
+                if not failed:
+                    delay = args.interval
+                time.sleep(delay)
+                if failed:
+                    delay = min(delay * 2, 300)
+    finally:
+        signal.signal(signal.SIGTERM, previous_handler)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m tools.github_evidence_sync")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -65,7 +111,44 @@ def main(argv=None):
         command.add_argument("--receipts")
         if name == "watch":
             command.add_argument("--interval", type=int, default=30)
+    gradle = commands.add_parser("pull-gradle", help="Verify an Actions Gradle export and collect its checkout")
+    gradle.add_argument("--repository", required=True)
+    gradle.add_argument("--workflow", required=True)
+    gradle.add_argument("--branch", required=True)
+    gradle.add_argument("--tenant", required=True)
+    gradle.add_argument("--run-id", required=True)
+    gradle.add_argument("--run-attempt", required=True)
+    gradle.add_argument("--checkout", required=True, type=Path)
+    gradle.add_argument("--java-home", required=True, type=Path)
+    gradle.add_argument("--output", required=True, type=Path)
+    gradle.add_argument("--baseline", type=Path)
+    watch_gradle = commands.add_parser("watch-gradle", help="Follow one GitHub branch's Gradle source evidence")
+    watch_gradle.add_argument("--repository", required=True)
+    watch_gradle.add_argument("--workflow", required=True, help="workflow filename (for example ci.yml)")
+    watch_gradle.add_argument("--branch", required=True)
+    watch_gradle.add_argument("--tenant", required=True)
+    watch_gradle.add_argument("--java-home", required=True, type=Path)
+    watch_gradle.add_argument("--state-dir", required=True, type=Path)
+    watch_gradle.add_argument("--interval", type=int, default=30, help="seconds between polls (10–300)")
+    watch_gradle.add_argument("--once", action="store_true", help="poll once and exit")
     args = parser.parse_args(argv)
+    if args.command == "pull-gradle":
+        try:
+            _pull_gradle(args)
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            print("github Gradle source sync failed: " + str(exc), file=sys.stderr)
+            return 1
+        return 0
+    if args.command == "watch-gradle":
+        if not 10 <= args.interval <= 300:
+            parser.error("--interval must be between 10 and 300 seconds")
+        try:
+            return _watch_gradle(args)
+        except KeyboardInterrupt:
+            return 0
+        except (ImportError, ValueError, OSError) as exc:
+            print("github Gradle source watch failed: " + str(exc), file=sys.stderr)
+            return 1
     if args.command == "watch" and args.interval < 10:
         parser.error("--interval must be at least 10 seconds")
     if args.command == "pull":

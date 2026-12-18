@@ -64,7 +64,7 @@ class WorkspaceServer(ThreadingHTTPServer):
     request_queue_size = 2 * MAX_CONCURRENT_REQUESTS
 
     def __init__(self, workspace, port=28740, *, assets=None, routes=None, inline_styles=(), query_contract=None,
-                 max_concurrent_requests=MAX_CONCURRENT_REQUESTS, accounts=None, tls_context=None):
+                 max_concurrent_requests=MAX_CONCURRENT_REQUESTS, accounts=None, tls_context=None, history_hook=None):
         if (accounts is None) != (tls_context is None):
             raise ValueError("Local user authentication and TLS must be enabled together")
         if accounts is not None and (accounts.tenant != workspace.tenant
@@ -79,6 +79,7 @@ class WorkspaceServer(ThreadingHTTPServer):
         self.routes = ROUTES if routes is None else routes
         self.inline_styles = frozenset(inline_styles)
         self.query_contract = query_contract
+        self.history_hook = history_hook
         self.max_concurrent_requests = max_concurrent_requests
         self.slots = threading.BoundedSemaphore(max_concurrent_requests)
         super().__init__(("127.0.0.1", port), Handler)
@@ -197,6 +198,13 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if len(self.path) > 8192:
                 raise ValueError("URL too long")
+            # A history listener needs the undecoded origin-form target.  Keep
+            # this optional so the longstanding workspace parser is unchanged.
+            if self.server.history_hook is not None:
+                handled = self.server.history_hook(self.path)
+                if handled is not None:
+                    code, data = handled
+                    return self._json(code, data)
             url = urlsplit(self.path)
             if url.scheme or url.netloc or url.fragment:
                 raise ValueError("Origin-form request required")

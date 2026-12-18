@@ -1,0 +1,20 @@
+{
+  "schema": "jjamtong.service-history-reader.v1",
+  "snapshotId": "history-a",
+  "tenantId": "tenant-alpha",
+  "status": {"state": "AVAILABLE", "reasons": []},
+  "provenance": {"origin": "synthetic-history-fixture"},
+  "changes": [
+    {"changeId": "change-pr", "repositoryId": "repo-core", "kind": "PR", "commitSha": "a1", "status": {"state": "AVAILABLE", "reasons": []}},
+    {"changeId": "change-commit-only", "repositoryId": "repo-core", "kind": "COMMIT", "commitSha": "a1", "status": {"state": "AVAILABLE", "reasons": []}}
+  ],
+  "builds": [
+    {"buildId": "build-jar-a", "changeId": "change-commit-only", "repositoryId": "repo-core", "artifacts": [{"artifactId": "artifact-a", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "status": {"state": "AVAILABLE", "reasons": []}}], "status": {"state": "AVAILABLE", "reasons": []}},
+    {"buildId": "build-jar-b", "changeId": "change-commit-only", "repositoryId": "repo-core", "artifacts": [{"artifactId": "artifact-b", "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": {"state": "AVAILABLE", "reasons": []}}], "status": {"state": "AVAILABLE", "reasons": []}},
+    {"buildId": "build-source-only", "changeId": "change-pr", "repositoryId": "repo-core", "artifacts": [{"artifactId": "artifact-source", "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "status": {"state": "NOT_COLLECTED", "reasons": ["SOURCE_ONLY_UNVERIFIED"]}}], "status": {"state": "NOT_COLLECTED", "reasons": ["SOURCE_ONLY_UNVERIFIED"]}}
+  ],
+  "traces": [
+    {"traceRef": "trace-good", "buildId": "build-jar-a", "analysisRunId": "analysis-a", "indexSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", "status": {"state": "AVAILABLE", "reasons": []}},
+    {"traceRef": "trace-wrong-parent", "buildId": "build-jar-a", "analysisRunId": "analysis-b", "indexSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "status": {"state": "AVAILABLE", "reasons": []}}
+  ]
+}

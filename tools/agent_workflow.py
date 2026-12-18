@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """Local, data-only task completion checks for cooperative agent work.
 
-Hooks never execute recorded validation commands. They only read the manifest,
-recompute a bounded source digest, and return a small protocol response.
+Hooks check bounded local evidence and journal bound attempts. They never run
+recorded validation commands or publish anything.
 """
 import argparse
+from contextlib import contextmanager, nullcontext
+from datetime import datetime, timezone
 import hashlib
+from itertools import islice
 import json
 import math
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import time
@@ -27,6 +31,15 @@ ASSESSMENT_KINDS = ("human", "agent")
 SKIP_PARTS = {".git", ".local", ".omx", "build", "generated", "__pycache__"}
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_STATE_DIR = REPO_ROOT / ".local" / "agent-workflow"
+ADR_DIR = "docs/decisions"
+ADR_PATH = re.compile(r"docs/decisions/[0-9]{4}-[a-z0-9-]+\.md")
+SCORE_AXES = ("correctness", "evidence", "portability", "operations")
+REVIEW_VERDICTS = {"approve", "changes_requested", "blocked", "comment"}
+MAX_REVIEW_ROUNDS = 32
+MAX_PROCESS_ENTRIES = 64
+PDCA_PHASES = ("plan", "do", "check", "act")
+PROCESS_KINDS = {"observation", "hypothesis", "decision", "verification", "handoff", "topic_candidate"}
+LESSON_KINDS = {"incorrect", "intent_mismatch", "inefficient"}
 
 
 def fail(message):
@@ -252,6 +265,77 @@ def qa_current(task, run, fingerprint):
     return {"human", "agent"}.issubset(found)
 
 
+def review_rounds(task):
+    rounds = task.get("review_rounds", [])
+    if not isinstance(rounds, list) or len(rounds) > MAX_REVIEW_ROUNDS:
+        raise ValueError("invalid review rounds")
+    latest = {}
+    for item in rounds:
+        required = ("reviewer", "persona", "opinion", "evidence", "version", "revision", "fingerprint")
+        if not isinstance(item, dict) or not all(
+                nonblank_string(item.get(key)) and len(item[key]) <= 1200 for key in required):
+            raise ValueError("invalid reviewer or review evidence")
+        scores, verdict = item.get("scores"), item.get("verdict")
+        if (item["reviewer"] == task.get("owner") or not isinstance(verdict, str)
+                or verdict not in REVIEW_VERDICTS or not isinstance(scores, dict)
+                or set(scores) != set(SCORE_AXES)
+                or any(score is not None and (type(score) is not int or not 0 <= score <= 2)
+                       for score in scores.values())):
+            raise ValueError("invalid scoring or non-independent reviewer")
+        if "scope_note" in item and (not nonblank_string(item["scope_note"]) or len(item["scope_note"]) > 1200):
+            raise ValueError("invalid review note")
+        if "author_response" in item:
+            reply = item["author_response"]
+            if (not isinstance(reply, dict) or set(reply) != {
+                    "actor", "summary", "evidence", "version", "revision", "fingerprint"}
+                    or reply["actor"] != task.get("owner") or not all(
+                        nonblank_string(value) and len(value) <= 1200 for value in reply.values())):
+                raise ValueError("invalid author response")
+        if None in scores.values() and not nonblank_string(item.get("scope_note")):
+            raise ValueError("out-of-scope review score requires a reason")
+        if verdict == "approve" and (0 in scores.values() or not any(scores[key] for key in ("correctness", "evidence"))):
+            raise ValueError("approval requires evidence and no insufficient score")
+        identity = item["reviewer"], item["persona"]
+        number = item.get("round")
+        if type(number) is not int or number != latest.get(identity, {}).get("round", 0) + 1:
+            raise ValueError("review rounds must be sequential per reviewer and persona")
+        latest[identity] = item
+    return rounds, latest.values()
+
+
+def required_personas(task):
+    personas = task.get("required_personas", [])
+    if (not isinstance(personas, list) or len(personas) > MAX_REVIEW_ROUNDS
+            or not all(nonblank_string(name) and len(name) <= 1200 for name in personas)):
+        raise ValueError("invalid required review panel")
+    return sorted(set(personas))
+
+
+def process_entries(task, key, kinds, fields):
+    entries = task.get(key, [])
+    if not isinstance(entries, list) or len(entries) > MAX_PROCESS_ENTRIES:
+        raise ValueError("invalid " + key)
+    for entry in entries:
+        if (not isinstance(entry, dict) or not isinstance(entry.get("kind"), str)
+                or entry["kind"] not in kinds or not all(
+                    nonblank_string(entry.get(field)) and len(entry[field]) <= 1200 for field in fields)):
+            raise ValueError("invalid " + key + " entry")
+        if "at" in entry:
+            at = entry["at"]
+            if not isinstance(at, str) or len(at) > 40:
+                raise ValueError("invalid " + key + " time")
+            if at.endswith("Z"):
+                at = at[:-1] + "+00:00"
+            try:
+                when = datetime.fromisoformat(at)
+            except ValueError:
+                raise ValueError("invalid " + key + " time") from None
+            if when.tzinfo is None:
+                raise ValueError("invalid " + key + " time")
+    return [{field: entry[field] for field in ("kind", *fields, "at") if field in entry}
+            for entry in entries]
+
+
 def evaluate(manifest, fingerprints=None):
     if not isinstance(manifest, dict):
         return fail("invalid manifest")
@@ -270,6 +354,8 @@ def evaluate(manifest, fingerprints=None):
             errors.append(enum_error + " for " + task["id"])
             continue
         ids[task["id"]] = task
+        if not isinstance(task.get("pdca_required", False), bool):
+            errors.append("invalid PDCA requirement for " + task["id"])
         try: normalized_scopes(task.get("scopes", []))
         except ValueError: errors.append("task requires valid scopes " + task["id"])
         if task.get("state") in {"blocked", "deferred"} and (not isinstance(task.get("reason"), str) or not task["reason"].strip()):
@@ -286,6 +372,18 @@ def evaluate(manifest, fingerprints=None):
         fingerprint = (fingerprints or {}).get(task_id, run.get("source_fingerprint"))
         result = task.get("result")
         acceptance = task.get("acceptance")
+        try:
+            _, latest = review_rounds(task)
+            required = required_personas(task)
+        except ValueError:
+            errors.append("invalid review scorecard for " + task_id)
+            continue
+        if task.get("state") == "complete" and (
+                not set(required).issubset(item["persona"] for item in latest) or any(
+                    item["verdict"] != "approve" or item["version"] != run["version"]
+                    or item["revision"] != run["revision"] or item["fingerprint"] != fingerprint
+                    for item in latest)):
+            errors.append("review approval missing or stale for " + task_id)
         if task.get("state") == "complete" and (not isinstance(result, dict) or result.get("state") != "complete"
                 or not isinstance(acceptance, list) or not acceptance or len(acceptance) > MAX_ACCEPTANCE
                 or not all(nonblank_string(item) for item in acceptance)
@@ -330,7 +428,8 @@ def read_state(root):
         return {"sessions": {}, "state_error": "workflow state invalid"}
 
 
-def write_state(root, value):
+@contextmanager
+def state_lock(root):
     root = Path(root); root.mkdir(parents=True, exist_ok=True); lock = root / "state.lock"
     for _ in range(100):
         try:
@@ -342,22 +441,36 @@ def write_state(root, value):
             time.sleep(.01)
     else: raise ValueError("state is busy")
     try:
-        current = read_state(root)
-        if current.get("state_error"): raise ValueError(current["state_error"])
-        if isinstance(current.get("sessions"), dict) and isinstance(value.get("sessions"), dict):
-            value["sessions"] = dict(current["sessions"], **value["sessions"])
-        fd, name = tempfile.mkstemp(prefix=".state-", dir=root)
-        with os.fdopen(fd, "w", encoding="utf-8") as output:
-            json.dump(value, output, separators=(",", ":")); output.flush(); os.fsync(output.fileno())
-        os.replace(name, state_path(root))
+        yield
     finally:
         try: lock.unlink()
         except FileNotFoundError: pass
 
 
-def check(manifest_path, root):
+def replace_json(path, value):
+    fd, name = tempfile.mkstemp(prefix=".state-", dir=path.parent)
     try:
-        manifest = load_json(manifest_path)
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            json.dump(value, output, ensure_ascii=False, separators=(",", ":"))
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def write_state(root, value):
+    with state_lock(root):
+        current = read_state(root)
+        if current.get("state_error"): raise ValueError(current["state_error"])
+        value = {**current, **value, "sessions": {**current.get("sessions", {}), **value.get("sessions", {})}}
+        replace_json(state_path(root), value)
+
+
+def check(manifest_path, root, *, manifest=None):
+    try:
+        if manifest is None:
+            manifest = load_json(manifest_path)
     except ValueError:
         return fail("invalid manifest")
     return _check_loaded_manifest(manifest, manifest_path, root)
@@ -373,8 +486,9 @@ def _check_loaded_manifest(manifest, manifest_path, root):
     except (ValueError, OSError, TypeError) as error:
         return fail(str(error))
     result = evaluate(manifest, fingerprints)
+    result["fingerprints"] = fingerprints
     snapshot = {"manifest": str(Path(manifest_path).resolve()), "checked_at": int(time.time()), "result": result,
-                "tasks": manifest.get("tasks", []), "run": manifest.get("run", {}), "fingerprints": fingerprints, "sessions": state.get("sessions", {})}
+                "tasks": manifest.get("tasks", []), "run": manifest.get("run", {}), "fingerprints": fingerprints}
     write_state(root, snapshot)
     return result
 
@@ -383,24 +497,234 @@ def session_key(tool, session_id):
     return tool + ":" + session_id
 
 
+def utc_now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def adr_snapshot(manifest, task):
+    """Hash only ADRs inside this task's owned scopes, within a fixed budget."""
+    try:
+        scopes = normalized_scopes(task.get("scopes"))
+        if not scope_overlap(scopes, [ADR_DIR]):
+            return {}
+        root = source_root(manifest)
+        directory = root / ADR_DIR
+        if directory.is_symlink() or directory.parent.is_symlink():
+            return None
+        if not directory.exists():
+            return {}
+        candidates = list(islice(directory.iterdir(), MAX_FILES + 1))
+        if len(candidates) > MAX_FILES:
+            return None
+        found = {}
+        remaining = MAX_BYTES
+        for path in sorted(candidates):
+            relative = path.relative_to(root).as_posix()
+            if not ADR_PATH.fullmatch(relative) or not scope_overlap(scopes, [relative]):
+                continue
+            if path.is_symlink() or not path.is_file():
+                return None
+            with path.open("rb") as stream:
+                data = stream.read(remaining + 1)
+            remaining -= len(data)
+            if remaining < 0:
+                return None
+            found[relative] = hashlib.sha256(data).hexdigest()
+        return found
+    except (OSError, ValueError):
+        return None
+
+
+def adr_changes(before, after):
+    if before is None or after is None:
+        return None
+    return [dict(path=path, before=before.get(path), after=after.get(path))
+            for path in sorted(before.keys() | after.keys()) if before.get(path) != after.get(path)]
+
+
+def journal_path(root, attempt, phase):
+    if not isinstance(attempt, str) or not re.fullmatch(r"[0-9a-f]{64}", attempt):
+        raise ValueError("invalid journal attempt")
+    return Path(root) / "journal" / (attempt + "." + phase + ".json")
+
+
+def journal_once(path, record):
+    """Publish a complete record once, even when two Stop hooks overlap."""
+    if path.exists():
+        return load_json(path, "journal record")
+    path.parent.mkdir(mode=0o700, exist_ok=True, parents=True)
+    fd, name = tempfile.mkstemp(prefix=".journal-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            json.dump(record, output, ensure_ascii=False, indent=2)
+            output.write("\n")
+            output.flush()
+            os.fsync(output.fileno())
+        try:
+            os.link(name, path)
+        except FileExistsError:
+            return load_json(path, "journal record")
+        return record
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def load_pdca(root, attempt, owner):
+    path = journal_path(root, attempt, "pdca")
+    if not path.exists():
+        return {"schema": 1, "attempt": attempt, "entries": []}
+    record = load_json(path, "PDCA record")
+    entries = record.get("entries")
+    if (record.get("schema") != 1 or record.get("attempt") != attempt
+            or not isinstance(entries, list) or len(entries) > MAX_PROCESS_ENTRIES):
+        raise ValueError("invalid PDCA record")
+    for index, entry in enumerate(entries):
+        round_number, phase = divmod(index, len(PDCA_PHASES))
+        if (not isinstance(entry, dict) or entry.get("round") != round_number + 1
+                or entry.get("phase") != PDCA_PHASES[phase] or entry.get("actor") != owner
+                or not all(nonblank_string(entry.get(key)) and len(entry[key]) <= 1200
+                           for key in ("summary", "evidence", "at"))):
+            raise ValueError("invalid PDCA step")
+    return record
+
+
+def record_pdca(args):
+    path = journal_path(args.state_dir, args.attempt, "pdca")
+    start = load_json(journal_path(args.state_dir, args.attempt, "start"), "journal start")
+    if start.get("attempt") != args.attempt or not nonblank_string(start.get("owner")):
+        raise ValueError("invalid PDCA owner or attempt")
+    if start.get("pdca_required") is not True:
+        raise ValueError("bind a task with pdca_required before recording progress")
+    if not 1 <= args.round <= MAX_PROCESS_ENTRIES // len(PDCA_PHASES):
+        raise ValueError("PDCA round out of range")
+    if not all(nonblank_string(value) and len(value) <= 1200 for value in (args.summary, args.evidence)):
+        raise ValueError("PDCA summary and evidence must each have 1 to 1200 characters")
+    position = (args.round - 1) * len(PDCA_PHASES) + PDCA_PHASES.index(args.phase)
+    step = {"phase": args.phase, "round": args.round, "actor": start["owner"],
+            "summary": args.summary, "evidence": args.evidence}
+    with state_lock(args.state_dir):
+        record = load_pdca(args.state_dir, args.attempt, start["owner"])
+        entries = record["entries"]
+        if position < len(entries):
+            existing = entries[position]
+            if any(existing[key] != value for key, value in step.items()):
+                raise ValueError("PDCA step already recorded with different evidence")
+            return {"ok": True, "step": existing}
+        if journal_path(args.state_dir, args.attempt, "finish").exists():
+            raise ValueError("attempt already ended; bind a new run")
+        if position != len(entries):
+            raise ValueError("record Plan, Do, Check, Act in order")
+        step["at"] = utc_now()
+        entries.append(step)
+        replace_json(path, record)
+    return {"ok": True, "step": step}
+
+
 def bind(args):
     if args.tool not in {"codex", "claude"} or not nonblank_string(args.session_id):
         return fail("invalid tool or session id")
     manifest = load_json(args.manifest)
-    tasks = manifest.get("tasks")
-    if not isinstance(tasks, list):
+    tasks, run = manifest.get("tasks"), manifest.get("run")
+    matches = ([task for task in tasks if isinstance(task, dict) and task.get("id") == args.task]
+               if isinstance(tasks, list) else [])
+    if len(matches) != 1:
         return fail("bound task unavailable")
-    selected = next((task for task in tasks if isinstance(task, dict) and task.get("id") == args.task), None)
-    if selected is None:
-        return fail("bound task unavailable")
-    enum_error = task_enum_error(selected)
+    task = matches[0]
+    enum_error = task_enum_error(task)
     if enum_error:
         return fail(enum_error)
+    if not isinstance(run, dict) or not all(nonblank_string(run.get(key)) for key in ("id", "version", "revision")):
+        return fail("invalid run identity")
+    if not all(nonblank_string(task.get(key)) for key in ("ticket", "owner", "role")):
+        return fail("invalid bound task identity")
+    if not isinstance(task.get("pdca_required", False), bool):
+        return fail("invalid PDCA requirement")
     state = read_state(args.state_dir)
     if state.get("state_error"): return fail(state["state_error"])
-    state.setdefault("sessions", {})[session_key(args.tool, args.session_id)] = {"task_id": args.task, "manifest": str(Path(args.manifest).resolve())}
-    write_state(args.state_dir, state)
-    return {"ok": True, "message": "task session bound", "task": args.task}
+    key = session_key(args.tool, args.session_id)
+    path = str(Path(args.manifest).resolve())
+    attempt = hashlib.sha256(json.dumps([key, path, run["id"], args.task, task["ticket"]]).encode()).hexdigest()
+    start_path = journal_path(args.state_dir, attempt, "start")
+    if not start_path.exists():
+        journal_once(start_path, {"schema": 1, "attempt": attempt, "started_at": utc_now(),
+                                 "tool": args.tool, "run_id": run["id"], "task_id": args.task,
+                                 "ticket": task["ticket"], "owner": task["owner"], "role": task["role"],
+                                 "version": run["version"], "revision": run["revision"],
+                                 "pdca_required": task.get("pdca_required", False),
+                                 "required_personas": required_personas(task),
+                                 "adr_before": adr_snapshot(manifest, task)})
+    binding = {"task_id": args.task, "manifest": path, "attempt": attempt}
+    write_state(args.state_dir, {"sessions": {key: binding}})
+    return {"ok": True, "message": "task session bound", "task": args.task, "attempt": attempt}
+
+
+def finish_attempt(root, binding, manifest, task, fingerprint):
+    attempt = binding.get("attempt")
+    if attempt is None:  # Bindings made before journaling have no known start time.
+        return
+    start = load_json(journal_path(root, attempt, "start"), "journal start")
+    run = manifest["run"]
+    if start.get("run_id") != run["id"] or any(start.get(key) != task[key] for key in ("ticket", "owner", "role")):
+        raise ValueError("binding no longer matches run or ticket")
+    if not set(start.get("required_personas", [])).issubset(required_personas(task)):
+        raise ValueError("required reviewers changed after binding")
+    pdca_required = start.get("pdca_required", False)
+    if pdca_required != task.get("pdca_required", False):
+        raise ValueError("PDCA requirement changed; bind a new run")
+    with state_lock(root) if pdca_required else nullcontext():
+        if pdca_required:
+            entries = load_pdca(root, attempt, task["owner"])["entries"]
+            if task["state"] == "complete" and (not entries or entries[-1]["phase"] != "act"):
+                raise ValueError("complete Plan, Do, Check, Act before finishing")
+        publish_finish(root, attempt, manifest, task, fingerprint, start)
+
+
+def publish_finish(root, attempt, manifest, task, fingerprint, start):
+    run = manifest["run"]
+    path = journal_path(root, attempt, "finish")
+    terminal = {"state": task["state"], "result": task["result"]["state"],
+                "version": run["version"], "revision": run["revision"], "fingerprint": fingerprint,
+                "reason": task["reason"][:1200] if isinstance(task.get("reason"), str) else None}
+    if path.exists():
+        existing = load_json(path, "journal finish")
+        if any(existing.get(key) != value for key, value in terminal.items()):
+            raise ValueError("terminal outcome changed; bind a new run")
+        return
+    rounds, _ = review_rounds(task)
+    allowed = ("reviewer", "persona", "round", "verdict", "scores", "opinion", "evidence",
+               "version", "revision", "fingerprint", "scope_note", "author_response")
+    related = task.get("related_adrs", [])
+    if (not isinstance(related, list) or len(related) > MAX_SCOPES or
+            any(not isinstance(item, str) or not ADR_PATH.fullmatch(item) for item in related)):
+        raise ValueError("invalid related ADR paths")
+    validation = task.get("validation")
+    assessment_keys = ("kind", "status", "reviewer", "coordinator", "reason", "opinion",
+                       "reference", "version", "revision", "fingerprint")
+    assessments = task.get("assessments")
+    checkpoints = process_entries(task, "checkpoints", PROCESS_KINDS, ("actor", "summary", "evidence"))
+    lessons = process_entries(task, "lessons", LESSON_KINDS,
+                              ("pattern", "impact", "correction", "verification", "evidence"))
+    handoff = {}
+    for field in ("next_action", "evidence_comment_url"):
+        if field in task:
+            if not nonblank_string(task[field]) or len(task[field]) > 1200:
+                raise ValueError("invalid journal " + field)
+            handoff[field] = task[field]
+    existing = journal_once(path, {"schema": 1, "attempt": attempt, "finished_at": utc_now(), **terminal,
+                        **handoff,
+                        "related_adrs": sorted(set(related)),
+                        "checkpoints": checkpoints,
+                        "lessons": lessons,
+                        "adr_changes": adr_changes(start.get("adr_before"), adr_snapshot(manifest, task)),
+                        "validation_references": [item["reference"][:1200] for item in validation[:MAX_ACCEPTANCE]
+                                                  if isinstance(item, dict) and isinstance(item.get("reference"), str)]
+                        if isinstance(validation, list) else [],
+                        "assessments": [{key: item[key][:1200] for key in assessment_keys if isinstance(item.get(key), str)}
+                                        for item in assessments[:MAX_REVIEW_ROUNDS] if isinstance(item, dict)]
+                        if isinstance(assessments, list) else [],
+                        "review_rounds": [{key: item[key] for key in allowed if key in item} for item in rounds]})
+    if any(existing.get(key) != value for key, value in terminal.items()):
+        raise ValueError("terminal outcome changed; bind a new run")
 
 
 def hook(args):
@@ -426,23 +750,38 @@ def hook(args):
     binding = (state.get("sessions", {}).get(session_key(args.tool, session_id))
                if nonblank_string(session_id) else None)
     if event_name in {"SessionStart", "UserPromptSubmit"}:
-        return {"ok": True, "message": "workflow skill: bound validation+QA contract" if binding else "workflow skill: advisory bind task for completion contract"}
+        message = "workflow skill: bound validation+QA contract" if binding else "workflow skill: advisory bind task for completion contract"
+        if isinstance(session_id, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", session_id):
+            message += f"; active {args.tool} session id: {session_id}"
+        return {"ok": True, "message": message}
     if event_name != "Stop": return {"ok": True, "message": "workflow advisory: unsupported event"}
     if not isinstance(binding, dict): return {"ok": True, "message": "workflow advisory: no bound task"}
-    manifest_path = binding.get("manifest")
-    if not isinstance(manifest_path, str): return fail("bound task manifest unavailable")
+    return finish_bound(args.state_dir, binding)
+
+
+def finish_bound(root, binding):
+    manifest = binding.get("manifest")
+    if not isinstance(manifest, str): return fail("bound task manifest unavailable")
     try:
-        manifest = load_json(manifest_path)
+        loaded = load_json(manifest)
     except ValueError:
         return fail("bound task manifest unavailable")
-    result = _check_loaded_manifest(manifest, manifest_path, args.state_dir)
+    result = check(manifest, root, manifest=loaded)
     if not result.get("ok"):
         return fail("bound task incomplete")
-    task = next((item for item in manifest["tasks"] if item["id"] == binding.get("task_id")), None)
-    if task is None: return fail("bound task unavailable")
-    if task.get("state") in ("blocked", "deferred", "cancelled"):
+    task = next((item for item in loaded["tasks"] if item["id"] == binding.get("task_id")), None)
+    if task is None:
+        return fail("bound task unavailable")
+    if task["state"] not in {"complete", "blocked", "deferred", "cancelled"}:
+        return fail("bound task incomplete")
+    try:
+        finish_attempt(root, binding, loaded, task, result["fingerprints"][task["id"]])
+    except ValueError as error:
+        return fail(str(error))
+    except OSError:
+        return fail("bound task journal unavailable")
+    if task.get("state") in {"blocked", "deferred", "cancelled"}:
         return {"ok": True, "message": "task " + task["state"] + ": " + str(task.get("reason", "unresolved"))[:200]}
-    if task.get("state") != "complete": return fail("bound task incomplete")
     return {"ok": True, "message": "bound task complete"}
 
 
@@ -461,6 +800,16 @@ def main(argv=None):
     fingerprint_parser = subs.add_parser("fingerprint"); fingerprint_parser.add_argument("--manifest", required=True); fingerprint_parser.add_argument("--task", required=True)
     bind_parser = subs.add_parser("bind"); bind_parser.add_argument("--manifest", required=True); bind_parser.add_argument("--task", required=True); bind_parser.add_argument("--session-id", required=True); bind_parser.add_argument("--tool", required=True, choices=("codex", "claude"))
     subs.add_parser("status")
+    journal_parser = subs.add_parser("journal")
+    journal_parser.add_argument("--attempt", required=True)
+    finish_parser = subs.add_parser("finish")
+    finish_parser.add_argument("--attempt", required=True)
+    pdca_parser = subs.add_parser("record-pdca")
+    pdca_parser.add_argument("--attempt", required=True)
+    pdca_parser.add_argument("--round", type=int, default=1)
+    pdca_parser.add_argument("--phase", choices=PDCA_PHASES, required=True)
+    pdca_parser.add_argument("--summary", required=True)
+    pdca_parser.add_argument("--evidence", required=True)
     hook_parser = subs.add_parser("hook"); hook_parser.add_argument("--tool", required=True, choices=("codex", "claude"))
     args = parser.parse_args(argv)
     try:
@@ -469,6 +818,19 @@ def main(argv=None):
             manifest = load_json(args.manifest); task = next((item for item in manifest.get("tasks", []) if isinstance(item, dict) and item.get("id") == args.task), None)
             result = {"ok": True, "task": args.task, "fingerprint": task_fingerprint(manifest, task)} if task else fail("task unavailable")
         elif args.command == "bind": result = bind(args)
+        elif args.command == "record-pdca": result = record_pdca(args)
+        elif args.command == "finish":
+            state = read_state(args.state_dir)
+            bindings = [value for value in state.get("sessions", {}).values()
+                        if isinstance(value, dict) and value.get("attempt") == args.attempt]
+            result = (finish_bound(args.state_dir, bindings[0]) if len(bindings) == 1
+                      else fail(state.get("state_error", "attempt is not actively bound")))
+        elif args.command == "journal":
+            start = load_json(journal_path(args.state_dir, args.attempt, "start"), "journal start")
+            finish_path = journal_path(args.state_dir, args.attempt, "finish")
+            result = {"ok": True, "start": start,
+                      "finish": load_json(finish_path, "journal finish") if finish_path.exists() else None,
+                      "pdca": load_pdca(args.state_dir, args.attempt, start["owner"])["entries"]}
         elif args.command == "status":
             value = read_state(args.state_dir); result = fail(value["state_error"]) if value.get("state_error") else value.get("result", fail("no workflow state")); result["pending"] = result.get("pending", [])
         else:

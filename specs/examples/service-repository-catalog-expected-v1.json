@@ -1,0 +1,47 @@
+{
+  "schema": "jjamtong.service-repository-catalog-expected.v1",
+  "status": "hand-authored-expectations-before-reader-repair",
+  "input": "service-repository-catalog-v1.json",
+  "claims": [
+    "Synthetic declared source mapping only; not Git onboarding or organization authorization",
+    "Fixture bytes are parser-valid; digest must be computed from exact saved bytes, not embedded self-hash"
+  ],
+  "queries": [
+    {
+      "serviceId": "svc-checkout",
+      "expectedLinkIds": [
+        "map-checkout-core",
+        "map-checkout-shared"
+      ],
+      "expectedRepositoryIds": [
+        "repo-core",
+        "repo-shared"
+      ],
+      "expectedPathScopes": [
+        "applications/payments/src/**",
+        "lib/contracts"
+      ],
+      "status": "AVAILABLE"
+    },
+    {
+      "serviceId": "svc-warehouse",
+      "expectedLinkIds": [
+        "map-warehouse-core"
+      ],
+      "expectedRepositoryIds": [
+        "repo-core"
+      ],
+      "expectedPathScopes": [
+        "unusual/warehouse-java/**"
+      ],
+      "status": "AVAILABLE"
+    },
+    {
+      "serviceId": "svc-does-not-exist",
+      "expectedLinkIds": [],
+      "expectedRepositoryIds": [],
+      "expectedPathScopes": [],
+      "status": "MISSING"
+    }
+  ]
+}

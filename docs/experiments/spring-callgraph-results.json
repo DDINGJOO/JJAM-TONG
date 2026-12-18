@@ -1,0 +1,2396 @@
+{
+  "schema": "jjamtong.spring-callgraph-public.v1",
+  "status": "MEASURED_WITH_SCOPE_LIMITS",
+  "sourceRepo": "https://github.com/DDINGJOO/JJAM-TONG",
+  "baseRevision": "b0ada318e1dfa756c981eafe91c05ce3051595c2",
+  "sourceChanges": "uncommitted local experiment; base revision alone cannot reproduce modified sources",
+  "ticket": "https://github.com/DDINGJOO/JJAM-TONG/issues/133",
+  "protocol": {
+    "schema": "jjamtong.spring-comparison-protocol.v1",
+    "frozenAt": "2026-11-18T02:59:39.452336+00:00",
+    "ticket": 133,
+    "algorithms": [
+      "CHA",
+      "0-1-CFA",
+      "NCFA-1"
+    ],
+    "variants": [
+      "annotation",
+      "profile_proxy"
+    ],
+    "repetitions": 3,
+    "pilotRepetitions": 1,
+    "heap": "1g",
+    "deadlineSeconds": 30,
+    "maxRawBytes": 16777216,
+    "rootPolicy": "exact API method via WALA DefaultEntrypoint; no container state",
+    "frameworkModel": "NONE",
+    "reflectionPolicy": "NONE",
+    "proxyScope": "incoming API proxy only; outgoing proxy dispatch not tested",
+    "measurementCost": "fresh JVM startup + scope/hierarchy + analysis + JSON output; compilation/runtime/hash validation excluded",
+    "osCacheAndLoad": "uncontrolled",
+    "producerSha256": {
+      "experiments/callgraph_spring/fixtures.py": "1015aa4371063801722303844354d72877dc65d57c775b846c0e2e606b7c6870",
+      "experiments/callgraph_spring/run.py": "153f6050dc0b5f153cfa25bcac27fe48182a0c4d794cbcc06c11e530caa669da",
+      "experiments/callgraph_strategy/StrategyProbe.java": "d56f8b12f96d3cd9f63fe782eab8404797fdba5c7da0e206e24178e7c113e603",
+      "experiments/callgraph_strategy/run.py": "000ec560888d52abd4b26ea23f29ae4401d63fdb901b09d522eff15775d22da6",
+      "experiments/callgraph_strategy/metrics.py": "defaa94cb1c7c6b1d26d98db6ef908ac2568e3aa8795407da8e8315d9e316061"
+    },
+    "acceptedRun": "final-run-2",
+    "previousRun": "final-run",
+    "reworkReason": "Correct legacy CHA reflection description from main to declared entrypoints; algorithm, roots and fixtures unchanged. Fresh accepted measurements, no cost reuse."
+  },
+  "javaVersion": "openjdk 21.0.11 2026-04-21 LTS",
+  "jdkSha256": {
+    "release": "31c8dd26f07b2bd2c394663b57a93879ea139f525c76c730b13956890c151239",
+    "bin/java": "ec36789bbcd3fd368821deae8433f8f19282e950ad9cffa5a8bb0a1094bb45f1",
+    "lib/modules": "7ce9a29277800d544e675ba71c43de6d83a81333c505c366f862e56867d09129"
+  },
+  "host": {
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "python": "3.9.6 (default, Aug 25 2026, 21:26:21) \n[Clang 21.0.0 (clang-2100.3.34.2)]",
+    "logicalCpuCount": 15
+  },
+  "producerSha256": {
+    "runner": "153f6050dc0b5f153cfa25bcac27fe48182a0c4d794cbcc06c11e530caa669da",
+    "strategyProbe": "d56f8b12f96d3cd9f63fe782eab8404797fdba5c7da0e206e24178e7c113e603",
+    "fixtures": "1015aa4371063801722303844354d72877dc65d57c775b846c0e2e606b7c6870",
+    "strategyRunner": "000ec560888d52abd4b26ea23f29ae4401d63fdb901b09d522eff15775d22da6",
+    "metrics": "defaa94cb1c7c6b1d26d98db6ef908ac2568e3aa8795407da8e8315d9e316061"
+  },
+  "probeBuild": {
+    "wallSeconds": 0.352703709,
+    "compilerStderr": "",
+    "sourceSha256": "d56f8b12f96d3cd9f63fe782eab8404797fdba5c7da0e206e24178e7c113e603",
+    "classSha256": {
+      "StrategyProbe$LimitedOutput.class": "1d24d330a2b94ac4e363257e82d64570f71315a2408ec8b6391c08684333da5a",
+      "StrategyProbe$RootSelection.class": "69b5a50fc4b230e0536a42247c8101abd8cda90b0cdcce00cc5c2f2f706e004a",
+      "StrategyProbe.class": "7c4a22e0d24628e9d938bb0bfcdb24260fe91d103361fce37d781d4c59a4c2f0"
+    }
+  },
+  "springDependencySha256": {
+    "commons-logging-1.3.6.jar": "f8ead8943401081dea0aa824b5b1ba40a0e4ed297a572a0f02258150a0b62357",
+    "micrometer-commons-1.17.2.jar": "af8c85e879025ce30c381e6810e14c4f52b4150894e36c815860d14763271348",
+    "micrometer-observation-1.17.2.jar": "d3ff53cfa0532dc1af0de349073f9aeb985e01f4b88c1d904350178805859695",
+    "spring-aop-7.0.10.jar": "babf50a645f4f788e1267078cf891e472f657cabf65518055cf5214220574e3f",
+    "spring-beans-7.0.10.jar": "bd67c6fc887afa30cbcb489ff4f82bf19f818e79ab1cf1bef98dff8a289108ec",
+    "spring-context-7.0.10.jar": "f0065166b6a5101a871ab8702d6c4011cf39faed370a64e7ef14a3ad2bf2a99a",
+    "spring-core-7.0.10.jar": "a236f31a7c07e3a1a8e7839ec5c0d47b5cc75709132db50416d5dad320341f12",
+    "spring-expression-7.0.10.jar": "12067b66548f7613fa8938ca6051a6d1dd8c397bf478e0bb1adb9936358ec81d"
+  },
+  "walaDependencySha256": {
+    "checker-qual-3.55.1.jar": "857658c8bdcbff794949a8d9922f88d63ee3751c203c7cd7d21ea97f9e745288",
+    "com.ibm.wala.core-1.9.0.jar": "b3947bee5425e5ea0e257d87ad6ca4a13932708810e48e20b5cb78b62236e9c6",
+    "com.ibm.wala.shrike-1.9.0.jar": "8a3186aa13a747c88ecc065f887ee2cfd68d017de1f56c1f36a3d76fd0754f3f",
+    "com.ibm.wala.util-1.9.0.jar": "63962088a49117b143900866e0ab1d09a5526ddbac3bd2cd0402fa87c99e5d79",
+    "error_prone_annotations-2.48.0.jar": "b49c5c958316ed67a09c699dda9aa749caf434d51d863dea599ef36a49b9c855",
+    "failureaccess-1.0.3.jar": "cbfc3906b19b8f55dd7cfd6dfe0aa4532e834250d7f080bd8d211a3e246b59cb",
+    "gson-2.14.0.jar": "2cbd119bf1961c28788310963dc80ba65f58cdeec1dd139c8bdb1240faa2c36f",
+    "guava-33.6.0-jre.jar": "dc573e1fca4fd5454f4a5fd3d7da2df03002876a4175bafc14a95980dd7713b3",
+    "j2objc-annotations-3.1.jar": "84d3a150518485f8140ea99b8a985656749629f6433c92b80c75b36aba3b099b",
+    "javaparser-core-3.28.2.jar": "b5499a3b1c40b16c0671fabe478c9aafeab38160c6fde74a6c13f42d86716ecd",
+    "javaparser-symbol-solver-core-3.28.2.jar": "4cb097c0834427939c01f4169dd0bab20068673913341c5b6db27be1a7445098",
+    "javassist-3.31.0-GA.jar": "44b6b900ca352f4a0048e9428efab16582a014e10f8f65b4e58f5136c704624e",
+    "jctools-core-4.0.7.jar": "fab373e48733e00bdf7114edbdb49f54114b0237e088b161c05984a6705fed50",
+    "json-20260814.jar": "7dd2de1533e766e2b6c07d8194da85145ad313a167a4760050f5c9b6839604fe",
+    "jspecify-1.0.1.jar": "070d75f261fe4c5b8202508366715f7f2d4660f88c8ef7e6d3575e48c9683b66",
+    "listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar": "b372a037d4230aa57fbeffdef30fd6123f9c0c2db85d0aced00c91b974f33f99"
+  },
+  "dependencyOrigin": {
+    "source": "existing separate synthetic target build; dependency JARs only, no business classes",
+    "sourceArtifactSha256": "7f91607e1d91ba5d044311e14251ed8e217b12e544a4f4bb6b900fd3c0d7d188",
+    "dependencies": [
+      {
+        "name": "spring-context-7.0.10.jar",
+        "sha256": "f0065166b6a5101a871ab8702d6c4011cf39faed370a64e7ef14a3ad2bf2a99a",
+        "bytes": 1401158
+      },
+      {
+        "name": "spring-aop-7.0.10.jar",
+        "sha256": "babf50a645f4f788e1267078cf891e472f657cabf65518055cf5214220574e3f",
+        "bytes": 429341
+      },
+      {
+        "name": "spring-beans-7.0.10.jar",
+        "sha256": "bd67c6fc887afa30cbcb489ff4f82bf19f818e79ab1cf1bef98dff8a289108ec",
+        "bytes": 928122
+      },
+      {
+        "name": "spring-core-7.0.10.jar",
+        "sha256": "a236f31a7c07e3a1a8e7839ec5c0d47b5cc75709132db50416d5dad320341f12",
+        "bytes": 2037889
+      },
+      {
+        "name": "spring-expression-7.0.10.jar",
+        "sha256": "12067b66548f7613fa8938ca6051a6d1dd8c397bf478e0bb1adb9936358ec81d",
+        "bytes": 328907
+      },
+      {
+        "name": "commons-logging-1.3.6.jar",
+        "sha256": "f8ead8943401081dea0aa824b5b1ba40a0e4ed297a572a0f02258150a0b62357",
+        "bytes": 74010
+      },
+      {
+        "name": "micrometer-observation-1.17.2.jar",
+        "sha256": "d3ff53cfa0532dc1af0de349073f9aeb985e01f4b88c1d904350178805859695",
+        "bytes": 83777
+      },
+      {
+        "name": "micrometer-commons-1.17.2.jar",
+        "sha256": "af8c85e879025ce30c381e6810e14c4f52b4150894e36c815860d14763271348",
+        "bytes": 51339
+      }
+    ]
+  },
+  "fixtures": {
+    "annotation": {
+      "module": "spring.annotation_constructor_qualified",
+      "includePackage": "springfixture.annotation",
+      "runtimeMain": "springfixture.annotation.AnnotationMain",
+      "oracle": {
+        "schema": "jjamtong.callgraph-oracle.v1",
+        "projection": "api-root-static-required-and-runtime-positive-lower-bound",
+        "scopePackage": "springfixture.annotation",
+        "root": {
+          "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+          "name": "handle",
+          "descriptor": "(Ljava/lang/String;)I"
+        },
+        "roots": [
+          {
+            "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+            "name": "handle",
+            "descriptor": "(Ljava/lang/String;)I"
+          }
+        ],
+        "scoredCallers": [
+          {
+            "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+            "name": "handle",
+            "descriptor": "(Ljava/lang/String;)I"
+          },
+          {
+            "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+            "name": "apply",
+            "descriptor": "(Ljava/lang/String;)I"
+          }
+        ],
+        "requiredPairs": [
+          {
+            "caller": {
+              "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+              "name": "apply",
+              "descriptor": "(Ljava/lang/String;)I"
+            },
+            "target": {
+              "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+              "name": "helper",
+              "descriptor": "(Ljava/lang/String;)I"
+            }
+          }
+        ],
+        "staticRequiredPairs": [
+          {
+            "caller": {
+              "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+              "name": "apply",
+              "descriptor": "(Ljava/lang/String;)I"
+            },
+            "target": {
+              "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+              "name": "helper",
+              "descriptor": "(Ljava/lang/String;)I"
+            }
+          }
+        ],
+        "declaredBytecodeTargets": [
+          {
+            "caller": {
+              "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+              "name": "handle",
+              "descriptor": "(Ljava/lang/String;)I"
+            },
+            "target": {
+              "class": "springfixture.annotation.AnnotationMain$ServicePort",
+              "name": "apply",
+              "descriptor": "(Ljava/lang/String;)I"
+            }
+          }
+        ],
+        "forbiddenPairs": [],
+        "runtimePositivePairs": [
+          {
+            "caller": {
+              "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+              "name": "handle",
+              "descriptor": "(Ljava/lang/String;)I"
+            },
+            "target": {
+              "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+              "name": "apply",
+              "descriptor": "(Ljava/lang/String;)I"
+            }
+          },
+          {
+            "caller": {
+              "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+              "name": "apply",
+              "descriptor": "(Ljava/lang/String;)I"
+            },
+            "target": {
+              "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+              "name": "helper",
+              "descriptor": "(Ljava/lang/String;)I"
+            }
+          }
+        ],
+        "runtimePairClassification": [
+          {
+            "pair": {
+              "caller": {
+                "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+                "name": "handle",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              }
+            },
+            "classification": "ordinary-interface-dispatch-after-container-constructor-injection"
+          },
+          {
+            "pair": {
+              "caller": {
+                "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+                "name": "helper",
+                "descriptor": "(Ljava/lang/String;)I"
+              }
+            },
+            "classification": "direct-java-private"
+          }
+        ],
+        "runtimeFacts": {
+          "jdkProxy": false
+        },
+        "frameworkBoundary": "Spring resolves the qualified ServicePort bean and supplies it to the AnnotationApi constructor before the declared API root is invoked.",
+        "runtimeObservationLimit": "Each runtimePositivePairs entry is an observed positive lower bound; an unobserved pair is unknown rather than impossible."
+      },
+      "compile": {
+        "wallSeconds": 0.29391991700000003,
+        "artifactSha256": "95dca03651c74c0406367acb98e4b9e7c59f206217c35a229f20f12dcc6a63f0",
+        "artifactBytes": 5978,
+        "sourceSha256": {
+          "springfixture/annotation/AnnotationMain.java": "6cfc5960511d9c94d65776402ea93038549ca2b5a82d90caffde5e744b85826c"
+        },
+        "classSha256": {
+          "springfixture/annotation/AnnotationMain$AnnotationApi.class": "018e7dcac030fc082fad3c0f97c1b143da9dcf9c4df47ae5680b4a7026544ca9",
+          "springfixture/annotation/AnnotationMain$Api.class": "9790310b7a2b9e7ffc4fdc8c05d8834f50552a0aa89a9d855c746c57442329ee",
+          "springfixture/annotation/AnnotationMain$Config.class": "170e72465c5ec4d96d816144163f43e26bba6fd5ec96f1aa77040d754055cd48",
+          "springfixture/annotation/AnnotationMain$SelectedPort.class": "e13cbf324ed686c2f062fea25afd3aeadcfe88cd9f52bfaf0bed93a83c8133fd",
+          "springfixture/annotation/AnnotationMain$ServicePort.class": "5663b5d00c795d5b0ccd96454524a17443e81a37373d8302a4f23df2eb49a961",
+          "springfixture/annotation/AnnotationMain$UnselectedPort.class": "da8a9f4b0eba1ea43e0378c1e5b68c76530e6e56a2e4ac27185ad9fd1e4ecb3a",
+          "springfixture/annotation/AnnotationMain.class": "15bbe1d3fc4abe2ea9dc88a9fe26e9b0cc7ce595c1355d28baf4d26ddfd7e6fe"
+        }
+      },
+      "sourceLines": 78,
+      "sourceBytes": 3119,
+      "analysisClasspath": [
+        {
+          "name": "fixture.jar",
+          "sha256": "95dca03651c74c0406367acb98e4b9e7c59f206217c35a229f20f12dcc6a63f0"
+        },
+        {
+          "name": "commons-logging-1.3.6.jar",
+          "sha256": "f8ead8943401081dea0aa824b5b1ba40a0e4ed297a572a0f02258150a0b62357"
+        },
+        {
+          "name": "micrometer-commons-1.17.2.jar",
+          "sha256": "af8c85e879025ce30c381e6810e14c4f52b4150894e36c815860d14763271348"
+        },
+        {
+          "name": "micrometer-observation-1.17.2.jar",
+          "sha256": "d3ff53cfa0532dc1af0de349073f9aeb985e01f4b88c1d904350178805859695"
+        },
+        {
+          "name": "spring-aop-7.0.10.jar",
+          "sha256": "babf50a645f4f788e1267078cf891e472f657cabf65518055cf5214220574e3f"
+        },
+        {
+          "name": "spring-beans-7.0.10.jar",
+          "sha256": "bd67c6fc887afa30cbcb489ff4f82bf19f818e79ab1cf1bef98dff8a289108ec"
+        },
+        {
+          "name": "spring-context-7.0.10.jar",
+          "sha256": "f0065166b6a5101a871ab8702d6c4011cf39faed370a64e7ef14a3ad2bf2a99a"
+        },
+        {
+          "name": "spring-core-7.0.10.jar",
+          "sha256": "a236f31a7c07e3a1a8e7839ec5c0d47b5cc75709132db50416d5dad320341f12"
+        },
+        {
+          "name": "spring-expression-7.0.10.jar",
+          "sha256": "12067b66548f7613fa8938ca6051a6d1dd8c397bf478e0bb1adb9936358ec81d"
+        }
+      ],
+      "runtimeEvidence": {
+        "exitCode": 0,
+        "stdout": "jdk-proxy=false\nresult=12\nruntime-positive=annotation.api.handle->annotation.selected.apply\nruntime-positive=annotation.selected.apply->annotation.selected.helper\nruntime-edge=springfixture.annotation.AnnotationMain$AnnotationApi#handle(Ljava/lang/String;)I->springfixture.annotation.AnnotationMain$SelectedPort#apply(Ljava/lang/String;)I\nruntime-edge=springfixture.annotation.AnnotationMain$SelectedPort#apply(Ljava/lang/String;)I->springfixture.annotation.AnnotationMain$SelectedPort#helper(Ljava/lang/String;)I\n",
+        "stderr": "",
+        "wallSeconds": 0.18822595799999997,
+        "observedCanonicalEdges": [
+          "springfixture.annotation.AnnotationMain$AnnotationApi#handle(Ljava/lang/String;)I->springfixture.annotation.AnnotationMain$SelectedPort#apply(Ljava/lang/String;)I",
+          "springfixture.annotation.AnnotationMain$SelectedPort#apply(Ljava/lang/String;)I->springfixture.annotation.AnnotationMain$SelectedPort#helper(Ljava/lang/String;)I"
+        ],
+        "observedRuntimeFacts": {
+          "jdkProxy": false
+        },
+        "observedPositiveEvents": [
+          "annotation.api.handle->annotation.selected.apply",
+          "annotation.selected.apply->annotation.selected.helper"
+        ],
+        "expectedPositivePairs": [
+          {
+            "caller": {
+              "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+              "name": "handle",
+              "descriptor": "(Ljava/lang/String;)I"
+            },
+            "target": {
+              "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+              "name": "apply",
+              "descriptor": "(Ljava/lang/String;)I"
+            }
+          },
+          {
+            "caller": {
+              "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+              "name": "apply",
+              "descriptor": "(Ljava/lang/String;)I"
+            },
+            "target": {
+              "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+              "name": "helper",
+              "descriptor": "(Ljava/lang/String;)I"
+            }
+          }
+        ],
+        "expectedRuntimeFacts": {
+          "jdkProxy": false
+        }
+      }
+    },
+    "profile_proxy": {
+      "module": "spring.profile_factory_jdk_proxy",
+      "includePackage": "springfixture.profile",
+      "runtimeMain": "springfixture.profile.ProfileMain",
+      "oracle": {
+        "schema": "jjamtong.callgraph-oracle.v1",
+        "projection": "api-root-static-required-and-runtime-positive-lower-bound",
+        "scopePackage": "springfixture.profile",
+        "root": {
+          "class": "springfixture.profile.ProfileMain$ProfileApi",
+          "name": "handle",
+          "descriptor": "(Ljava/lang/String;)I"
+        },
+        "roots": [
+          {
+            "class": "springfixture.profile.ProfileMain$ProfileApi",
+            "name": "handle",
+            "descriptor": "(Ljava/lang/String;)I"
+          }
+        ],
+        "scoredCallers": [
+          {
+            "class": "springfixture.profile.ProfileMain$ProfileApi",
+            "name": "handle",
+            "descriptor": "(Ljava/lang/String;)I"
+          },
+          {
+            "class": "springfixture.profile.ProfileMain$FixturePort",
+            "name": "apply",
+            "descriptor": "(Ljava/lang/String;)I"
+          }
+        ],
+        "requiredPairs": [
+          {
+            "caller": {
+              "class": "springfixture.profile.ProfileMain$FixturePort",
+              "name": "apply",
+              "descriptor": "(Ljava/lang/String;)I"
+            },
+            "target": {
+              "class": "springfixture.profile.ProfileMain$FixturePort",
+              "name": "helper",
+              "descriptor": "(Ljava/lang/String;)I"
+            }
+          }
+        ],
+        "staticRequiredPairs": [
+          {
+            "caller": {
+              "class": "springfixture.profile.ProfileMain$FixturePort",
+              "name": "apply",
+              "descriptor": "(Ljava/lang/String;)I"
+            },
+            "target": {
+              "class": "springfixture.profile.ProfileMain$FixturePort",
+              "name": "helper",
+              "descriptor": "(Ljava/lang/String;)I"
+            }
+          }
+        ],
+        "declaredBytecodeTargets": [
+          {
+            "caller": {
+              "class": "springfixture.profile.ProfileMain$ProfileApi",
+              "name": "handle",
+              "descriptor": "(Ljava/lang/String;)I"
+            },
+            "target": {
+              "class": "springfixture.profile.ProfileMain$ServicePort",
+              "name": "apply",
+              "descriptor": "(Ljava/lang/String;)I"
+            }
+          }
+        ],
+        "forbiddenPairs": [],
+        "runtimePositivePairs": [
+          {
+            "caller": {
+              "class": "springfixture.profile.ProfileMain$ProfileApi",
+              "name": "handle",
+              "descriptor": "(Ljava/lang/String;)I"
+            },
+            "target": {
+              "class": "springfixture.profile.ProfileMain$FixturePort",
+              "name": "apply",
+              "descriptor": "(Ljava/lang/String;)I"
+            }
+          },
+          {
+            "caller": {
+              "class": "springfixture.profile.ProfileMain$FixturePort",
+              "name": "apply",
+              "descriptor": "(Ljava/lang/String;)I"
+            },
+            "target": {
+              "class": "springfixture.profile.ProfileMain$FixturePort",
+              "name": "helper",
+              "descriptor": "(Ljava/lang/String;)I"
+            }
+          }
+        ],
+        "runtimePairClassification": [
+          {
+            "pair": {
+              "caller": {
+                "class": "springfixture.profile.ProfileMain$ProfileApi",
+                "name": "handle",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.profile.ProfileMain$FixturePort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              }
+            },
+            "classification": "ordinary-interface-dispatch-behind-incoming-api-proxy"
+          },
+          {
+            "pair": {
+              "caller": {
+                "class": "springfixture.profile.ProfileMain$FixturePort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.profile.ProfileMain$FixturePort",
+                "name": "helper",
+                "descriptor": "(Ljava/lang/String;)I"
+              }
+            },
+            "classification": "direct-java-private"
+          }
+        ],
+        "runtimeFacts": {
+          "jdkProxy": true
+        },
+        "frameworkBoundary": "Spring resolves the active profile bean, then ProxyFactory returns an incoming-api-proxy which delegates to the concrete ProfileApi root. The internal ProfileApi-to-ServicePort invokeinterface remains ordinary Java dispatch; this fixture does not model outgoing proxy dispatch.",
+        "runtimeObservationLimit": "Each runtimePositivePairs entry is an observed positive lower bound; an unobserved pair is unknown rather than impossible."
+      },
+      "compile": {
+        "wallSeconds": 0.27996691599999934,
+        "artifactSha256": "5dc997818715c1c883f01c17d0bfa42175dfb4a8490db8093faa570608eb2128",
+        "artifactBytes": 5420,
+        "sourceSha256": {
+          "springfixture/profile/ProfileMain.java": "429a4b66e6d7d5b72dd30d46809aa25cb131cd9f0f08ef309214f5d87acf24c4"
+        },
+        "classSha256": {
+          "springfixture/profile/ProfileMain$Api.class": "04cbdded66e05605e762b4e30eaad3721e4d09f592418927ce753ba71c9b1b76",
+          "springfixture/profile/ProfileMain$Config.class": "a40548b330fffc82f5ecfe6cab905239259ad0db07e6b9976770764e0478409f",
+          "springfixture/profile/ProfileMain$FixturePort.class": "953071bba36d8829c4c51323e3f81935e2d1b85da89d874739ed2bbdf2795711",
+          "springfixture/profile/ProfileMain$ProfileApi.class": "0e37f03023f4afbb4cb0d311401ec314bc8c7c38664aa6db637ed076f4770eef",
+          "springfixture/profile/ProfileMain$ServicePort.class": "8ada3a913d9f921aa750835689488837c369ec3d0cddca0345b080c73dd1b739",
+          "springfixture/profile/ProfileMain.class": "146d1799668dc5fcb13f46a28f9c75035091561b8c74222f69f3a308a7fc3f51"
+        }
+      },
+      "sourceLines": 81,
+      "sourceBytes": 3091,
+      "analysisClasspath": [
+        {
+          "name": "fixture.jar",
+          "sha256": "5dc997818715c1c883f01c17d0bfa42175dfb4a8490db8093faa570608eb2128"
+        },
+        {
+          "name": "commons-logging-1.3.6.jar",
+          "sha256": "f8ead8943401081dea0aa824b5b1ba40a0e4ed297a572a0f02258150a0b62357"
+        },
+        {
+          "name": "micrometer-commons-1.17.2.jar",
+          "sha256": "af8c85e879025ce30c381e6810e14c4f52b4150894e36c815860d14763271348"
+        },
+        {
+          "name": "micrometer-observation-1.17.2.jar",
+          "sha256": "d3ff53cfa0532dc1af0de349073f9aeb985e01f4b88c1d904350178805859695"
+        },
+        {
+          "name": "spring-aop-7.0.10.jar",
+          "sha256": "babf50a645f4f788e1267078cf891e472f657cabf65518055cf5214220574e3f"
+        },
+        {
+          "name": "spring-beans-7.0.10.jar",
+          "sha256": "bd67c6fc887afa30cbcb489ff4f82bf19f818e79ab1cf1bef98dff8a289108ec"
+        },
+        {
+          "name": "spring-context-7.0.10.jar",
+          "sha256": "f0065166b6a5101a871ab8702d6c4011cf39faed370a64e7ef14a3ad2bf2a99a"
+        },
+        {
+          "name": "spring-core-7.0.10.jar",
+          "sha256": "a236f31a7c07e3a1a8e7839ec5c0d47b5cc75709132db50416d5dad320341f12"
+        },
+        {
+          "name": "spring-expression-7.0.10.jar",
+          "sha256": "12067b66548f7613fa8938ca6051a6d1dd8c397bf478e0bb1adb9936358ec81d"
+        }
+      ],
+      "runtimeEvidence": {
+        "exitCode": 0,
+        "stdout": "jdk-proxy=true\nresult=15\nruntime-positive=profile.api.handle->profile.fixture.apply\nruntime-positive=profile.fixture.apply->profile.fixture.helper\nruntime-edge=springfixture.profile.ProfileMain$ProfileApi#handle(Ljava/lang/String;)I->springfixture.profile.ProfileMain$FixturePort#apply(Ljava/lang/String;)I\nruntime-edge=springfixture.profile.ProfileMain$FixturePort#apply(Ljava/lang/String;)I->springfixture.profile.ProfileMain$FixturePort#helper(Ljava/lang/String;)I\n",
+        "stderr": "",
+        "wallSeconds": 0.20497270800000145,
+        "observedCanonicalEdges": [
+          "springfixture.profile.ProfileMain$ProfileApi#handle(Ljava/lang/String;)I->springfixture.profile.ProfileMain$FixturePort#apply(Ljava/lang/String;)I",
+          "springfixture.profile.ProfileMain$FixturePort#apply(Ljava/lang/String;)I->springfixture.profile.ProfileMain$FixturePort#helper(Ljava/lang/String;)I"
+        ],
+        "observedRuntimeFacts": {
+          "jdkProxy": true
+        },
+        "observedPositiveEvents": [
+          "profile.api.handle->profile.fixture.apply",
+          "profile.fixture.apply->profile.fixture.helper"
+        ],
+        "expectedPositivePairs": [
+          {
+            "caller": {
+              "class": "springfixture.profile.ProfileMain$ProfileApi",
+              "name": "handle",
+              "descriptor": "(Ljava/lang/String;)I"
+            },
+            "target": {
+              "class": "springfixture.profile.ProfileMain$FixturePort",
+              "name": "apply",
+              "descriptor": "(Ljava/lang/String;)I"
+            }
+          },
+          {
+            "caller": {
+              "class": "springfixture.profile.ProfileMain$FixturePort",
+              "name": "apply",
+              "descriptor": "(Ljava/lang/String;)I"
+            },
+            "target": {
+              "class": "springfixture.profile.ProfileMain$FixturePort",
+              "name": "helper",
+              "descriptor": "(Ljava/lang/String;)I"
+            }
+          }
+        ],
+        "expectedRuntimeFacts": {
+          "jdkProxy": true
+        }
+      }
+    }
+  },
+  "observations": [
+    {
+      "exitCode": 0,
+      "timedOut": false,
+      "wallSeconds": 0.862535667,
+      "cpuSeconds": 3.2110279999999998,
+      "maxRssBytes": 1029636096,
+      "variant": "annotation",
+      "repetition": 0,
+      "algorithm": "CHA",
+      "entrypointMethod": "handle(Ljava/lang/String;)I",
+      "result": "MEASURED",
+      "outputSha256": "79354e239d131fe61770dd7a7cb400b2be2395e3fe404b92e442361c61275983",
+      "outputBytes": 18279,
+      "metrics": {
+        "staticRequired": {
+          "evaluation": "PARTIAL",
+          "tp": 1,
+          "fn": 0,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 1.0,
+          "rawCallsiteCount": 27,
+          "rawCallEdgeCount": 8,
+          "filteredProjectedPairCount": 4,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 3,
+          "unclassifiedPredictedPairs": [
+            {
+              "caller": {
+                "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+                "name": "handle",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              }
+            },
+            {
+              "caller": {
+                "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+                "name": "handle",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.annotation.AnnotationMain$UnselectedPort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              }
+            },
+            {
+              "caller": {
+                "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.annotation.AnnotationMain",
+                "name": "record",
+                "descriptor": "(Ljava/lang/String;)V"
+              }
+            }
+          ],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "runtimePositive": {
+          "evaluation": "PARTIAL",
+          "tp": 2,
+          "fn": 0,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 1.0,
+          "rawCallsiteCount": 27,
+          "rawCallEdgeCount": 8,
+          "filteredProjectedPairCount": 4,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 3,
+          "unclassifiedPredictedPairs": [
+            {
+              "caller": {
+                "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+                "name": "handle",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.annotation.AnnotationMain$UnselectedPort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              }
+            },
+            {
+              "caller": {
+                "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.annotation.AnnotationMain",
+                "name": "record",
+                "descriptor": "(Ljava/lang/String;)V"
+              }
+            }
+          ],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "scope": "explicit-api-root-no-spring-model"
+      },
+      "graphSha256": "79354e239d131fe61770dd7a7cb400b2be2395e3fe404b92e442361c61275983",
+      "entrypointPolicy": {
+        "frameworkModel": "NONE",
+        "kind": "exact-method",
+        "receiverParameterModel": "WALA DefaultEntrypoint(IMethod, IClassHierarchy)",
+        "requestedClass": "springfixture.annotation.AnnotationMain$AnnotationApi",
+        "requestedSelector": "handle(Ljava/lang/String;)I",
+        "resolvedMethods": [
+          {
+            "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+            "descriptor": "(Ljava/lang/String;)I",
+            "name": "handle"
+          }
+        ]
+      },
+      "wholeGraph": {
+        "contextNodeCount": 51,
+        "edgeCount": 66
+      },
+      "unresolvedCount": 0
+    },
+    {
+      "exitCode": 0,
+      "timedOut": false,
+      "wallSeconds": 0.852083084,
+      "cpuSeconds": 3.042962,
+      "maxRssBytes": 1032978432,
+      "variant": "annotation",
+      "repetition": 0,
+      "algorithm": "0-1-CFA",
+      "entrypointMethod": "handle(Ljava/lang/String;)I",
+      "result": "MEASURED",
+      "outputSha256": "78c0ba04beb7e926d096a2ec337822be8ec255ab7723a6c38f998802f92c3659",
+      "outputBytes": 6536,
+      "metrics": {
+        "staticRequired": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 1,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "runtimePositive": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 2,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "scope": "explicit-api-root-no-spring-model"
+      },
+      "graphSha256": "78c0ba04beb7e926d096a2ec337822be8ec255ab7723a6c38f998802f92c3659",
+      "entrypointPolicy": {
+        "frameworkModel": "NONE",
+        "kind": "exact-method",
+        "receiverParameterModel": "WALA DefaultEntrypoint(IMethod, IClassHierarchy)",
+        "requestedClass": "springfixture.annotation.AnnotationMain$AnnotationApi",
+        "requestedSelector": "handle(Ljava/lang/String;)I",
+        "resolvedMethods": [
+          {
+            "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+            "descriptor": "(Ljava/lang/String;)I",
+            "name": "handle"
+          }
+        ]
+      },
+      "wholeGraph": {
+        "contextNodeCount": 7,
+        "edgeCount": 8
+      },
+      "unresolvedCount": 1
+    },
+    {
+      "exitCode": 0,
+      "timedOut": false,
+      "wallSeconds": 0.896184334,
+      "cpuSeconds": 3.073813,
+      "maxRssBytes": 1030930432,
+      "variant": "annotation",
+      "repetition": 0,
+      "algorithm": "NCFA-1",
+      "entrypointMethod": "handle(Ljava/lang/String;)I",
+      "result": "MEASURED",
+      "outputSha256": "a0e08cd32c8c7ad51776ef4b4dc83e047759ec1513893ca60a270eee9fd95a21",
+      "outputBytes": 6535,
+      "metrics": {
+        "staticRequired": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 1,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "runtimePositive": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 2,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "scope": "explicit-api-root-no-spring-model"
+      },
+      "graphSha256": "a0e08cd32c8c7ad51776ef4b4dc83e047759ec1513893ca60a270eee9fd95a21",
+      "entrypointPolicy": {
+        "frameworkModel": "NONE",
+        "kind": "exact-method",
+        "receiverParameterModel": "WALA DefaultEntrypoint(IMethod, IClassHierarchy)",
+        "requestedClass": "springfixture.annotation.AnnotationMain$AnnotationApi",
+        "requestedSelector": "handle(Ljava/lang/String;)I",
+        "resolvedMethods": [
+          {
+            "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+            "descriptor": "(Ljava/lang/String;)I",
+            "name": "handle"
+          }
+        ]
+      },
+      "wholeGraph": {
+        "contextNodeCount": 9,
+        "edgeCount": 8
+      },
+      "unresolvedCount": 1
+    },
+    {
+      "exitCode": 0,
+      "timedOut": false,
+      "wallSeconds": 0.8814968329999999,
+      "cpuSeconds": 3.1511639999999996,
+      "maxRssBytes": 1041432576,
+      "variant": "annotation",
+      "repetition": 1,
+      "algorithm": "CHA",
+      "entrypointMethod": "handle(Ljava/lang/String;)I",
+      "result": "MEASURED",
+      "outputSha256": "79354e239d131fe61770dd7a7cb400b2be2395e3fe404b92e442361c61275983",
+      "outputBytes": 18279,
+      "metrics": {
+        "staticRequired": {
+          "evaluation": "PARTIAL",
+          "tp": 1,
+          "fn": 0,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 1.0,
+          "rawCallsiteCount": 27,
+          "rawCallEdgeCount": 8,
+          "filteredProjectedPairCount": 4,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 3,
+          "unclassifiedPredictedPairs": [
+            {
+              "caller": {
+                "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+                "name": "handle",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              }
+            },
+            {
+              "caller": {
+                "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+                "name": "handle",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.annotation.AnnotationMain$UnselectedPort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              }
+            },
+            {
+              "caller": {
+                "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.annotation.AnnotationMain",
+                "name": "record",
+                "descriptor": "(Ljava/lang/String;)V"
+              }
+            }
+          ],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "runtimePositive": {
+          "evaluation": "PARTIAL",
+          "tp": 2,
+          "fn": 0,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 1.0,
+          "rawCallsiteCount": 27,
+          "rawCallEdgeCount": 8,
+          "filteredProjectedPairCount": 4,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 3,
+          "unclassifiedPredictedPairs": [
+            {
+              "caller": {
+                "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+                "name": "handle",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.annotation.AnnotationMain$UnselectedPort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              }
+            },
+            {
+              "caller": {
+                "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.annotation.AnnotationMain",
+                "name": "record",
+                "descriptor": "(Ljava/lang/String;)V"
+              }
+            }
+          ],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "scope": "explicit-api-root-no-spring-model"
+      },
+      "graphSha256": "79354e239d131fe61770dd7a7cb400b2be2395e3fe404b92e442361c61275983",
+      "entrypointPolicy": {
+        "frameworkModel": "NONE",
+        "kind": "exact-method",
+        "receiverParameterModel": "WALA DefaultEntrypoint(IMethod, IClassHierarchy)",
+        "requestedClass": "springfixture.annotation.AnnotationMain$AnnotationApi",
+        "requestedSelector": "handle(Ljava/lang/String;)I",
+        "resolvedMethods": [
+          {
+            "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+            "descriptor": "(Ljava/lang/String;)I",
+            "name": "handle"
+          }
+        ]
+      },
+      "wholeGraph": {
+        "contextNodeCount": 51,
+        "edgeCount": 66
+      },
+      "unresolvedCount": 0
+    },
+    {
+      "exitCode": 0,
+      "timedOut": false,
+      "wallSeconds": 0.8812711250000005,
+      "cpuSeconds": 3.1582969999999997,
+      "maxRssBytes": 1044381696,
+      "variant": "annotation",
+      "repetition": 1,
+      "algorithm": "0-1-CFA",
+      "entrypointMethod": "handle(Ljava/lang/String;)I",
+      "result": "MEASURED",
+      "outputSha256": "78c0ba04beb7e926d096a2ec337822be8ec255ab7723a6c38f998802f92c3659",
+      "outputBytes": 6536,
+      "metrics": {
+        "staticRequired": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 1,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "runtimePositive": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 2,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "scope": "explicit-api-root-no-spring-model"
+      },
+      "graphSha256": "78c0ba04beb7e926d096a2ec337822be8ec255ab7723a6c38f998802f92c3659",
+      "entrypointPolicy": {
+        "frameworkModel": "NONE",
+        "kind": "exact-method",
+        "receiverParameterModel": "WALA DefaultEntrypoint(IMethod, IClassHierarchy)",
+        "requestedClass": "springfixture.annotation.AnnotationMain$AnnotationApi",
+        "requestedSelector": "handle(Ljava/lang/String;)I",
+        "resolvedMethods": [
+          {
+            "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+            "descriptor": "(Ljava/lang/String;)I",
+            "name": "handle"
+          }
+        ]
+      },
+      "wholeGraph": {
+        "contextNodeCount": 7,
+        "edgeCount": 8
+      },
+      "unresolvedCount": 1
+    },
+    {
+      "exitCode": 0,
+      "timedOut": false,
+      "wallSeconds": 0.8685812500000001,
+      "cpuSeconds": 3.0981080000000003,
+      "maxRssBytes": 1078870016,
+      "variant": "annotation",
+      "repetition": 1,
+      "algorithm": "NCFA-1",
+      "entrypointMethod": "handle(Ljava/lang/String;)I",
+      "result": "MEASURED",
+      "outputSha256": "a0e08cd32c8c7ad51776ef4b4dc83e047759ec1513893ca60a270eee9fd95a21",
+      "outputBytes": 6535,
+      "metrics": {
+        "staticRequired": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 1,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "runtimePositive": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 2,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "scope": "explicit-api-root-no-spring-model"
+      },
+      "graphSha256": "a0e08cd32c8c7ad51776ef4b4dc83e047759ec1513893ca60a270eee9fd95a21",
+      "entrypointPolicy": {
+        "frameworkModel": "NONE",
+        "kind": "exact-method",
+        "receiverParameterModel": "WALA DefaultEntrypoint(IMethod, IClassHierarchy)",
+        "requestedClass": "springfixture.annotation.AnnotationMain$AnnotationApi",
+        "requestedSelector": "handle(Ljava/lang/String;)I",
+        "resolvedMethods": [
+          {
+            "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+            "descriptor": "(Ljava/lang/String;)I",
+            "name": "handle"
+          }
+        ]
+      },
+      "wholeGraph": {
+        "contextNodeCount": 9,
+        "edgeCount": 8
+      },
+      "unresolvedCount": 1
+    },
+    {
+      "exitCode": 0,
+      "timedOut": false,
+      "wallSeconds": 0.8789327499999997,
+      "cpuSeconds": 3.2051649999999996,
+      "maxRssBytes": 1064091648,
+      "variant": "annotation",
+      "repetition": 2,
+      "algorithm": "CHA",
+      "entrypointMethod": "handle(Ljava/lang/String;)I",
+      "result": "MEASURED",
+      "outputSha256": "79354e239d131fe61770dd7a7cb400b2be2395e3fe404b92e442361c61275983",
+      "outputBytes": 18279,
+      "metrics": {
+        "staticRequired": {
+          "evaluation": "PARTIAL",
+          "tp": 1,
+          "fn": 0,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 1.0,
+          "rawCallsiteCount": 27,
+          "rawCallEdgeCount": 8,
+          "filteredProjectedPairCount": 4,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 3,
+          "unclassifiedPredictedPairs": [
+            {
+              "caller": {
+                "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+                "name": "handle",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              }
+            },
+            {
+              "caller": {
+                "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+                "name": "handle",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.annotation.AnnotationMain$UnselectedPort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              }
+            },
+            {
+              "caller": {
+                "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.annotation.AnnotationMain",
+                "name": "record",
+                "descriptor": "(Ljava/lang/String;)V"
+              }
+            }
+          ],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "runtimePositive": {
+          "evaluation": "PARTIAL",
+          "tp": 2,
+          "fn": 0,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 1.0,
+          "rawCallsiteCount": 27,
+          "rawCallEdgeCount": 8,
+          "filteredProjectedPairCount": 4,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 3,
+          "unclassifiedPredictedPairs": [
+            {
+              "caller": {
+                "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+                "name": "handle",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.annotation.AnnotationMain$UnselectedPort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              }
+            },
+            {
+              "caller": {
+                "class": "springfixture.annotation.AnnotationMain$SelectedPort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.annotation.AnnotationMain",
+                "name": "record",
+                "descriptor": "(Ljava/lang/String;)V"
+              }
+            }
+          ],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "scope": "explicit-api-root-no-spring-model"
+      },
+      "graphSha256": "79354e239d131fe61770dd7a7cb400b2be2395e3fe404b92e442361c61275983",
+      "entrypointPolicy": {
+        "frameworkModel": "NONE",
+        "kind": "exact-method",
+        "receiverParameterModel": "WALA DefaultEntrypoint(IMethod, IClassHierarchy)",
+        "requestedClass": "springfixture.annotation.AnnotationMain$AnnotationApi",
+        "requestedSelector": "handle(Ljava/lang/String;)I",
+        "resolvedMethods": [
+          {
+            "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+            "descriptor": "(Ljava/lang/String;)I",
+            "name": "handle"
+          }
+        ]
+      },
+      "wholeGraph": {
+        "contextNodeCount": 51,
+        "edgeCount": 66
+      },
+      "unresolvedCount": 0
+    },
+    {
+      "exitCode": 0,
+      "timedOut": false,
+      "wallSeconds": 0.8870524160000004,
+      "cpuSeconds": 3.221594,
+      "maxRssBytes": 1041252352,
+      "variant": "annotation",
+      "repetition": 2,
+      "algorithm": "0-1-CFA",
+      "entrypointMethod": "handle(Ljava/lang/String;)I",
+      "result": "MEASURED",
+      "outputSha256": "78c0ba04beb7e926d096a2ec337822be8ec255ab7723a6c38f998802f92c3659",
+      "outputBytes": 6536,
+      "metrics": {
+        "staticRequired": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 1,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "runtimePositive": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 2,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "scope": "explicit-api-root-no-spring-model"
+      },
+      "graphSha256": "78c0ba04beb7e926d096a2ec337822be8ec255ab7723a6c38f998802f92c3659",
+      "entrypointPolicy": {
+        "frameworkModel": "NONE",
+        "kind": "exact-method",
+        "receiverParameterModel": "WALA DefaultEntrypoint(IMethod, IClassHierarchy)",
+        "requestedClass": "springfixture.annotation.AnnotationMain$AnnotationApi",
+        "requestedSelector": "handle(Ljava/lang/String;)I",
+        "resolvedMethods": [
+          {
+            "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+            "descriptor": "(Ljava/lang/String;)I",
+            "name": "handle"
+          }
+        ]
+      },
+      "wholeGraph": {
+        "contextNodeCount": 7,
+        "edgeCount": 8
+      },
+      "unresolvedCount": 1
+    },
+    {
+      "exitCode": 0,
+      "timedOut": false,
+      "wallSeconds": 0.862785542000001,
+      "cpuSeconds": 3.066122,
+      "maxRssBytes": 1054130176,
+      "variant": "annotation",
+      "repetition": 2,
+      "algorithm": "NCFA-1",
+      "entrypointMethod": "handle(Ljava/lang/String;)I",
+      "result": "MEASURED",
+      "outputSha256": "a0e08cd32c8c7ad51776ef4b4dc83e047759ec1513893ca60a270eee9fd95a21",
+      "outputBytes": 6535,
+      "metrics": {
+        "staticRequired": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 1,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "runtimePositive": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 2,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "scope": "explicit-api-root-no-spring-model"
+      },
+      "graphSha256": "a0e08cd32c8c7ad51776ef4b4dc83e047759ec1513893ca60a270eee9fd95a21",
+      "entrypointPolicy": {
+        "frameworkModel": "NONE",
+        "kind": "exact-method",
+        "receiverParameterModel": "WALA DefaultEntrypoint(IMethod, IClassHierarchy)",
+        "requestedClass": "springfixture.annotation.AnnotationMain$AnnotationApi",
+        "requestedSelector": "handle(Ljava/lang/String;)I",
+        "resolvedMethods": [
+          {
+            "class": "springfixture.annotation.AnnotationMain$AnnotationApi",
+            "descriptor": "(Ljava/lang/String;)I",
+            "name": "handle"
+          }
+        ]
+      },
+      "wholeGraph": {
+        "contextNodeCount": 9,
+        "edgeCount": 8
+      },
+      "unresolvedCount": 1
+    },
+    {
+      "exitCode": 0,
+      "timedOut": false,
+      "wallSeconds": 0.9193262089999994,
+      "cpuSeconds": 3.196701,
+      "maxRssBytes": 1053933568,
+      "variant": "profile_proxy",
+      "repetition": 0,
+      "algorithm": "CHA",
+      "entrypointMethod": "handle(Ljava/lang/String;)I",
+      "result": "MEASURED",
+      "outputSha256": "8822c0ae26856c1509156ed427898b2b7fd4030511b6d5742c84e34eb2301ab9",
+      "outputBytes": 15242,
+      "metrics": {
+        "staticRequired": {
+          "evaluation": "PARTIAL",
+          "tp": 1,
+          "fn": 0,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 1.0,
+          "rawCallsiteCount": 25,
+          "rawCallEdgeCount": 6,
+          "filteredProjectedPairCount": 3,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 2,
+          "unclassifiedPredictedPairs": [
+            {
+              "caller": {
+                "class": "springfixture.profile.ProfileMain$FixturePort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.profile.ProfileMain",
+                "name": "record",
+                "descriptor": "(Ljava/lang/String;)V"
+              }
+            },
+            {
+              "caller": {
+                "class": "springfixture.profile.ProfileMain$ProfileApi",
+                "name": "handle",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.profile.ProfileMain$FixturePort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              }
+            }
+          ],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "runtimePositive": {
+          "evaluation": "PARTIAL",
+          "tp": 2,
+          "fn": 0,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 1.0,
+          "rawCallsiteCount": 25,
+          "rawCallEdgeCount": 6,
+          "filteredProjectedPairCount": 3,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 2,
+          "unclassifiedPredictedPairs": [
+            {
+              "caller": {
+                "class": "springfixture.profile.ProfileMain$FixturePort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.profile.ProfileMain",
+                "name": "record",
+                "descriptor": "(Ljava/lang/String;)V"
+              }
+            }
+          ],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "scope": "explicit-api-root-no-spring-model"
+      },
+      "graphSha256": "8822c0ae26856c1509156ed427898b2b7fd4030511b6d5742c84e34eb2301ab9",
+      "entrypointPolicy": {
+        "frameworkModel": "NONE",
+        "kind": "exact-method",
+        "receiverParameterModel": "WALA DefaultEntrypoint(IMethod, IClassHierarchy)",
+        "requestedClass": "springfixture.profile.ProfileMain$ProfileApi",
+        "requestedSelector": "handle(Ljava/lang/String;)I",
+        "resolvedMethods": [
+          {
+            "class": "springfixture.profile.ProfileMain$ProfileApi",
+            "descriptor": "(Ljava/lang/String;)I",
+            "name": "handle"
+          }
+        ]
+      },
+      "wholeGraph": {
+        "contextNodeCount": 50,
+        "edgeCount": 64
+      },
+      "unresolvedCount": 0
+    },
+    {
+      "exitCode": 0,
+      "timedOut": false,
+      "wallSeconds": 0.8936352499999991,
+      "cpuSeconds": 3.109444,
+      "maxRssBytes": 1060667392,
+      "variant": "profile_proxy",
+      "repetition": 0,
+      "algorithm": "0-1-CFA",
+      "entrypointMethod": "handle(Ljava/lang/String;)I",
+      "result": "MEASURED",
+      "outputSha256": "cd31c690ce5e7ad1c9f0195d9a84e924ad5e68f572802ce82db97c919d3ab8c2",
+      "outputBytes": 5662,
+      "metrics": {
+        "staticRequired": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 1,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "runtimePositive": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 2,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "scope": "explicit-api-root-no-spring-model"
+      },
+      "graphSha256": "cd31c690ce5e7ad1c9f0195d9a84e924ad5e68f572802ce82db97c919d3ab8c2",
+      "entrypointPolicy": {
+        "frameworkModel": "NONE",
+        "kind": "exact-method",
+        "receiverParameterModel": "WALA DefaultEntrypoint(IMethod, IClassHierarchy)",
+        "requestedClass": "springfixture.profile.ProfileMain$ProfileApi",
+        "requestedSelector": "handle(Ljava/lang/String;)I",
+        "resolvedMethods": [
+          {
+            "class": "springfixture.profile.ProfileMain$ProfileApi",
+            "descriptor": "(Ljava/lang/String;)I",
+            "name": "handle"
+          }
+        ]
+      },
+      "wholeGraph": {
+        "contextNodeCount": 7,
+        "edgeCount": 8
+      },
+      "unresolvedCount": 1
+    },
+    {
+      "exitCode": 0,
+      "timedOut": false,
+      "wallSeconds": 0.8459062919999987,
+      "cpuSeconds": 3.0921589999999997,
+      "maxRssBytes": 1046937600,
+      "variant": "profile_proxy",
+      "repetition": 0,
+      "algorithm": "NCFA-1",
+      "entrypointMethod": "handle(Ljava/lang/String;)I",
+      "result": "MEASURED",
+      "outputSha256": "a11ea2253ae4a7ab9efa94d4977ccf5bddc4cdb7f60f5fb2c15c9c62dd2a484c",
+      "outputBytes": 5661,
+      "metrics": {
+        "staticRequired": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 1,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "runtimePositive": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 2,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "scope": "explicit-api-root-no-spring-model"
+      },
+      "graphSha256": "a11ea2253ae4a7ab9efa94d4977ccf5bddc4cdb7f60f5fb2c15c9c62dd2a484c",
+      "entrypointPolicy": {
+        "frameworkModel": "NONE",
+        "kind": "exact-method",
+        "receiverParameterModel": "WALA DefaultEntrypoint(IMethod, IClassHierarchy)",
+        "requestedClass": "springfixture.profile.ProfileMain$ProfileApi",
+        "requestedSelector": "handle(Ljava/lang/String;)I",
+        "resolvedMethods": [
+          {
+            "class": "springfixture.profile.ProfileMain$ProfileApi",
+            "descriptor": "(Ljava/lang/String;)I",
+            "name": "handle"
+          }
+        ]
+      },
+      "wholeGraph": {
+        "contextNodeCount": 9,
+        "edgeCount": 8
+      },
+      "unresolvedCount": 1
+    },
+    {
+      "exitCode": 0,
+      "timedOut": false,
+      "wallSeconds": 0.8768772089999999,
+      "cpuSeconds": 3.220401,
+      "maxRssBytes": 1037025280,
+      "variant": "profile_proxy",
+      "repetition": 1,
+      "algorithm": "CHA",
+      "entrypointMethod": "handle(Ljava/lang/String;)I",
+      "result": "MEASURED",
+      "outputSha256": "8822c0ae26856c1509156ed427898b2b7fd4030511b6d5742c84e34eb2301ab9",
+      "outputBytes": 15242,
+      "metrics": {
+        "staticRequired": {
+          "evaluation": "PARTIAL",
+          "tp": 1,
+          "fn": 0,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 1.0,
+          "rawCallsiteCount": 25,
+          "rawCallEdgeCount": 6,
+          "filteredProjectedPairCount": 3,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 2,
+          "unclassifiedPredictedPairs": [
+            {
+              "caller": {
+                "class": "springfixture.profile.ProfileMain$FixturePort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.profile.ProfileMain",
+                "name": "record",
+                "descriptor": "(Ljava/lang/String;)V"
+              }
+            },
+            {
+              "caller": {
+                "class": "springfixture.profile.ProfileMain$ProfileApi",
+                "name": "handle",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.profile.ProfileMain$FixturePort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              }
+            }
+          ],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "runtimePositive": {
+          "evaluation": "PARTIAL",
+          "tp": 2,
+          "fn": 0,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 1.0,
+          "rawCallsiteCount": 25,
+          "rawCallEdgeCount": 6,
+          "filteredProjectedPairCount": 3,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 2,
+          "unclassifiedPredictedPairs": [
+            {
+              "caller": {
+                "class": "springfixture.profile.ProfileMain$FixturePort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.profile.ProfileMain",
+                "name": "record",
+                "descriptor": "(Ljava/lang/String;)V"
+              }
+            }
+          ],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "scope": "explicit-api-root-no-spring-model"
+      },
+      "graphSha256": "8822c0ae26856c1509156ed427898b2b7fd4030511b6d5742c84e34eb2301ab9",
+      "entrypointPolicy": {
+        "frameworkModel": "NONE",
+        "kind": "exact-method",
+        "receiverParameterModel": "WALA DefaultEntrypoint(IMethod, IClassHierarchy)",
+        "requestedClass": "springfixture.profile.ProfileMain$ProfileApi",
+        "requestedSelector": "handle(Ljava/lang/String;)I",
+        "resolvedMethods": [
+          {
+            "class": "springfixture.profile.ProfileMain$ProfileApi",
+            "descriptor": "(Ljava/lang/String;)I",
+            "name": "handle"
+          }
+        ]
+      },
+      "wholeGraph": {
+        "contextNodeCount": 50,
+        "edgeCount": 64
+      },
+      "unresolvedCount": 0
+    },
+    {
+      "exitCode": 0,
+      "timedOut": false,
+      "wallSeconds": 0.8745361250000006,
+      "cpuSeconds": 3.074087,
+      "maxRssBytes": 1028505600,
+      "variant": "profile_proxy",
+      "repetition": 1,
+      "algorithm": "0-1-CFA",
+      "entrypointMethod": "handle(Ljava/lang/String;)I",
+      "result": "MEASURED",
+      "outputSha256": "cd31c690ce5e7ad1c9f0195d9a84e924ad5e68f572802ce82db97c919d3ab8c2",
+      "outputBytes": 5662,
+      "metrics": {
+        "staticRequired": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 1,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "runtimePositive": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 2,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "scope": "explicit-api-root-no-spring-model"
+      },
+      "graphSha256": "cd31c690ce5e7ad1c9f0195d9a84e924ad5e68f572802ce82db97c919d3ab8c2",
+      "entrypointPolicy": {
+        "frameworkModel": "NONE",
+        "kind": "exact-method",
+        "receiverParameterModel": "WALA DefaultEntrypoint(IMethod, IClassHierarchy)",
+        "requestedClass": "springfixture.profile.ProfileMain$ProfileApi",
+        "requestedSelector": "handle(Ljava/lang/String;)I",
+        "resolvedMethods": [
+          {
+            "class": "springfixture.profile.ProfileMain$ProfileApi",
+            "descriptor": "(Ljava/lang/String;)I",
+            "name": "handle"
+          }
+        ]
+      },
+      "wholeGraph": {
+        "contextNodeCount": 7,
+        "edgeCount": 8
+      },
+      "unresolvedCount": 1
+    },
+    {
+      "exitCode": 0,
+      "timedOut": false,
+      "wallSeconds": 0.8763283749999999,
+      "cpuSeconds": 3.083252,
+      "maxRssBytes": 1042972672,
+      "variant": "profile_proxy",
+      "repetition": 1,
+      "algorithm": "NCFA-1",
+      "entrypointMethod": "handle(Ljava/lang/String;)I",
+      "result": "MEASURED",
+      "outputSha256": "a11ea2253ae4a7ab9efa94d4977ccf5bddc4cdb7f60f5fb2c15c9c62dd2a484c",
+      "outputBytes": 5661,
+      "metrics": {
+        "staticRequired": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 1,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "runtimePositive": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 2,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "scope": "explicit-api-root-no-spring-model"
+      },
+      "graphSha256": "a11ea2253ae4a7ab9efa94d4977ccf5bddc4cdb7f60f5fb2c15c9c62dd2a484c",
+      "entrypointPolicy": {
+        "frameworkModel": "NONE",
+        "kind": "exact-method",
+        "receiverParameterModel": "WALA DefaultEntrypoint(IMethod, IClassHierarchy)",
+        "requestedClass": "springfixture.profile.ProfileMain$ProfileApi",
+        "requestedSelector": "handle(Ljava/lang/String;)I",
+        "resolvedMethods": [
+          {
+            "class": "springfixture.profile.ProfileMain$ProfileApi",
+            "descriptor": "(Ljava/lang/String;)I",
+            "name": "handle"
+          }
+        ]
+      },
+      "wholeGraph": {
+        "contextNodeCount": 9,
+        "edgeCount": 8
+      },
+      "unresolvedCount": 1
+    },
+    {
+      "exitCode": 0,
+      "timedOut": false,
+      "wallSeconds": 0.8927007090000014,
+      "cpuSeconds": 3.30205,
+      "maxRssBytes": 1036451840,
+      "variant": "profile_proxy",
+      "repetition": 2,
+      "algorithm": "CHA",
+      "entrypointMethod": "handle(Ljava/lang/String;)I",
+      "result": "MEASURED",
+      "outputSha256": "8822c0ae26856c1509156ed427898b2b7fd4030511b6d5742c84e34eb2301ab9",
+      "outputBytes": 15242,
+      "metrics": {
+        "staticRequired": {
+          "evaluation": "PARTIAL",
+          "tp": 1,
+          "fn": 0,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 1.0,
+          "rawCallsiteCount": 25,
+          "rawCallEdgeCount": 6,
+          "filteredProjectedPairCount": 3,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 2,
+          "unclassifiedPredictedPairs": [
+            {
+              "caller": {
+                "class": "springfixture.profile.ProfileMain$FixturePort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.profile.ProfileMain",
+                "name": "record",
+                "descriptor": "(Ljava/lang/String;)V"
+              }
+            },
+            {
+              "caller": {
+                "class": "springfixture.profile.ProfileMain$ProfileApi",
+                "name": "handle",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.profile.ProfileMain$FixturePort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              }
+            }
+          ],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "runtimePositive": {
+          "evaluation": "PARTIAL",
+          "tp": 2,
+          "fn": 0,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 1.0,
+          "rawCallsiteCount": 25,
+          "rawCallEdgeCount": 6,
+          "filteredProjectedPairCount": 3,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 2,
+          "unclassifiedPredictedPairs": [
+            {
+              "caller": {
+                "class": "springfixture.profile.ProfileMain$FixturePort",
+                "name": "apply",
+                "descriptor": "(Ljava/lang/String;)I"
+              },
+              "target": {
+                "class": "springfixture.profile.ProfileMain",
+                "name": "record",
+                "descriptor": "(Ljava/lang/String;)V"
+              }
+            }
+          ],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "scope": "explicit-api-root-no-spring-model"
+      },
+      "graphSha256": "8822c0ae26856c1509156ed427898b2b7fd4030511b6d5742c84e34eb2301ab9",
+      "entrypointPolicy": {
+        "frameworkModel": "NONE",
+        "kind": "exact-method",
+        "receiverParameterModel": "WALA DefaultEntrypoint(IMethod, IClassHierarchy)",
+        "requestedClass": "springfixture.profile.ProfileMain$ProfileApi",
+        "requestedSelector": "handle(Ljava/lang/String;)I",
+        "resolvedMethods": [
+          {
+            "class": "springfixture.profile.ProfileMain$ProfileApi",
+            "descriptor": "(Ljava/lang/String;)I",
+            "name": "handle"
+          }
+        ]
+      },
+      "wholeGraph": {
+        "contextNodeCount": 50,
+        "edgeCount": 64
+      },
+      "unresolvedCount": 0
+    },
+    {
+      "exitCode": 0,
+      "timedOut": false,
+      "wallSeconds": 0.8552184169999997,
+      "cpuSeconds": 3.153303,
+      "maxRssBytes": 1025769472,
+      "variant": "profile_proxy",
+      "repetition": 2,
+      "algorithm": "0-1-CFA",
+      "entrypointMethod": "handle(Ljava/lang/String;)I",
+      "result": "MEASURED",
+      "outputSha256": "cd31c690ce5e7ad1c9f0195d9a84e924ad5e68f572802ce82db97c919d3ab8c2",
+      "outputBytes": 5662,
+      "metrics": {
+        "staticRequired": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 1,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "runtimePositive": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 2,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "scope": "explicit-api-root-no-spring-model"
+      },
+      "graphSha256": "cd31c690ce5e7ad1c9f0195d9a84e924ad5e68f572802ce82db97c919d3ab8c2",
+      "entrypointPolicy": {
+        "frameworkModel": "NONE",
+        "kind": "exact-method",
+        "receiverParameterModel": "WALA DefaultEntrypoint(IMethod, IClassHierarchy)",
+        "requestedClass": "springfixture.profile.ProfileMain$ProfileApi",
+        "requestedSelector": "handle(Ljava/lang/String;)I",
+        "resolvedMethods": [
+          {
+            "class": "springfixture.profile.ProfileMain$ProfileApi",
+            "descriptor": "(Ljava/lang/String;)I",
+            "name": "handle"
+          }
+        ]
+      },
+      "wholeGraph": {
+        "contextNodeCount": 7,
+        "edgeCount": 8
+      },
+      "unresolvedCount": 1
+    },
+    {
+      "exitCode": 0,
+      "timedOut": false,
+      "wallSeconds": 0.8707599590000008,
+      "cpuSeconds": 3.133466,
+      "maxRssBytes": 1070907392,
+      "variant": "profile_proxy",
+      "repetition": 2,
+      "algorithm": "NCFA-1",
+      "entrypointMethod": "handle(Ljava/lang/String;)I",
+      "result": "MEASURED",
+      "outputSha256": "a11ea2253ae4a7ab9efa94d4977ccf5bddc4cdb7f60f5fb2c15c9c62dd2a484c",
+      "outputBytes": 5661,
+      "metrics": {
+        "staticRequired": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 1,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "runtimePositive": {
+          "evaluation": "COMPLETE",
+          "tp": 0,
+          "fn": 2,
+          "explicitForbiddenFp": 0,
+          "knownUniversePrecision": null,
+          "recall": 0.0,
+          "rawCallsiteCount": 1,
+          "rawCallEdgeCount": 0,
+          "filteredProjectedPairCount": 0,
+          "excludedInitializerPairCount": 0,
+          "unscoredProjectedPairCount": 0,
+          "unclassifiedPredictedPairs": [],
+          "precisionLimit": "No independent impossible-pair universe; runtime positives are lower bounds."
+        },
+        "scope": "explicit-api-root-no-spring-model"
+      },
+      "graphSha256": "a11ea2253ae4a7ab9efa94d4977ccf5bddc4cdb7f60f5fb2c15c9c62dd2a484c",
+      "entrypointPolicy": {
+        "frameworkModel": "NONE",
+        "kind": "exact-method",
+        "receiverParameterModel": "WALA DefaultEntrypoint(IMethod, IClassHierarchy)",
+        "requestedClass": "springfixture.profile.ProfileMain$ProfileApi",
+        "requestedSelector": "handle(Ljava/lang/String;)I",
+        "resolvedMethods": [
+          {
+            "class": "springfixture.profile.ProfileMain$ProfileApi",
+            "descriptor": "(Ljava/lang/String;)I",
+            "name": "handle"
+          }
+        ]
+      },
+      "wholeGraph": {
+        "contextNodeCount": 9,
+        "edgeCount": 8
+      },
+      "unresolvedCount": 1
+    }
+  ],
+  "graphsBySha256": {
+    "79354e239d131fe61770dd7a7cb400b2be2395e3fe404b92e442361c61275983": {
+      "rawUtf8": "{\n  \"algorithm\": \"CHA\",\n  \"analysisPolicy\": {\n    \"builderApi\": \"new CHACallGraph(IClassHierarchy, boolean).init(Iterable<Entrypoint>)\",\n    \"configuredCallStringDepth\": null,\n    \"configuredHeapAbstraction\": null,\n    \"runtimeBuilderClass\": \"com.ibm.wala.ipa.callgraph.cha.CHACallGraph\",\n    \"runtimeContextSelectorClass\": null,\n    \"runtimeInstanceKeyFactoryClass\": null\n  },\n  \"calls\": [\n    {\n      \"bytecodeIndex\": 2,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"apply\"\n      },\n      \"callerContext\": \"Everywhere\",\n      \"target\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"targetContext\": \"Everywhere\"\n    },\n    {\n      \"bytecodeIndex\": 2,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"helper\"\n      },\n      \"callerContext\": \"Everywhere\",\n      \"target\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"targetContext\": \"Everywhere\"\n    },\n    {\n      \"bytecodeIndex\": 2,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$UnselectedPort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"apply\"\n      },\n      \"callerContext\": \"Everywhere\",\n      \"target\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"targetContext\": \"Everywhere\"\n    },\n    {\n      \"bytecodeIndex\": 5,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"handle\"\n      },\n      \"callerContext\": \"Everywhere\",\n      \"target\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"apply\"\n      },\n      \"targetContext\": \"Everywhere\"\n    },\n    {\n      \"bytecodeIndex\": 5,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"handle\"\n      },\n      \"callerContext\": \"Everywhere\",\n      \"target\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$UnselectedPort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"apply\"\n      },\n      \"targetContext\": \"Everywhere\"\n    },\n    {\n      \"bytecodeIndex\": 61,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"callerContext\": \"Everywhere\",\n      \"target\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n        \"name\": \"methodKey\"\n      },\n      \"targetContext\": \"Everywhere\"\n    },\n    {\n      \"bytecodeIndex\": 65,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"callerContext\": \"Everywhere\",\n      \"target\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n        \"name\": \"methodKey\"\n      },\n      \"targetContext\": \"Everywhere\"\n    },\n    {\n      \"bytecodeIndex\": 7,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"apply\"\n      },\n      \"callerContext\": \"Everywhere\",\n      \"target\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"helper\"\n      },\n      \"targetContext\": \"Everywhere\"\n    }\n  ],\n  \"entrypoint\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n  \"entrypointPolicy\": {\n    \"frameworkModel\": \"NONE\",\n    \"kind\": \"exact-method\",\n    \"receiverParameterModel\": \"WALA DefaultEntrypoint(IMethod, IClassHierarchy)\",\n    \"requestedClass\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n    \"requestedSelector\": \"handle(Ljava/lang/String;)I\",\n    \"resolvedMethods\": [\n      {\n        \"class\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"handle\"\n      }\n    ]\n  },\n  \"excludedCalls\": [\n    {\n      \"bytecodeIndex\": 1,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n        \"name\": \"methodKey\"\n      },\n      \"declaredTargetClass\": \"java.lang.StackWalker$StackFrame\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 10,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"declaredTargetClass\": \"java.lang.StackWalker\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 10,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/util/stream/Stream;)Ljava/util/List;\",\n        \"name\": \"lambda$record$0\"\n      },\n      \"declaredTargetClass\": \"java.util.stream.Stream\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 13,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n        \"name\": \"methodKey\"\n      },\n      \"declaredTargetClass\": \"java.lang.StackWalker$StackFrame\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 13,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"declaredTargetClass\": \"java.lang.invoke.LambdaMetafactory\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 14,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"()V\",\n        \"name\": \"<clinit>\"\n      },\n      \"declaredTargetClass\": \"java.util.ArrayList\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 15,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/util/stream/Stream;)Ljava/util/List;\",\n        \"name\": \"lambda$record$0\"\n      },\n      \"declaredTargetClass\": \"java.util.stream.Stream\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 18,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n        \"name\": \"methodKey\"\n      },\n      \"declaredTargetClass\": \"java.lang.invoke.StringConcatFactory\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 18,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"declaredTargetClass\": \"java.lang.StackWalker\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 2,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/util/stream/Stream;)Ljava/util/List;\",\n        \"name\": \"lambda$record$0\"\n      },\n      \"declaredTargetClass\": \"java.util.stream.Stream\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 26,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"declaredTargetClass\": \"java.util.List\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 37,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"declaredTargetClass\": \"java.util.List\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 4,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"()V\",\n        \"name\": \"<clinit>\"\n      },\n      \"declaredTargetClass\": \"java.util.ArrayList\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 4,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"declaredTargetClass\": \"java.util.List\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 48,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"declaredTargetClass\": \"java.util.List\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 6,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"helper\"\n      },\n      \"declaredTargetClass\": \"java.lang.String\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 6,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$UnselectedPort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"apply\"\n      },\n      \"declaredTargetClass\": \"java.lang.String\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 68,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"declaredTargetClass\": \"java.lang.invoke.StringConcatFactory\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 7,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n        \"name\": \"methodKey\"\n      },\n      \"declaredTargetClass\": \"java.lang.StackWalker$StackFrame\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 73,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"declaredTargetClass\": \"java.util.List\",\n      \"reason\": \"outside-application-report-scope\"\n    }\n  ],\n  \"includePackage\": \"springfixture.annotation\",\n  \"methods\": [\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<clinit>\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain\",\n      \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n      \"name\": \"methodKey\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain\",\n      \"descriptor\": \"(Ljava/lang/String;)V\",\n      \"name\": \"record\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain\",\n      \"descriptor\": \"(Ljava/util/stream/Stream;)Ljava/util/List;\",\n      \"name\": \"lambda$record$0\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain\",\n      \"descriptor\": \"([Ljava/lang/String;)V\",\n      \"name\": \"main\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"handle\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n      \"descriptor\": \"(Lspringfixture/annotation/AnnotationMain$ServicePort;)V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$Config\",\n      \"descriptor\": \"()Lspringfixture/annotation/AnnotationMain$ServicePort;\",\n      \"name\": \"selectedPort\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$Config\",\n      \"descriptor\": \"()Lspringfixture/annotation/AnnotationMain$ServicePort;\",\n      \"name\": \"unselectedPort\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$Config\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$Config\",\n      \"descriptor\": \"(Lspringfixture/annotation/AnnotationMain$ServicePort;)Lspringfixture/annotation/AnnotationMain$Api;\",\n      \"name\": \"api\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"apply\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"helper\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$UnselectedPort\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$UnselectedPort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"apply\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": true,\n      \"class\": \"springfixture.annotation.AnnotationMain$Api\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"handle\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": true,\n      \"class\": \"springfixture.annotation.AnnotationMain$ServicePort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"apply\",\n      \"native\": false,\n      \"reachable\": false\n    }\n  ],\n  \"projectedPairs\": [\n    {\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"target\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n        \"name\": \"methodKey\"\n      }\n    },\n    {\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"handle\"\n      },\n      \"target\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"apply\"\n      }\n    },\n    {\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"handle\"\n      },\n      \"target\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$UnselectedPort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"apply\"\n      }\n    },\n    {\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"apply\"\n      },\n      \"target\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      }\n    },\n    {\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"apply\"\n      },\n      \"target\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"helper\"\n      }\n    },\n    {\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"helper\"\n      },\n      \"target\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      }\n    },\n    {\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$UnselectedPort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"apply\"\n      },\n      \"target\": {\n        \"class\": \"springfixture.annotation.AnnotationMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      }\n    }\n  ],\n  \"rawApplicationCallEdgeCount\": 8,\n  \"rawApplicationCallsiteCount\": 27,\n  \"reflectionPolicy\": \"NONE\",\n  \"reflectionPolicyNote\": \"CHA is initialized from the declared entrypoints without pointer-analysis reflection expansion.\",\n  \"schema\": \"jjamtong.callgraph-strategy.v1\",\n  \"status\": \"complete\",\n  \"unresolved\": [],\n  \"walaVersion\": \"1.9.0\",\n  \"wholeGraph\": {\n    \"contextNodeCount\": 51,\n    \"edgeCount\": 66\n  }\n}\n",
+      "bytes": 18279
+    },
+    "78c0ba04beb7e926d096a2ec337822be8ec255ab7723a6c38f998802f92c3659": {
+      "rawUtf8": "{\n  \"algorithm\": \"0-1-CFA\",\n  \"analysisPolicy\": {\n    \"builderApi\": \"Util.makeZeroOneCFABuilder(Language, AnalysisOptions, IAnalysisCacheView, IClassHierarchy)\",\n    \"configuredCallStringDepth\": null,\n    \"configuredHeapAbstraction\": {\n      \"factory\": \"com.ibm.wala.ipa.callgraph.propagation.cfa.ZeroXInstanceKeys\",\n      \"flagNames\": [\n        \"ALLOCATIONS\",\n        \"SMUSH_STRINGS\",\n        \"SMUSH_THROWABLES\",\n        \"SMUSH_PRIMITIVE_HOLDERS\",\n        \"SMUSH_MANY\"\n      ],\n      \"flags\": 31\n    },\n    \"runtimeBuilderClass\": \"com.ibm.wala.ipa.callgraph.propagation.cfa.ZeroXCFABuilder\",\n    \"runtimeContextSelectorClass\": \"com.ibm.wala.ipa.callgraph.impl.DefaultContextSelector\",\n    \"runtimeInstanceKeyFactoryClass\": \"com.ibm.wala.ipa.callgraph.propagation.cfa.ZeroXInstanceKeys\"\n  },\n  \"calls\": [],\n  \"entrypoint\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n  \"entrypointPolicy\": {\n    \"frameworkModel\": \"NONE\",\n    \"kind\": \"exact-method\",\n    \"receiverParameterModel\": \"WALA DefaultEntrypoint(IMethod, IClassHierarchy)\",\n    \"requestedClass\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n    \"requestedSelector\": \"handle(Ljava/lang/String;)I\",\n    \"resolvedMethods\": [\n      {\n        \"class\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"handle\"\n      }\n    ]\n  },\n  \"excludedCalls\": [],\n  \"includePackage\": \"springfixture.annotation\",\n  \"methods\": [\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<clinit>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain\",\n      \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n      \"name\": \"methodKey\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain\",\n      \"descriptor\": \"(Ljava/lang/String;)V\",\n      \"name\": \"record\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain\",\n      \"descriptor\": \"(Ljava/util/stream/Stream;)Ljava/util/List;\",\n      \"name\": \"lambda$record$0\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain\",\n      \"descriptor\": \"([Ljava/lang/String;)V\",\n      \"name\": \"main\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"handle\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n      \"descriptor\": \"(Lspringfixture/annotation/AnnotationMain$ServicePort;)V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$Config\",\n      \"descriptor\": \"()Lspringfixture/annotation/AnnotationMain$ServicePort;\",\n      \"name\": \"selectedPort\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$Config\",\n      \"descriptor\": \"()Lspringfixture/annotation/AnnotationMain$ServicePort;\",\n      \"name\": \"unselectedPort\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$Config\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$Config\",\n      \"descriptor\": \"(Lspringfixture/annotation/AnnotationMain$ServicePort;)Lspringfixture/annotation/AnnotationMain$Api;\",\n      \"name\": \"api\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"apply\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"helper\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$UnselectedPort\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$UnselectedPort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"apply\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": true,\n      \"class\": \"springfixture.annotation.AnnotationMain$Api\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"handle\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": true,\n      \"class\": \"springfixture.annotation.AnnotationMain$ServicePort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"apply\",\n      \"native\": false,\n      \"reachable\": false\n    }\n  ],\n  \"projectedPairs\": [],\n  \"rawApplicationCallEdgeCount\": 0,\n  \"rawApplicationCallsiteCount\": 1,\n  \"reflectionPolicy\": \"NONE\",\n  \"reflectionPolicyNote\": \"AnalysisOptions.ReflectionOptions.NONE.\",\n  \"schema\": \"jjamtong.callgraph-strategy.v1\",\n  \"status\": \"complete\",\n  \"unresolved\": [\n    {\n      \"bytecodeIndex\": 5,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"handle\"\n      },\n      \"declaredTargetClass\": \"springfixture.annotation.AnnotationMain$ServicePort\",\n      \"reason\": \"no-included-target\"\n    }\n  ],\n  \"walaVersion\": \"1.9.0\",\n  \"wholeGraph\": {\n    \"contextNodeCount\": 7,\n    \"edgeCount\": 8\n  }\n}\n",
+      "bytes": 6536
+    },
+    "a0e08cd32c8c7ad51776ef4b4dc83e047759ec1513893ca60a270eee9fd95a21": {
+      "rawUtf8": "{\n  \"algorithm\": \"NCFA-1\",\n  \"analysisPolicy\": {\n    \"builderApi\": \"Util.makeNCFABuilder(int, Language, AnalysisOptions, IAnalysisCacheView, IClassHierarchy)\",\n    \"configuredCallStringDepth\": 1,\n    \"configuredHeapAbstraction\": {\n      \"factory\": \"com.ibm.wala.ipa.callgraph.propagation.cfa.ZeroXInstanceKeys\",\n      \"flagNames\": [\n        \"ALLOCATIONS\",\n        \"SMUSH_STRINGS\",\n        \"SMUSH_THROWABLES\",\n        \"SMUSH_PRIMITIVE_HOLDERS\",\n        \"SMUSH_MANY\"\n      ],\n      \"flags\": 31\n    },\n    \"runtimeBuilderClass\": \"com.ibm.wala.ipa.callgraph.propagation.cfa.nCFABuilder\",\n    \"runtimeContextSelectorClass\": \"com.ibm.wala.ipa.callgraph.propagation.cfa.nCFAContextSelector\",\n    \"runtimeInstanceKeyFactoryClass\": \"com.ibm.wala.ipa.callgraph.propagation.cfa.ZeroXInstanceKeys\"\n  },\n  \"calls\": [],\n  \"entrypoint\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n  \"entrypointPolicy\": {\n    \"frameworkModel\": \"NONE\",\n    \"kind\": \"exact-method\",\n    \"receiverParameterModel\": \"WALA DefaultEntrypoint(IMethod, IClassHierarchy)\",\n    \"requestedClass\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n    \"requestedSelector\": \"handle(Ljava/lang/String;)I\",\n    \"resolvedMethods\": [\n      {\n        \"class\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"handle\"\n      }\n    ]\n  },\n  \"excludedCalls\": [],\n  \"includePackage\": \"springfixture.annotation\",\n  \"methods\": [\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<clinit>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain\",\n      \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n      \"name\": \"methodKey\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain\",\n      \"descriptor\": \"(Ljava/lang/String;)V\",\n      \"name\": \"record\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain\",\n      \"descriptor\": \"(Ljava/util/stream/Stream;)Ljava/util/List;\",\n      \"name\": \"lambda$record$0\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain\",\n      \"descriptor\": \"([Ljava/lang/String;)V\",\n      \"name\": \"main\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"handle\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n      \"descriptor\": \"(Lspringfixture/annotation/AnnotationMain$ServicePort;)V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$Config\",\n      \"descriptor\": \"()Lspringfixture/annotation/AnnotationMain$ServicePort;\",\n      \"name\": \"selectedPort\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$Config\",\n      \"descriptor\": \"()Lspringfixture/annotation/AnnotationMain$ServicePort;\",\n      \"name\": \"unselectedPort\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$Config\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$Config\",\n      \"descriptor\": \"(Lspringfixture/annotation/AnnotationMain$ServicePort;)Lspringfixture/annotation/AnnotationMain$Api;\",\n      \"name\": \"api\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"apply\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$SelectedPort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"helper\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$UnselectedPort\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.annotation.AnnotationMain$UnselectedPort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"apply\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": true,\n      \"class\": \"springfixture.annotation.AnnotationMain$Api\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"handle\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": true,\n      \"class\": \"springfixture.annotation.AnnotationMain$ServicePort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"apply\",\n      \"native\": false,\n      \"reachable\": false\n    }\n  ],\n  \"projectedPairs\": [],\n  \"rawApplicationCallEdgeCount\": 0,\n  \"rawApplicationCallsiteCount\": 1,\n  \"reflectionPolicy\": \"NONE\",\n  \"reflectionPolicyNote\": \"AnalysisOptions.ReflectionOptions.NONE.\",\n  \"schema\": \"jjamtong.callgraph-strategy.v1\",\n  \"status\": \"complete\",\n  \"unresolved\": [\n    {\n      \"bytecodeIndex\": 5,\n      \"caller\": {\n        \"class\": \"springfixture.annotation.AnnotationMain$AnnotationApi\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"handle\"\n      },\n      \"declaredTargetClass\": \"springfixture.annotation.AnnotationMain$ServicePort\",\n      \"reason\": \"no-included-target\"\n    }\n  ],\n  \"walaVersion\": \"1.9.0\",\n  \"wholeGraph\": {\n    \"contextNodeCount\": 9,\n    \"edgeCount\": 8\n  }\n}\n",
+      "bytes": 6535
+    },
+    "8822c0ae26856c1509156ed427898b2b7fd4030511b6d5742c84e34eb2301ab9": {
+      "rawUtf8": "{\n  \"algorithm\": \"CHA\",\n  \"analysisPolicy\": {\n    \"builderApi\": \"new CHACallGraph(IClassHierarchy, boolean).init(Iterable<Entrypoint>)\",\n    \"configuredCallStringDepth\": null,\n    \"configuredHeapAbstraction\": null,\n    \"runtimeBuilderClass\": \"com.ibm.wala.ipa.callgraph.cha.CHACallGraph\",\n    \"runtimeContextSelectorClass\": null,\n    \"runtimeInstanceKeyFactoryClass\": null\n  },\n  \"calls\": [\n    {\n      \"bytecodeIndex\": 2,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"apply\"\n      },\n      \"callerContext\": \"Everywhere\",\n      \"target\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"targetContext\": \"Everywhere\"\n    },\n    {\n      \"bytecodeIndex\": 2,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"helper\"\n      },\n      \"callerContext\": \"Everywhere\",\n      \"target\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"targetContext\": \"Everywhere\"\n    },\n    {\n      \"bytecodeIndex\": 5,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain$ProfileApi\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"handle\"\n      },\n      \"callerContext\": \"Everywhere\",\n      \"target\": {\n        \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"apply\"\n      },\n      \"targetContext\": \"Everywhere\"\n    },\n    {\n      \"bytecodeIndex\": 61,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"callerContext\": \"Everywhere\",\n      \"target\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n        \"name\": \"methodKey\"\n      },\n      \"targetContext\": \"Everywhere\"\n    },\n    {\n      \"bytecodeIndex\": 65,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"callerContext\": \"Everywhere\",\n      \"target\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n        \"name\": \"methodKey\"\n      },\n      \"targetContext\": \"Everywhere\"\n    },\n    {\n      \"bytecodeIndex\": 7,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"apply\"\n      },\n      \"callerContext\": \"Everywhere\",\n      \"target\": {\n        \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"helper\"\n      },\n      \"targetContext\": \"Everywhere\"\n    }\n  ],\n  \"entrypoint\": \"springfixture.profile.ProfileMain$ProfileApi\",\n  \"entrypointPolicy\": {\n    \"frameworkModel\": \"NONE\",\n    \"kind\": \"exact-method\",\n    \"receiverParameterModel\": \"WALA DefaultEntrypoint(IMethod, IClassHierarchy)\",\n    \"requestedClass\": \"springfixture.profile.ProfileMain$ProfileApi\",\n    \"requestedSelector\": \"handle(Ljava/lang/String;)I\",\n    \"resolvedMethods\": [\n      {\n        \"class\": \"springfixture.profile.ProfileMain$ProfileApi\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"handle\"\n      }\n    ]\n  },\n  \"excludedCalls\": [\n    {\n      \"bytecodeIndex\": 1,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n        \"name\": \"methodKey\"\n      },\n      \"declaredTargetClass\": \"java.lang.StackWalker$StackFrame\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 10,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"declaredTargetClass\": \"java.lang.StackWalker\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 10,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/util/stream/Stream;)Ljava/util/List;\",\n        \"name\": \"lambda$record$0\"\n      },\n      \"declaredTargetClass\": \"java.util.stream.Stream\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 13,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n        \"name\": \"methodKey\"\n      },\n      \"declaredTargetClass\": \"java.lang.StackWalker$StackFrame\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 13,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"declaredTargetClass\": \"java.lang.invoke.LambdaMetafactory\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 14,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"()V\",\n        \"name\": \"<clinit>\"\n      },\n      \"declaredTargetClass\": \"java.util.ArrayList\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 15,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/util/stream/Stream;)Ljava/util/List;\",\n        \"name\": \"lambda$record$0\"\n      },\n      \"declaredTargetClass\": \"java.util.stream.Stream\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 18,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n        \"name\": \"methodKey\"\n      },\n      \"declaredTargetClass\": \"java.lang.invoke.StringConcatFactory\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 18,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"declaredTargetClass\": \"java.lang.StackWalker\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 2,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/util/stream/Stream;)Ljava/util/List;\",\n        \"name\": \"lambda$record$0\"\n      },\n      \"declaredTargetClass\": \"java.util.stream.Stream\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 26,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"declaredTargetClass\": \"java.util.List\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 37,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"declaredTargetClass\": \"java.util.List\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 4,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"()V\",\n        \"name\": \"<clinit>\"\n      },\n      \"declaredTargetClass\": \"java.util.ArrayList\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 4,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"declaredTargetClass\": \"java.util.List\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 48,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"declaredTargetClass\": \"java.util.List\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 6,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"helper\"\n      },\n      \"declaredTargetClass\": \"java.lang.String\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 68,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"declaredTargetClass\": \"java.lang.invoke.StringConcatFactory\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 7,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n        \"name\": \"methodKey\"\n      },\n      \"declaredTargetClass\": \"java.lang.StackWalker$StackFrame\",\n      \"reason\": \"outside-application-report-scope\"\n    },\n    {\n      \"bytecodeIndex\": 73,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"declaredTargetClass\": \"java.util.List\",\n      \"reason\": \"outside-application-report-scope\"\n    }\n  ],\n  \"includePackage\": \"springfixture.profile\",\n  \"methods\": [\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<clinit>\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain\",\n      \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n      \"name\": \"methodKey\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain\",\n      \"descriptor\": \"(Ljava/lang/String;)V\",\n      \"name\": \"record\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain\",\n      \"descriptor\": \"(Ljava/util/stream/Stream;)Ljava/util/List;\",\n      \"name\": \"lambda$record$0\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain\",\n      \"descriptor\": \"([Ljava/lang/String;)V\",\n      \"name\": \"main\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$Config\",\n      \"descriptor\": \"()Lspringfixture/profile/ProfileMain$ServicePort;\",\n      \"name\": \"fixturePort\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$Config\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$Config\",\n      \"descriptor\": \"(Lspringfixture/profile/ProfileMain$ServicePort;)Lspringfixture/profile/ProfileMain$Api;\",\n      \"name\": \"api\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"apply\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"helper\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$ProfileApi\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"handle\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$ProfileApi\",\n      \"descriptor\": \"(Lspringfixture/profile/ProfileMain$ServicePort;)V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": true,\n      \"class\": \"springfixture.profile.ProfileMain$Api\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"handle\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": true,\n      \"class\": \"springfixture.profile.ProfileMain$ServicePort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"apply\",\n      \"native\": false,\n      \"reachable\": false\n    }\n  ],\n  \"projectedPairs\": [\n    {\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      },\n      \"target\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n        \"name\": \"methodKey\"\n      }\n    },\n    {\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"apply\"\n      },\n      \"target\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      }\n    },\n    {\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"apply\"\n      },\n      \"target\": {\n        \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"helper\"\n      }\n    },\n    {\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"helper\"\n      },\n      \"target\": {\n        \"class\": \"springfixture.profile.ProfileMain\",\n        \"descriptor\": \"(Ljava/lang/String;)V\",\n        \"name\": \"record\"\n      }\n    },\n    {\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain$ProfileApi\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"handle\"\n      },\n      \"target\": {\n        \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"apply\"\n      }\n    }\n  ],\n  \"rawApplicationCallEdgeCount\": 6,\n  \"rawApplicationCallsiteCount\": 25,\n  \"reflectionPolicy\": \"NONE\",\n  \"reflectionPolicyNote\": \"CHA is initialized from the declared entrypoints without pointer-analysis reflection expansion.\",\n  \"schema\": \"jjamtong.callgraph-strategy.v1\",\n  \"status\": \"complete\",\n  \"unresolved\": [],\n  \"walaVersion\": \"1.9.0\",\n  \"wholeGraph\": {\n    \"contextNodeCount\": 50,\n    \"edgeCount\": 64\n  }\n}\n",
+      "bytes": 15242
+    },
+    "cd31c690ce5e7ad1c9f0195d9a84e924ad5e68f572802ce82db97c919d3ab8c2": {
+      "rawUtf8": "{\n  \"algorithm\": \"0-1-CFA\",\n  \"analysisPolicy\": {\n    \"builderApi\": \"Util.makeZeroOneCFABuilder(Language, AnalysisOptions, IAnalysisCacheView, IClassHierarchy)\",\n    \"configuredCallStringDepth\": null,\n    \"configuredHeapAbstraction\": {\n      \"factory\": \"com.ibm.wala.ipa.callgraph.propagation.cfa.ZeroXInstanceKeys\",\n      \"flagNames\": [\n        \"ALLOCATIONS\",\n        \"SMUSH_STRINGS\",\n        \"SMUSH_THROWABLES\",\n        \"SMUSH_PRIMITIVE_HOLDERS\",\n        \"SMUSH_MANY\"\n      ],\n      \"flags\": 31\n    },\n    \"runtimeBuilderClass\": \"com.ibm.wala.ipa.callgraph.propagation.cfa.ZeroXCFABuilder\",\n    \"runtimeContextSelectorClass\": \"com.ibm.wala.ipa.callgraph.impl.DefaultContextSelector\",\n    \"runtimeInstanceKeyFactoryClass\": \"com.ibm.wala.ipa.callgraph.propagation.cfa.ZeroXInstanceKeys\"\n  },\n  \"calls\": [],\n  \"entrypoint\": \"springfixture.profile.ProfileMain$ProfileApi\",\n  \"entrypointPolicy\": {\n    \"frameworkModel\": \"NONE\",\n    \"kind\": \"exact-method\",\n    \"receiverParameterModel\": \"WALA DefaultEntrypoint(IMethod, IClassHierarchy)\",\n    \"requestedClass\": \"springfixture.profile.ProfileMain$ProfileApi\",\n    \"requestedSelector\": \"handle(Ljava/lang/String;)I\",\n    \"resolvedMethods\": [\n      {\n        \"class\": \"springfixture.profile.ProfileMain$ProfileApi\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"handle\"\n      }\n    ]\n  },\n  \"excludedCalls\": [],\n  \"includePackage\": \"springfixture.profile\",\n  \"methods\": [\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<clinit>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain\",\n      \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n      \"name\": \"methodKey\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain\",\n      \"descriptor\": \"(Ljava/lang/String;)V\",\n      \"name\": \"record\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain\",\n      \"descriptor\": \"(Ljava/util/stream/Stream;)Ljava/util/List;\",\n      \"name\": \"lambda$record$0\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain\",\n      \"descriptor\": \"([Ljava/lang/String;)V\",\n      \"name\": \"main\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$Config\",\n      \"descriptor\": \"()Lspringfixture/profile/ProfileMain$ServicePort;\",\n      \"name\": \"fixturePort\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$Config\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$Config\",\n      \"descriptor\": \"(Lspringfixture/profile/ProfileMain$ServicePort;)Lspringfixture/profile/ProfileMain$Api;\",\n      \"name\": \"api\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"apply\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"helper\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$ProfileApi\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"handle\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$ProfileApi\",\n      \"descriptor\": \"(Lspringfixture/profile/ProfileMain$ServicePort;)V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": true,\n      \"class\": \"springfixture.profile.ProfileMain$Api\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"handle\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": true,\n      \"class\": \"springfixture.profile.ProfileMain$ServicePort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"apply\",\n      \"native\": false,\n      \"reachable\": false\n    }\n  ],\n  \"projectedPairs\": [],\n  \"rawApplicationCallEdgeCount\": 0,\n  \"rawApplicationCallsiteCount\": 1,\n  \"reflectionPolicy\": \"NONE\",\n  \"reflectionPolicyNote\": \"AnalysisOptions.ReflectionOptions.NONE.\",\n  \"schema\": \"jjamtong.callgraph-strategy.v1\",\n  \"status\": \"complete\",\n  \"unresolved\": [\n    {\n      \"bytecodeIndex\": 5,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain$ProfileApi\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"handle\"\n      },\n      \"declaredTargetClass\": \"springfixture.profile.ProfileMain$ServicePort\",\n      \"reason\": \"no-included-target\"\n    }\n  ],\n  \"walaVersion\": \"1.9.0\",\n  \"wholeGraph\": {\n    \"contextNodeCount\": 7,\n    \"edgeCount\": 8\n  }\n}\n",
+      "bytes": 5662
+    },
+    "a11ea2253ae4a7ab9efa94d4977ccf5bddc4cdb7f60f5fb2c15c9c62dd2a484c": {
+      "rawUtf8": "{\n  \"algorithm\": \"NCFA-1\",\n  \"analysisPolicy\": {\n    \"builderApi\": \"Util.makeNCFABuilder(int, Language, AnalysisOptions, IAnalysisCacheView, IClassHierarchy)\",\n    \"configuredCallStringDepth\": 1,\n    \"configuredHeapAbstraction\": {\n      \"factory\": \"com.ibm.wala.ipa.callgraph.propagation.cfa.ZeroXInstanceKeys\",\n      \"flagNames\": [\n        \"ALLOCATIONS\",\n        \"SMUSH_STRINGS\",\n        \"SMUSH_THROWABLES\",\n        \"SMUSH_PRIMITIVE_HOLDERS\",\n        \"SMUSH_MANY\"\n      ],\n      \"flags\": 31\n    },\n    \"runtimeBuilderClass\": \"com.ibm.wala.ipa.callgraph.propagation.cfa.nCFABuilder\",\n    \"runtimeContextSelectorClass\": \"com.ibm.wala.ipa.callgraph.propagation.cfa.nCFAContextSelector\",\n    \"runtimeInstanceKeyFactoryClass\": \"com.ibm.wala.ipa.callgraph.propagation.cfa.ZeroXInstanceKeys\"\n  },\n  \"calls\": [],\n  \"entrypoint\": \"springfixture.profile.ProfileMain$ProfileApi\",\n  \"entrypointPolicy\": {\n    \"frameworkModel\": \"NONE\",\n    \"kind\": \"exact-method\",\n    \"receiverParameterModel\": \"WALA DefaultEntrypoint(IMethod, IClassHierarchy)\",\n    \"requestedClass\": \"springfixture.profile.ProfileMain$ProfileApi\",\n    \"requestedSelector\": \"handle(Ljava/lang/String;)I\",\n    \"resolvedMethods\": [\n      {\n        \"class\": \"springfixture.profile.ProfileMain$ProfileApi\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"handle\"\n      }\n    ]\n  },\n  \"excludedCalls\": [],\n  \"includePackage\": \"springfixture.profile\",\n  \"methods\": [\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<clinit>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain\",\n      \"descriptor\": \"(Ljava/lang/StackWalker$StackFrame;)Ljava/lang/String;\",\n      \"name\": \"methodKey\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain\",\n      \"descriptor\": \"(Ljava/lang/String;)V\",\n      \"name\": \"record\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain\",\n      \"descriptor\": \"(Ljava/util/stream/Stream;)Ljava/util/List;\",\n      \"name\": \"lambda$record$0\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain\",\n      \"descriptor\": \"([Ljava/lang/String;)V\",\n      \"name\": \"main\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$Config\",\n      \"descriptor\": \"()Lspringfixture/profile/ProfileMain$ServicePort;\",\n      \"name\": \"fixturePort\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$Config\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$Config\",\n      \"descriptor\": \"(Lspringfixture/profile/ProfileMain$ServicePort;)Lspringfixture/profile/ProfileMain$Api;\",\n      \"name\": \"api\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n      \"descriptor\": \"()V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"apply\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$FixturePort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"helper\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$ProfileApi\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"handle\",\n      \"native\": false,\n      \"reachable\": true\n    },\n    {\n      \"abstract\": false,\n      \"class\": \"springfixture.profile.ProfileMain$ProfileApi\",\n      \"descriptor\": \"(Lspringfixture/profile/ProfileMain$ServicePort;)V\",\n      \"name\": \"<init>\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": true,\n      \"class\": \"springfixture.profile.ProfileMain$Api\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"handle\",\n      \"native\": false,\n      \"reachable\": false\n    },\n    {\n      \"abstract\": true,\n      \"class\": \"springfixture.profile.ProfileMain$ServicePort\",\n      \"descriptor\": \"(Ljava/lang/String;)I\",\n      \"name\": \"apply\",\n      \"native\": false,\n      \"reachable\": false\n    }\n  ],\n  \"projectedPairs\": [],\n  \"rawApplicationCallEdgeCount\": 0,\n  \"rawApplicationCallsiteCount\": 1,\n  \"reflectionPolicy\": \"NONE\",\n  \"reflectionPolicyNote\": \"AnalysisOptions.ReflectionOptions.NONE.\",\n  \"schema\": \"jjamtong.callgraph-strategy.v1\",\n  \"status\": \"complete\",\n  \"unresolved\": [\n    {\n      \"bytecodeIndex\": 5,\n      \"caller\": {\n        \"class\": \"springfixture.profile.ProfileMain$ProfileApi\",\n        \"descriptor\": \"(Ljava/lang/String;)I\",\n        \"name\": \"handle\"\n      },\n      \"declaredTargetClass\": \"springfixture.profile.ProfileMain$ServicePort\",\n      \"reason\": \"no-included-target\"\n    }\n  ],\n  \"walaVersion\": \"1.9.0\",\n  \"wholeGraph\": {\n    \"contextNodeCount\": 9,\n    \"edgeCount\": 8\n  }\n}\n",
+      "bytes": 5661
+    }
+  },
+  "summary": [
+    {
+      "variant": "annotation",
+      "algorithm": "CHA",
+      "staticRequired": {
+        "tp": 1,
+        "fn": 0
+      },
+      "runtimePositive": {
+        "tp": 2,
+        "fn": 0
+      },
+      "unresolvedCount": 0,
+      "unclassifiedRuntimePairCount": 2,
+      "wholeGraph": {
+        "contextNodeCount": 51,
+        "edgeCount": 66
+      },
+      "wallSeconds": [
+        0.862535667,
+        0.8814968329999999
+      ],
+      "cpuSeconds": [
+        3.1511639999999996,
+        3.2110279999999998
+      ],
+      "maxRssMiB": [
+        981.9375,
+        1014.796875
+      ]
+    },
+    {
+      "variant": "annotation",
+      "algorithm": "0-1-CFA",
+      "staticRequired": {
+        "tp": 0,
+        "fn": 1
+      },
+      "runtimePositive": {
+        "tp": 0,
+        "fn": 2
+      },
+      "unresolvedCount": 1,
+      "unclassifiedRuntimePairCount": 0,
+      "wholeGraph": {
+        "contextNodeCount": 7,
+        "edgeCount": 8
+      },
+      "wallSeconds": [
+        0.852083084,
+        0.8870524160000004
+      ],
+      "cpuSeconds": [
+        3.042962,
+        3.221594
+      ],
+      "maxRssMiB": [
+        985.125,
+        996.0
+      ]
+    },
+    {
+      "variant": "annotation",
+      "algorithm": "NCFA-1",
+      "staticRequired": {
+        "tp": 0,
+        "fn": 1
+      },
+      "runtimePositive": {
+        "tp": 0,
+        "fn": 2
+      },
+      "unresolvedCount": 1,
+      "unclassifiedRuntimePairCount": 0,
+      "wholeGraph": {
+        "contextNodeCount": 9,
+        "edgeCount": 8
+      },
+      "wallSeconds": [
+        0.862785542000001,
+        0.896184334
+      ],
+      "cpuSeconds": [
+        3.066122,
+        3.0981080000000003
+      ],
+      "maxRssMiB": [
+        983.171875,
+        1028.890625
+      ]
+    },
+    {
+      "variant": "profile_proxy",
+      "algorithm": "CHA",
+      "staticRequired": {
+        "tp": 1,
+        "fn": 0
+      },
+      "runtimePositive": {
+        "tp": 2,
+        "fn": 0
+      },
+      "unresolvedCount": 0,
+      "unclassifiedRuntimePairCount": 1,
+      "wholeGraph": {
+        "contextNodeCount": 50,
+        "edgeCount": 64
+      },
+      "wallSeconds": [
+        0.8768772089999999,
+        0.9193262089999994
+      ],
+      "cpuSeconds": [
+        3.196701,
+        3.30205
+      ],
+      "maxRssMiB": [
+        988.4375,
+        1005.109375
+      ]
+    },
+    {
+      "variant": "profile_proxy",
+      "algorithm": "0-1-CFA",
+      "staticRequired": {
+        "tp": 0,
+        "fn": 1
+      },
+      "runtimePositive": {
+        "tp": 0,
+        "fn": 2
+      },
+      "unresolvedCount": 1,
+      "unclassifiedRuntimePairCount": 0,
+      "wholeGraph": {
+        "contextNodeCount": 7,
+        "edgeCount": 8
+      },
+      "wallSeconds": [
+        0.8552184169999997,
+        0.8936352499999991
+      ],
+      "cpuSeconds": [
+        3.074087,
+        3.153303
+      ],
+      "maxRssMiB": [
+        978.25,
+        1011.53125
+      ]
+    },
+    {
+      "variant": "profile_proxy",
+      "algorithm": "NCFA-1",
+      "staticRequired": {
+        "tp": 0,
+        "fn": 1
+      },
+      "runtimePositive": {
+        "tp": 0,
+        "fn": 2
+      },
+      "unresolvedCount": 1,
+      "unclassifiedRuntimePairCount": 0,
+      "wholeGraph": {
+        "contextNodeCount": 9,
+        "edgeCount": 8
+      },
+      "wallSeconds": [
+        0.8459062919999987,
+        0.8763283749999999
+      ],
+      "cpuSeconds": [
+        3.083252,
+        3.133466
+      ],
+      "maxRssMiB": [
+        994.65625,
+        1021.296875
+      ]
+    }
+  ],
+  "negativeChecks": {
+    "outputBudgetBytes": 1024,
+    "failedWithoutMetrics": 3,
+    "runs": [
+      {
+        "algorithm": "CHA",
+        "result": "FAILED",
+        "exitCode": 1,
+        "timedOut": false,
+        "failure": {
+          "type": "ValueError",
+          "message": "child nonzero or timed out"
+        }
+      },
+      {
+        "algorithm": "0-1-CFA",
+        "result": "FAILED",
+        "exitCode": 1,
+        "timedOut": false,
+        "failure": {
+          "type": "ValueError",
+          "message": "child nonzero or timed out"
+        }
+      },
+      {
+        "algorithm": "NCFA-1",
+        "result": "FAILED",
+        "exitCode": 1,
+        "timedOut": false,
+        "failure": {
+          "type": "ValueError",
+          "message": "child nonzero or timed out"
+        }
+      }
+    ]
+  },
+  "historicalArtifactSha256": {
+    "docs/experiments/callgraph-context-results.json": "f5f3450e69e0daeb9d0c500d0fa3d5ee0d7a53b4c3f01ca8f40ec42e04647aab",
+    "docs/experiments/callgraph-strategy-results.json": "5728c428cc4b0b2f48024aff5b135014034b229e653d52e8ee27e67967fda5b6"
+  },
+  "scopeLimits": [
+    "Explicit concrete API root, not complete Spring bootstrap or automatic endpoint discovery.",
+    "No Spring DI, profile-selection or proxy model is installed; empty resolved calls retain unresolved evidence.",
+    "Runtime positives are controlled StackWalker observations, not OTel Trace evidence or an impossible-edge universe.",
+    "Incoming JDK API proxy only; outgoing proxy dispatch, CGLIB, conditional registration and other profiles remain untested.",
+    "Static candidate inclusion does not prove actual bean selection; no precision, false-positive rate or overall winner.",
+    "Tiny synthetic correctness inputs; no enterprise capacity, UI/store integration or default product strategy adoption."
+  ]
+}

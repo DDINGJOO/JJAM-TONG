@@ -28,6 +28,8 @@ python3 -m tools.evidence_web.preview
 
 [서비스 소스 탐색](tools/service_analysis/README.md)은 외부 Java 프로젝트를 기동하지 않고 API 경로·메서드별 정적 후보를 읽는 별도 로컬 화면이다. private 표시와 호출 위치의 분기 문맥을 다루며, 수집한 원본과 화면에서 숨긴 항목을 구분한다.
 
+[소스·실행·로그·SBOM의 세대 교체](docs/experiments/SERVICE-WORKSPACE-PUBLICATION.md)는 입력을 고정한 바이트에서 함께 채택하고 손상된 새 후보는 `STALE`과 이전 분석 전체로 처리한다. [서비스 → 변경 → 빌드·분석본의 탐색 계약](docs/requirements/SERVICE-HISTORY.md)에 따라 고정 snapshot의 로컬 reader와 [Python 페이지 조회 경계](docs/contracts/SERVICE-HISTORY-QUERY.md)를 구현했다. 실제 HTTP 연결과 서비스 목록·이력 화면은 후속 구현 범위다.
+
 [에이전트 적용 전후의 HTTP 성능](docs/experiments/EXECUTION-PERFORMANCE-RESULTS.md)은 같은 Boot 앱에서 미적용·기본 추적·메서드 추적을 27회 비교했다. 지연·처리량·CPU·메모리·기동 시간과 원시값을 함께 남긴다.
 
 [수용량·과부하·복구 검증 계획](docs/experiments/CAPACITY-VALIDATION.md)은 업무 서비스와 JJAM-TONG의 처리 한계를 구분한다. 목표를 만족하는 지속 부하, 수집·분석·조회 적체, 데이터 규모와 부하 감소 후 복구를 검증할 요구이며 수용량 실측 결과는 아직 없다.
@@ -85,8 +87,11 @@ python3 -m experiments.reconciliation_lab.run --repetitions 3
 | MSA·인프라 | AWS EKS·ECS와 일반 Kubernetes의 실행·배포 문맥을 연결 |
 | 카탈로그·CMDB | 서비스·시스템·소유자를 온프레미스·AWS 자원에 매핑하고 관계의 변경 이력을 조회 |
 | 보안·SIEM | 운영 문제와 관련 보안 이벤트의 근거를 함께 탐색 |
+| SBOM·소프트웨어 공급망 | 구성요소·의존 관계를 정확한 산출물·배포와 연결하고 취약점 영향 조사에 활용 |
 
 위 영역은 모두 구현 대상이다. 구현 순서·지원 조합·도구의 재사용 범위는 의존성과 설계 토론으로 정한다. 현재 요구사항을 작성하는 상태이며 기능 구현이나 운영 준비가 완료된 것은 아니다.
+
+[SBOM 요구사항](docs/requirements/SBOM.md)은 구성요소 포함과 실제 실행·취약점 영향을 구분한다. 정적 분석·트레이스/로그·SBOM의 병렬 작업은 각각 #141·#144·#143에서 추적하며, 공통 식별 계약을 대조한 뒤 연결한다.
 
 이식성도 공통 품질 요구로 다룬다. 플랫폼의 설치 환경과 관측 대상 환경을 구분하고, 언어·CI·수집 도구를 바꿀 때 보존할 근거 계약과 지원 차이를 [BDD 요구사항](docs/requirements/README.md)에 명세한다.
 
