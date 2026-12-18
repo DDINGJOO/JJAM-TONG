@@ -303,7 +303,7 @@ class FlowStore:
                                original=original[1:], candidate=candidate[1:], selected=selected),
                           sort_keys=True, separators=(",", ":")).encode()
 
-    def _collection_selection(self, original, candidate, selected, allowed_stores):
+    def _collection_selection(self, original, candidate, selected, allowed_stores, *, rebuild=None):
         # A deliberate rollback uses only the original. Never read or fall back
         # to a damaged candidate when the operator explicitly chose the original.
         try:
@@ -319,16 +319,36 @@ class FlowStore:
                 return dict(status="restricted")
             if len({self.path.resolve(), Path(original[0]).resolve(), Path(candidate[0]).resolve()}) != 3:
                 return dict(status="conflict")
-            prior = FlowStore(original[0]).load(*original[1:])
+            if rebuild is not None:
+                source, target = rebuild
+                paths = [self.path, Path(original[0]), Path(candidate[0]), Path(source), target.path]
+                if len({path.resolve() for path in paths}) != len(paths) or target.path.is_symlink():
+                    return dict(status="conflict")
+                collection_pin = required[-1][2]
+                rebuilt = _decode(_read(source, _LIMIT), collection_pin, "collect", None)
+                raw = _canonical("store", collection_pin, rebuilt)
+                _require(len(raw) <= _LIMIT and sha256(raw).hexdigest() == selected)
+            prior = (rebuilt if rebuild is not None and not use_candidate
+                     else FlowStore(original[0]).load(*original[1:]))
             if prior["status"] != "matched":
                 return dict(status="incomplete")
             if use_candidate:
-                current = FlowStore(candidate[0]).load(*candidate[1:])
+                current = rebuilt if rebuild is not None else FlowStore(candidate[0]).load(*candidate[1:])
                 comparison = self._compare_collection_candidate(prior, current)
                 if comparison["status"] != "extension":
                     return comparison
         except (TypeError, ValueError, OSError, RuntimeError):
             return dict(status="invalid-store")
+        if rebuild is not None:
+            try:
+                if not os.path.lexists(target.path):
+                    target._publish(raw)
+                if target.path.lstat().st_nlink != 1 or target._private_bytes() != raw:
+                    return dict(status="conflict")
+            except ValueError:
+                return dict(status="conflict")
+            except OSError:
+                return dict(status="retry-required")
         return dict(status="active", storeSha256=selected, collectionSha256=required[-1][2])
 
     def activate_collection(self, original, candidate, selected_sha256, *, allowed_stores=None):
@@ -352,19 +372,46 @@ class FlowStore:
             return dict(status="retry-required")
         return dict(choice, status="selected", activationSha256=sha256(raw).hexdigest())
 
+    def _read_activation(self, activation_sha256, original, candidate):
+        raw = self._private_bytes()
+        _require(sha256(raw).hexdigest() == activation_sha256)
+        record = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
+        _require(isinstance(record, dict) and "selected" in record)
+        selected = record["selected"]
+        _require(isinstance(selected, str) and _HASH.fullmatch(selected))
+        _require(raw == self._activation_bytes(original, candidate, selected))
+        return selected
+
     def resume_collection_activation(self, activation_sha256, original, candidate, *, allowed_stores=None):
         """Return only the selected pins after rechecking current grants and snapshots."""
         try:
-            raw = self._private_bytes()
-            _require(sha256(raw).hexdigest() == activation_sha256)
-            record = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
-            _require(isinstance(record, dict) and "selected" in record)
-            selected = record["selected"]
-            _require(isinstance(selected, str) and _HASH.fullmatch(selected))
-            _require(raw == self._activation_bytes(original, candidate, selected))
+            selected = self._read_activation(activation_sha256, original, candidate)
         except (ValueError, OSError, TypeError, RecursionError):
             return dict(status="invalid-record")
         return self._collection_selection(original, candidate, selected, allowed_stores)
+
+    def reconstruct_collection_activation(self, activation_sha256, original, candidate,
+                                          collection, destination, *, allowed_stores=None):
+        """Restore exactly the selected snapshot from its pinned collection.
+
+        Supply the same independent triples as for activation. Only the selected
+        path changes on reopen. Retry a lost reply with the same destination.
+        """
+        try:
+            selected = self._read_activation(activation_sha256, original, candidate)
+            target = FlowStore(destination)
+        except (ValueError, OSError, TypeError, RecursionError):
+            return dict(status="invalid-record")
+        result = self._collection_selection(original, candidate, selected, allowed_stores,
+                                            rebuild=(collection, target))
+        if result["status"] != "active":
+            return result
+
+        def relocated(entry):
+            return (target.path, *entry[1:]) if entry[1] == selected else entry
+
+        return FlowStore(self.path).resume_collection_activation(
+            activation_sha256, relocated(original), relocated(candidate), allowed_stores=allowed_stores)
 
     def save_audit_outbox(self, ready, *, allowed_refs=None):
         """Pin a ready batch in a fresh private file. Keep the digest separately."""
