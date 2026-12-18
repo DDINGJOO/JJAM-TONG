@@ -1,8 +1,9 @@
 """Independent synthetic contract tests; these fixtures are not real executions."""
 import copy
+import json
 import unittest
 
-from tools.method_evidence.evidence import digest
+from tools.method_evidence.evidence import digest, method_key
 from .contracts import (EvidenceReader, GraphRequest, GraphResult, SnapshotRef,
                         VersionMismatch, prepare)
 
@@ -42,6 +43,171 @@ def request(index, analyzer="wala", **budgets):
 
 
 class ContractsTests(unittest.TestCase):
+    @staticmethod
+    def selected(index, methods, reasons=(), *, calls=(), missing=None, depth=4, **counts):
+        class Source:
+            def load(self, ref): return index
+            def walk(self, query):
+                coverage = dict(prepare(index)["wala"]["coverage"], **counts)
+                coverage.pop(missing, None)
+                return GraphResult(query, "PARTIAL" if reasons else "STATIC_CANDIDATES",
+                                   methods, list(calls), list(reasons), coverage)
+
+        return EvidenceReader(Source(), Source()).graph(request(index, max_depth=depth))
+
+    def test_legacy_bodyless_declaration_requires_exact_flags_and_identity(self):
+        index = sample()
+        tool = index["staticEvidence"]["wala"]
+        tool["calls"] = []
+        tool["methods"][0].update(abstract=True, native=False, hasBody=False)
+        tool["unresolved"] = [{"method": method("entry"), "reason": "no-body-declaration"}]
+        before = copy.deepcopy(rehash(index))
+        result = self.selected(index, [list(request(index).root)], ["ANALYZER_UNRESOLVED"])
+        self.assertEqual(index, before)
+        self.assertEqual(result.status, "STATIC_CANDIDATES")
+        self.assertEqual(result.coverage["unresolved"], 1)
+        self.assertEqual(result.diagnostics["normalDeclarations"], 1)
+        self.assertEqual(result.diagnostics["items"][0]["kind"], "NORMAL_DECLARATION")
+        self.assertEqual(result.diagnostics["selected"], 0)
+        for flags in ({"native": True}, {"abstract": False}, {"hasBody": True}):
+            other = copy.deepcopy(index)
+            other["staticEvidence"]["wala"]["methods"][0].update(flags)
+            result = self.selected(rehash(other), [list(request(index).root)], ["ANALYZER_UNRESOLVED"])
+            self.assertEqual(result.status, "PARTIAL")
+            self.assertEqual(result.diagnostics["normalDeclarations"], 0)
+            self.assertEqual(result.diagnostics["items"][0]["kind"], "BODY_UNAVAILABLE")
+
+    def test_scope_uses_full_symbol_and_unfinished_traversal_does_not_prove_outside(self):
+        index = sample()
+        tool = index["staticEvidence"]["wala"]
+        tool["calls"] = []
+        overload = method("entry", "(I)V")
+        index["methods"].append(overload)
+        tool["methods"].append(overload)
+        tool["unresolved"] = [{"caller": overload, "reason": "call-resolution-failed"}]
+        nodes = [list(request(index).root)]
+        result = self.selected(rehash(index), nodes, ["ANALYZER_UNRESOLVED"])
+        self.assertEqual(result.status, "STATIC_CANDIDATES")
+        self.assertEqual(result.diagnostics["outside"], 1)
+        for limit in ("DEPTH_LIMIT", "NODE_LIMIT", "EDGE_LIMIT", "TIME_BUDGET"):
+            result = self.selected(index, nodes, [limit, "ANALYZER_UNRESOLVED"])
+            self.assertEqual(result.status, "PARTIAL")
+            self.assertIn(limit, result.reasons)
+            self.assertEqual(result.diagnostics["unknown"], 1)
+        tool["unresolved"].extend([
+            {"caller": dict(method("entry"), module="foreign"), "reason": "SECRET"},
+            {"source": "Secret.java", "line": 2, "reason": "declaration-resolution-failed",
+             "failureType": "SECRET"},
+            {"target": method("entry"), "reason": "reflection-target-not-inferred"},
+        ])
+        result = self.selected(rehash(index), nodes, ["ANALYZER_UNRESOLVED"])
+        self.assertEqual(result.status, "PARTIAL")
+        self.assertEqual(result.diagnostics["unknown"], 3)
+        self.assertEqual(result.diagnostics["selected"], 0)
+        self.assertNotIn("SECRET", json.dumps(result.diagnostics))
+        self.assertNotIn("Secret.java", json.dumps(result.diagnostics))
+
+    def test_bounded_detail_prioritizes_selected_and_preserves_full_counts(self):
+        index = sample()
+        tool = index["staticEvidence"]["wala"]
+        tool["calls"] = []
+        tool["unresolved"] = [{"caller": method("validate"), "reason": "call-resolution-failed"}] * 30
+        tool["unresolved"].append({"caller": method("entry"), "reason": "method-reference-not-expanded"})
+        tool["excluded"] = [{"caller": method("entry"), "target": method("outside"),
+                             "reason": "outside-include-package-call"}]
+        tool["calls"].append({"caller": method("entry"), "target": method("gone"), "kind": "declared-call"})
+        result = self.selected(rehash(index), [list(request(index).root)])
+        detail = result.diagnostics
+        self.assertEqual(result.status, "PARTIAL")
+        self.assertEqual(detail["selected"], 3)
+        self.assertEqual(detail["outside"], 30)
+        self.assertTrue(detail["truncated"])
+        self.assertEqual(len(detail["items"]), 20)
+        self.assertEqual([item["kind"] for item in detail["items"][:3]],
+                         ["UNSUPPORTED", "EXCLUDED", "DANGLING_CALL"])
+
+    def test_unreported_diagnostics_are_not_an_empty_observation(self):
+        index = sample()
+        del index["staticEvidence"]["wala"]["excluded"]
+        result = self.selected(rehash(index), [list(request(index).root)])
+        self.assertEqual(result.status, "PARTIAL")
+        self.assertIn("DIAGNOSTICS_NOT_COLLECTED", result.reasons)
+
+    def test_only_complete_projection_can_establish_outside_diagnostics(self):
+        index = sample()
+        tool = index["staticEvidence"]["wala"]
+        tool["unresolved"] = [{"caller": method("query"), "reason": "call-resolution-failed"}]
+        calls = tool["calls"]
+        nodes = [list(method_key(m)) for m in tool["methods"]]
+        reasons = ["ANALYZER_UNRESOLVED"]
+        for methods, edges in ((nodes[:1], []), (nodes[:2], calls[:1]),
+                               (nodes, calls[:-1]), (nodes, [calls[0], calls[1], calls[1]])):
+            result = self.selected(rehash(index), methods, reasons, calls=edges)
+            self.assertIn("GRAPH_INCOMPLETE", result.reasons)
+            self.assertEqual(result.status, "PARTIAL")
+            self.assertEqual(result.diagnostics["outside"], 0)
+            self.assertEqual(result.diagnostics["unknown"], int(len(methods) < 3))
+        result = self.selected(index, nodes, reasons, calls=reversed(calls))
+        self.assertEqual(result.reasons, reasons)
+        self.assertEqual(result.diagnostics["selected"], 1)
+
+        # At depth two the only remaining edge returns to an already visited node.
+        self.assertEqual(self.selected(index, nodes, reasons, calls=calls[:2], depth=2).reasons, reasons)
+        self.assertIn("GRAPH_INCOMPLETE", self.selected(index, nodes, reasons, calls=calls[:1], depth=1).reasons)
+
+        tool["calls"] = []
+        result = self.selected(rehash(index), nodes, reasons)
+        self.assertIn("GRAPH_INCOMPLETE", result.reasons)
+        stale = self.selected(index, nodes[:1], reasons, analyzerVersion="other")
+        self.assertIn("GRAPH_INCOMPLETE", stale.reasons)
+        self.assertEqual(stale.diagnostics["unknown"], 1)
+        for field in ("unresolved", "excluded", "danglingCalls", "inputCalls", "indexedCalls", "inventoryMethods"):
+            with self.subTest(field=field):
+                result = self.selected(index, nodes[:1], reasons, missing=field)
+                self.assertIn("DIAGNOSTIC_COUNT_MISMATCH", result.reasons)
+                self.assertEqual(result.status, "PARTIAL")
+                self.assertEqual(result.diagnostics["unknown"], 1)
+        self.assertEqual(self.selected(index, nodes[:1], reasons).status, "STATIC_CANDIDATES")
+
+    def test_inconsistent_aggregate_prevents_outside_classification(self):
+        index = sample()
+        tool = index["staticEvidence"]["wala"]
+        tool["unresolved"] = [{"caller": method("entry"), "reason": "call-resolution-failed"},
+                              {"caller": method("query"), "reason": "constructor-resolution-failed"}]
+        tool["calls"] = [{"caller": method("validate"), "target": method("gone"), "kind": "declared-call"}]
+        nodes = [list(request(rehash(index)).root)]
+        self.assertEqual(self.selected(index, nodes).diagnostics["outside"], 2)
+        for counts in ({"unresolved": 3}, {"excluded": 1}, {"danglingCalls": 0}):
+            with self.subTest(counts=counts):
+                result = self.selected(index, nodes, **counts)
+                self.assertIn("DIAGNOSTIC_COUNT_MISMATCH", result.reasons)
+                self.assertEqual(result.status, "PARTIAL")
+                self.assertEqual(result.diagnostics["selected"], 1)
+                self.assertEqual(result.diagnostics["outside"], 0)
+                self.assertEqual(result.diagnostics["unknown"], 2)
+                self.assertEqual([row["scope"] for row in result.diagnostics["items"]],
+                                 ["selected", "unknown", "unknown"])
+
+    def test_incomplete_graph_or_conflicting_diagnostic_evidence_never_means_success(self):
+        index = sample()
+        nodes = [list(request(index).root)]
+        for selected, reasons, expected in (([], [], "GRAPH_INCOMPLETE"),
+                                             (nodes, ["ANALYZER_UNRESOLVED"], "DIAGNOSTIC_COUNT_MISMATCH")):
+            result = self.selected(index, selected, reasons)
+            self.assertEqual(result.status, "PARTIAL")
+            self.assertIn(expected, result.reasons)
+        tool = index["staticEvidence"]["wala"]
+        tool["methods"].append(dict(method("entry"), abstract=True, native=False, hasBody=False))
+        tool["unresolved"] = [{"method": method("entry"), "reason": "no-body-declaration"},
+                              {"caller": method("entry"), "method": method("query"),
+                               "target": dict(method("hidden"), module="foreign"),
+                               "reason": "call-resolution-failed"}]
+        result = self.selected(rehash(index), nodes)
+        self.assertEqual(result.status, "PARTIAL")
+        self.assertEqual(result.diagnostics["unknown"], 2)
+        self.assertEqual(result.diagnostics["normalDeclarations"], 0)
+        self.assertNotIn("foreign", json.dumps(result.diagnostics))
+
     def test_exact_reference_and_budgets_are_mandatory(self):
         for tenant, run, sha in (("../a", "run-a", "a" * 64), ("a", "", "a" * 64), ("a", "r", "latest")):
             with self.assertRaises(ValueError):

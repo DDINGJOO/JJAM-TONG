@@ -9,7 +9,19 @@ class SourceWorkspace:
         path = Path(filename)
         if path.stat().st_size > 256 * 1024 * 1024:
             raise ValueError("Source snapshot exceeds local input budget")
-        self.data = json.loads(path.read_text(encoding="utf-8"))
+        self._load(path.read_bytes())
+
+    @classmethod
+    def from_bytes(cls, raw):
+        """Parse the same immutable bytes whose fingerprint was verified by the caller."""
+        workspace = cls.__new__(cls)
+        workspace._load(raw)
+        return workspace
+
+    def _load(self, raw):
+        if len(raw) > 256 * 1024 * 1024:
+            raise ValueError("Source snapshot exceeds local input budget")
+        self.data = json.loads(raw.decode("utf-8"))
         if self.data.get("schema") != "jjamtong.service-source.v1":
             raise ValueError("Unsupported source snapshot schema")
         self.index = {m["id"]: m for m in self.data["methods"]}

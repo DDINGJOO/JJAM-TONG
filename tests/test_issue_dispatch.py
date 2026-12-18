@@ -662,6 +662,82 @@ Path(sys.argv[1]).write_text('dispatched issue ' + sys.argv[2] + '\\n')
         self.assert_dispatch(result, FIRST, FIRST_PATH)
         self.assertEqual((self.source / FIRST_PATH).read_text(), "committed baseline\n")
 
+    def test_idle_dispatch_audits_retained_changes_and_replays_without_launch(self):
+        root = 64
+        config = self.config(roadmap_root_issue_numbers=[root])
+        queue = [roadmap_ticket(root, "backlog", children=2, kind="story"),
+                 roadmap_ticket(FIRST, "ready", parent=root), roadmap_ticket(SECOND, "ready", parent=root)]
+        client = FakeGitHub(queue)
+        first = automation.run(config, client=client)
+        workspace = self.assert_dispatch(first, FIRST, FIRST_PATH)
+        second = automation.run(config, client=client)
+        self.assert_dispatch(second, SECOND, SECOND_PATH)
+        with patch.object(automation.runner, "run") as runner:
+            idle = automation.run(config, client=client)
+            self.assertEqual(idle["status"], "skipped")
+            audit = idle["dispatch_audit"]
+            self.assertEqual(audit["status"], "matched")
+            self.assertEqual([row["issue"] for row in audit["items"]], [FIRST, SECOND])
+            self.assertEqual(audit["items"][0]["id"], first["dispatch_review"]["id"])
+            self.assertEqual(audit["items"][1]["base"], self.base)
+            self.assertEqual(audit["items"][1]["review_state"], "pending")
+            self.assertNotIn(str(self.fixture), json.dumps(audit))
+            path = Path(idle["pm_review"]["path"])
+            original = path.read_bytes()
+            command = [sys.executable, "-B", automation.__file__, "audit-dispatch", "--handoff", str(path)]
+            self.assertEqual(json.loads(subprocess.check_output(command)), audit)
+            (workspace / FIRST_PATH).write_text("different implementation\n")
+            repeated = automation.run(config, client=client)
+            self.assertFalse(repeated["pm_review"]["created"])
+            self.assertEqual(repeated["dispatch_audit"]["status"], "incomplete")
+            bad, good = repeated["dispatch_audit"]["items"]
+            self.assertEqual(bad, {"issue": FIRST, "status": "invalid"})
+            self.assertEqual(good, audit["items"][1])
+            proof = path.parent.parent / "dispatch-review-handoffs" / (second["input_identity"] + ".json")
+            proof.unlink()
+            replay = subprocess.run(command, capture_output=True)
+            self.assertEqual(replay.returncode, 2)
+            self.assertEqual(json.loads(replay.stdout)["items"][1], {"issue": SECOND, "status": "unavailable"})
+            self.assertEqual(path.read_bytes(), original)
+            runner.assert_not_called()
+
+    def test_dispatch_audit_checks_handoff_and_reports_truncation(self):
+        config = self.config()
+        outer = self.state_dir / "issue-automation"
+        review = {"reason": "no_eligible_leaf", "candidate": None, "roadmap": {},
+                  "exclusions": {1: "scope_not_approved"}}
+
+        def handoff():
+            return Path(automation._write_pm_review_handoff(config, outer, [], review)["path"])
+
+        self.assertEqual(automation.audit_dispatch(handoff())["status"], "empty")
+        limit = automation.MAX_PM_HANDOFF_REFS
+        review["exclusions"].update({i: "already_dispatched" for i in range(2, limit + 4)})
+        path = handoff()
+
+        def matched(directory, issue):
+            return {"issue": issue, "issue_id": 1000 + issue, "repository": "sample-org/sample-project",
+                    "id": "a" * 64, "base": self.base, "input_identity": "b" * 64,
+                    "terminal_evidence_sha256": "c" * 64, "review_state": "pending"}
+
+        with patch.object(automation, "read_dispatch_review", side_effect=matched) as reader:
+            page = automation.audit_dispatch(path)
+            self.assertEqual(reader.call_count, limit)
+            self.assertTrue(all(item["status"] == "matched" for item in page["items"]))
+            self.assertEqual(page["next_after"], limit + 1)
+            self.assertEqual(page["status"], "incomplete")
+            rest = automation.audit_dispatch(path, after=page["next_after"])
+            self.assertEqual([item["issue"] for item in rest["items"]], [limit + 2, limit + 3])
+            self.assertEqual(rest["status"], "matched")
+            self.assertIsNone(rest["next_after"])
+        with patch.object(automation, "read_dispatch_review", return_value={"repository": "other/collection"}):
+            mismatch = automation.audit_dispatch(path, after=limit + 2)
+            self.assertEqual(mismatch["items"], [{"issue": limit + 3, "status": "repository_mismatch"}])
+            self.assertEqual(mismatch["status"], "incomplete")
+        path.write_bytes(path.read_bytes().replace(b'already_dispatched', b'other'))
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            automation.audit_dispatch(path)
+
     def test_terminal_dispatch_keeps_exact_change_pending_for_review(self):
         config = self.config()
         client = FakeGitHub([ticket(FIRST)])

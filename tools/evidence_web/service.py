@@ -4,7 +4,6 @@ import re
 
 from tools.evidence_store.contracts import (ANALYZERS, EvidenceReader, GraphRequest,
                                             SnapshotRef, VersionMismatch, identifier, prepare)
-from tools.evidence_store.postgres import PREFIX
 from tools.method_evidence.evidence import HEX64, build_identity, valid_id
 
 LIMITS = {"nodes": 200, "edges": 500, "depth": 12}
@@ -54,6 +53,8 @@ class PostgresCatalog:
         self.store = store
 
     def snapshots(self, tenant, limit, offset):
+        from tools.evidence_store.postgres import PREFIX
+
         with self.store._connect() as conn:
             conn.execute("SET TRANSACTION READ ONLY")
             rows = conn.execute(
@@ -72,6 +73,8 @@ class PostgresCatalog:
 
 
 class EvidenceWorkspace:
+    mode = "local-read-only"
+
     def __init__(self, store, tenant, catalog=None, collection=None, telemetry_config=None):
         self.store, self.tenant = store, identifier(tenant)
         self.catalog = catalog if catalog is not None else PostgresCatalog(store)
@@ -81,11 +84,21 @@ class EvidenceWorkspace:
             raise ValueError("Explicit telemetry configuration required for a trace capture")
         self.collection, self.telemetry_config = collection, telemetry_config
 
+    @property
+    def trace_source(self):
+        return "startup-file-capture" if self.collection is not None else "not-configured"
+
     def context(self, params):
         self._only(params, set())
-        return {"tenant": self.tenant, "mode": "local-read-only", "limits": LIMITS,
-                "traceSource": "startup-file-capture" if self.collection is not None else "not-configured",
-                "traceCollectionReasons": self.collection["collectionReasons"] if self.collection else []}
+        context = {"tenant": self.tenant, "mode": self.mode, "limits": LIMITS,
+                   "traceSource": self.trace_source,
+                   "traceCollectionReasons": self.collection["collectionReasons"] if self.collection else []}
+        source = getattr(self.store, "source", None)
+        if source in ("primary", "standby", "disarmed", "denied"):
+            context["pinnedReadSource"] = source
+        elif source == "streaming-replica":
+            context["readSource"] = source
+        return context
 
     @staticmethod
     def _only(params, allowed):
@@ -163,7 +176,7 @@ class EvidenceWorkspace:
         return {"traces": [{"traceId": value, "spanRecords": counts[value]}
                            for value in ids[offset:offset + limit]],
                 "hasMore": len(ids) > offset + limit, "offset": offset, "limit": limit,
-                "source": "startup-file-capture" if self.collection is not None else "not-configured",
+                "source": self.trace_source,
                 "collectionReasons": self.collection["collectionReasons"] if self.collection else []}
 
     def method_traces(self, params):
@@ -175,7 +188,7 @@ class EvidenceWorkspace:
         if result is None:
             raise MissingHistory("History not collected")
         result.update(ref=asdict(ref), analyzer=analyzer, method=root,
-                      source="startup-file-capture" if self.collection is not None else "not-configured",
+                      source=self.trace_source,
                       symbolResolutionPolicy="unique-class-and-name-in-index")
         return result
 

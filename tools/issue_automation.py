@@ -143,6 +143,10 @@ def load_config(path):
     return value
 
 
+class TemporaryGitHubRead(ValueError):
+    """The read failed before a usable response. Only a read-only gate may retry."""
+
+
 class GhClient:
     """Uses only an account-scoped in-memory token; never changes gh auth state."""
     def __init__(self, account, max_bytes):
@@ -159,8 +163,16 @@ class GhClient:
         env = dict(os.environ); env["GH_TOKEN"] = self.token
         try:
             result = subprocess.run(["gh", "api", "--hostname", "github.com", "--method", "GET", "--include", endpoint], env=env, capture_output=True, check=False, timeout=20)
-        except subprocess.TimeoutExpired: _fail("GitHub GET timed out")
-        if result.returncode or len(result.stdout) > self.max_bytes: _fail("GitHub GET failed or exceeded byte limit")
+        except subprocess.TimeoutExpired as exc:
+            raise TemporaryGitHubRead("GitHub GET timed out") from exc
+        if len(result.stdout) > self.max_bytes:
+            _fail("GitHub GET exceeded byte limit")
+        if re.match(rb"HTTP/[0-9.]+ (408|502|503|504)\b", result.stdout):
+            raise TemporaryGitHubRead("GitHub GET temporarily unavailable")
+        if result.returncode:
+            if not result.stdout and (result.stderr or b"").startswith(b"error connecting to api.github.com"):
+                raise TemporaryGitHubRead("GitHub GET connection failed")
+            _fail("GitHub GET failed")
         chunks = result.stdout.replace(b"\r\n", b"\n").split(b"\n\n", 1)
         if len(chunks) != 2 or not chunks[0].startswith(b"HTTP/"): _fail("invalid GitHub response")
         status, headers = chunks[0].split(b"\n", 1)[0], chunks[0].lower()
@@ -1171,8 +1183,17 @@ def read_roadmap_handoff(payload, expected_id):
     return record
 
 
-def _write_pm_review_handoff(config, outer_state, issues, review):
-    """Persist a single deterministic record while the coordinator lock is held."""
+def _idle_dispatch_review(checked):
+    review = {"candidate": None, "exclusions": checked["pm_exclusions"],
+              "next_review": "after readiness, dependencies, ownership or trusted scopes change",
+              **_pm_review_key(checked)}
+    if "roadmap" in checked:
+        review["roadmap"] = checked["roadmap"]
+    return review
+
+
+def _pm_review_handoff_record(config, issues, review):
+    """Derive the same v1 receipt for a writer or a read-only observer."""
     open_issues = _open_queue(issues)
     identity = {key: config[key].casefold() for key in ("repository_owner", "repository_name", "gh_account")}
     identity["queue_sha256"] = _pm_queue_digest(open_issues, review)
@@ -1185,6 +1206,13 @@ def _write_pm_review_handoff(config, outer_state, issues, review):
             numbers = sorted({issue["number"] for issue in open_issues
                               if [label for label in _labels(issue) if label.startswith("status:")] == [status]})
             record[key] = {"count": len(numbers), "issue_numbers": numbers[:MAX_PM_HANDOFF_REFS]}
+    return record
+
+
+def _write_pm_review_handoff(config, outer_state, issues, review):
+    """Persist a single deterministic record while the coordinator lock is held."""
+    record = _pm_review_handoff_record(config, issues, review)
+    handoff_id = record["id"]
     payload = _canonical(record).encode("ascii")
     if len(payload) > MAX_PM_HANDOFF_BYTES:
         _fail("PM review handoff exceeds byte limit")
@@ -1439,6 +1467,43 @@ def read_dispatch_review(outer, issue):
     return dict(proof, implementation_state="succeeded", terminal_evidence_sha256=history["evidence_digest"])
 
 
+def audit_dispatch(handoff, *, after=0):
+    """Compare local implementation evidence for one page of an idle roadmap handoff."""
+    path = Path(handoff).absolute()
+    if (path.parent.name != "pm-review-handoffs" or path.suffix != ".json"
+            or not dispatch.IDENTITY.fullmatch(path.stem) or type(after) is not int or after < 0):
+        _fail("invalid dispatch audit input")
+    raw, _ = dispatch._read_review_file(path, MAX_PM_HANDOFF_BYTES, "roadmap handoff")
+    record = read_roadmap_handoff(raw, path.stem)
+    owner, name = record.get("repository_owner"), record.get("repository_name")
+    if not isinstance(owner, str) or not isinstance(name, str) or not dispatch.REPOSITORY.fullmatch(owner + "/" + name):
+        _fail("invalid roadmap repository")
+    repository = (owner + "/" + name).casefold()
+    # The roadmap display can be truncated. The hashed exclusions carry the full set.
+    numbers = sorted(int(key) for key, reason in record["exclusions"].items()
+                     if reason == "already_dispatched" and int(key) > after)
+    items = []
+    for number in numbers[:MAX_PM_HANDOFF_REFS]:
+        try:
+            proof = read_dispatch_review(path.parent.parent, number)
+        except (ValueError, OSError, RuntimeError):
+            items.append({"issue": number, "status": "invalid"})
+            continue
+        if proof is None:
+            items.append({"issue": number, "status": "unavailable"})
+        elif proof["repository"] != repository:
+            items.append({"issue": number, "status": "repository_mismatch"})
+        else:
+            items.append({"status": "matched", **{key: proof[key] for key in (
+                "issue", "issue_id", "id", "base", "input_identity", "terminal_evidence_sha256", "review_state")}})
+    more = len(numbers) > len(items)
+    status = "empty" if not items else "matched"
+    if more or any(item["status"] != "matched" for item in items):
+        status = "incomplete"
+    return {"handoff_id": path.stem, "repository": repository, "status": status, "items": items,
+            "after": after, "next_after": items[-1]["issue"] if more else None}
+
+
 def run(config, dry_run=False, client=None, *, verify_profile=None):
     if dry_run:
         return precheck(config, client)
@@ -1458,11 +1523,7 @@ def run(config, dry_run=False, client=None, *, verify_profile=None):
                     != _pm_queue_digest(_open_queue(current), review)):
                 return {"ok": True, "status": "skipped", "reason": "queue_changed"}
             if prepared is None:
-                review["exclusions"] = checked["pm_exclusions"]
-                review["next_review"] = "after readiness, dependencies, ownership or trusted scopes change"
-                if "roadmap" in checked:
-                    review["roadmap"] = checked["roadmap"]
-                review.update(_pm_review_key(checked))
+                review = _idle_dispatch_review(checked)
             else:
                 review["input_identity"] = checked["input_identity"]
                 review["prerequisite_sha256"] = checked["prerequisite_sha256"]
@@ -1479,6 +1540,8 @@ def run(config, dry_run=False, client=None, *, verify_profile=None):
                     review["exclusions"] = checked["rework_exclusions"]
             receipt = _write_pm_review_handoff(config, outer_state, current, review)
             checked["pm_review"] = dict(receipt, reason=review["reason"], candidate=review["candidate"])
+            if prepared is None and "roadmap" in checked:
+                checked["dispatch_audit"] = audit_dispatch(receipt["path"])
         if not isolated and checked["status"] == "ready":
             # Launch only with a fresh ready decision and its matching task.
             checked, issues, prepared = _check_queue(config, client)
@@ -1640,6 +1703,9 @@ def main(argv=None):
     for name in ("precheck", "run"):
         item = subs.add_parser(name); item.add_argument("--config", required=True)
         if name == "run": item.add_argument("--dry-run", action="store_true")
+    audit = subs.add_parser("audit-dispatch", help="recheck isolated implementation evidence without launching work")
+    audit.add_argument("--handoff", type=Path, required=True)
+    audit.add_argument("--after", type=int, default=0)
     launch = subs.add_parser("trusted-launch")
     launch.add_argument("--rework-fence")
     launch.add_argument("--prompt", required=True)
@@ -1655,6 +1721,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     scope_preflight = None
     try:
+        if args.command == "audit-dispatch":
+            result = audit_dispatch(args.handoff, after=args.after)
+            print(_canonical(result))
+            return {"matched": 0, "empty": 1, "incomplete": 2}[result["status"]]
         if args.command == "validate-dispatch":
             review = (args.review_outer, args.review_issue, args.review_input)
             limits = {"max_files": args.max_files, "max_bytes": args.max_bytes}

@@ -1,0 +1,50 @@
+{
+  "schema": "catalog-mapping-v1",
+  "issue": 31,
+  "openDecisions": {
+    "D07": ["registration-format", "catalog-integration", "confirmation-authority", "source-priority", "product"]
+  },
+  "clock": "Synthetic integer ticks. Each snapshot is a complete authorized input for its interval, with separate resource grants.",
+  "snapshots": [
+    {
+      "validFrom": 1, "validUntil": 5, "collectedAt": 2, "source": "inventory-a",
+      "catalogRevision": "c1", "mappingRevision": "m1",
+      "services": {
+        "fares": {"system": "rail", "owner": "east", "repository": "demo/transit", "module": "fare"}
+      },
+      "deployments": {
+        "local": {"service": "fares", "environment": "Kubernetes", "code": "r1", "build": "b1", "analysis": "a1"}
+      },
+      "claims": [
+        {"deployment": "local", "resource": ["site/north/cluster/one", "pod", "17"], "kind": "observed", "source": "probe", "collectedAt": 2}
+      ]
+    },
+    {
+      "validFrom": 5, "validUntil": 12, "collectedAt": 6, "source": "inventory-b",
+      "catalogRevision": "c2", "mappingRevision": "m3",
+      "services": {
+        "fares": {"system": "rail", "owner": "west", "repository": "demo/mobility", "module": "apps/prices"},
+        "alerts": {"system": "rail", "owner": "south", "repository": "demo/mobility", "module": "jobs/alerts"},
+        "routes": {"system": "rail", "owner": "north", "repository": "demo/map", "module": "."}
+      },
+      "deployments": {
+        "primary": {"service": "fares", "environment": "ECS", "code": "r2", "build": "b8", "analysis": "a4"},
+        "second": {"service": "fares", "environment": "EKS", "code": "r2", "build": "b9", "analysis": "a4"},
+        "lab": {"service": "fares", "environment": "Kubernetes", "code": "r3", "build": "b7", "analysis": "a4"},
+        "batch": {"service": "alerts", "environment": "ECS", "code": "r2", "build": "b5", "analysis": "a4"}
+      },
+      "claims": [
+        {"deployment": "primary", "resource": ["aws/a/west", "task", "17"], "kind": "observed", "source": "runtime", "collectedAt": 6},
+        {"deployment": "second", "resource": ["aws/a/west/cluster/two", "pod", "17"], "kind": "observed", "source": "probe", "collectedAt": 6},
+        {"deployment": "second", "resource": ["aws/a/west/cluster/two", "pod", "17"], "kind": "observed", "source": "agent", "collectedAt": 7},
+        {"deployment": "lab", "resource": ["site/south/cluster/one", "pod", "17"], "kind": "declared", "source": "catalog", "collectedAt": 6},
+        {"deployment": "primary", "resource": ["aws/a/west", "db", "42"], "kind": "confirmed", "source": "registry", "collectedAt": 6},
+        {"deployment": "batch", "resource": ["aws/a/west", "db", "42"], "kind": "confirmed", "source": "registry", "collectedAt": 7},
+        {"deployment": "primary", "resource": ["aws/b/west", "db", "42"], "kind": "candidate", "source": "tag", "collectedAt": 6, "name": "prices"},
+        {"deployment": "primary", "resource": ["site/north", "db", "42"], "kind": "conflict", "source": "import", "collectedAt": 6, "name": "prices"},
+        {"deployment": "lab", "resource": ["site/north", "disk", "9"], "kind": "stale", "source": "offline", "collectedAt": 6},
+        {"deployment": null, "resource": ["site/south", "disk", "5"], "kind": "unregistered", "source": "discovery", "collectedAt": 6}
+      ]
+    }
+  ]
+}

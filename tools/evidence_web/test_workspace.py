@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import psycopg
 
-from tools.evidence_store.contracts import GraphResult, VersionMismatch
+from tools.evidence_store.contracts import GraphResult, VersionMismatch, prepare
 from tools.evidence_store.postgres import PostgresEvidenceStore
 from tools.evidence_store.test_contracts import method, reference, rehash, sample
 from .server import WorkspaceServer
@@ -58,7 +58,8 @@ class MemoryStore:
         return copy.deepcopy(index)
 
     def walk(self, request):
-        return GraphResult(request, "PARTIAL", [list(request.root)], [], ["NODE_LIMIT"], {})
+        coverage = prepare(self.indices[request.ref.run_id])[request.analyzer]["coverage"]
+        return GraphResult(request, "PARTIAL", [list(request.root)], [], ["NODE_LIMIT"], coverage)
 
 
 class EmptyCatalog:
@@ -322,6 +323,7 @@ class HTTPTests(unittest.TestCase):
     def test_real_http_read_projection_and_security_headers(self):
         status, headers, body = self.request("/api/snapshot?" + urlencode(params(self.index)))
         self.assertEqual(200, status)
+        self.assertEqual("local-read-only", headers["X-JJAM-TONG-Evidence-Mode"])
         self.assertEqual("no-store", headers["Cache-Control"])
         self.assertEqual("nosniff", headers["X-Content-Type-Options"])
         self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
@@ -426,13 +428,47 @@ class HTTPTests(unittest.TestCase):
         self.assertNotIn(b"SECRET", body)
         self.assertEqual("DATABASE_UNAVAILABLE", json.loads(body)["error"])
 
+    def test_database_denial_does_not_look_like_outage_or_reveal_database_details(self):
+        for error in (psycopg.errors.InsufficientPrivilege, psycopg.errors.InvalidAuthorizationSpecification,
+                      psycopg.errors.InvalidPassword):
+            with self.subTest(error=error), patch.object(self.workspace.store, "load",
+                                                         side_effect=error("PRIVATE_TABLE")):
+                status, _, body = self.request("/api/snapshot?" + urlencode(params(self.index)))
+                self.assertEqual(403, status)
+                self.assertEqual("ACCESS_DENIED", json.loads(body)["error"])
+                self.assertNotIn(b"PRIVATE_TABLE", body)
+
+    def test_server_capacity_is_bounded_and_specific_to_each_instance(self):
+        self.assertEqual(16, self.server.max_concurrent_requests)
+        self.assertGreaterEqual(self.server.request_queue_size, self.server.max_concurrent_requests)
+        for capacity in (1, 8):
+            with self.subTest(capacity=capacity), WorkspaceServer(
+                    self.workspace, 0, max_concurrent_requests=capacity) as server:
+                self.assertEqual(capacity, server.max_concurrent_requests)
+                for _ in range(capacity):
+                    self.assertTrue(server.slots.acquire(blocking=False))
+                self.assertFalse(server.slots.acquire(blocking=False))
+                self.assertEqual(200, self.request("/api/context")[0])
+        for invalid in (0, -1, True, 3.5, "8", 17, None):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                with WorkspaceServer(self.workspace, 0, max_concurrent_requests=invalid):
+                    self.fail("Invalid request limit accepted")
+
     def test_http_capacity_limit_rejects_excess_and_recovers(self):
         acquired = 0
         try:
-            for _ in range(8):
+            for _ in range(self.server.max_concurrent_requests):
                 self.assertTrue(self.server.slots.acquire(timeout=1))
                 acquired += 1
-            self.assertEqual(503, self.request("/api/context")[0])
+            with patch.object(self.server, "query_contract", "test-version"):
+                status, headers, body = self.request("/api/context")
+            self.assertEqual(503, status)
+            self.assertEqual("test-version", headers["X-JJAM-TONG-Query-Contract"])
+            self.assertEqual("local-read-only", headers["X-JJAM-TONG-Evidence-Mode"])
+            self.assertEqual("no-store", headers["Cache-Control"])
+            self.assertEqual("application/json; charset=utf-8", headers["Content-Type"])
+            self.assertEqual("WORKSPACE_BUSY", json.loads(body)["error"])
+            self.assertIn("다시", json.loads(body)["message"])
         finally:
             for _ in range(acquired):
                 self.server.slots.release()
@@ -464,6 +500,27 @@ class PostgresWorkspaceTests(unittest.TestCase):
         self.assertEqual("run-a", second["snapshots"][0]["ref"]["run_id"])
         self.assertFalse(second["hasMore"])
         self.assertEqual([], self.workspace.snapshots({"offset": "2"})["snapshots"])
+
+    def test_graph_diagnostics_follow_selected_method_and_version(self):
+        index = sample("diagnostic-run", "build-c")
+        tool = index["staticEvidence"]["wala"]
+        tool["unresolved"] = [{"caller": method("entry"), "target": method("missing"),
+                               "reason": "no-included-CHA-target", "failureType": "internal-only"}]
+        self.store.publish(self.tenant, rehash(index))
+        graph = dict(params(index), analyzer="wala", **method("entry"))
+        selected = self.workspace.graph(graph)
+        self.assertEqual(selected["status"], "PARTIAL")
+        self.assertEqual(selected["diagnostics"]["selected"], 1)
+        self.assertEqual(selected["diagnostics"]["items"][0]["target"][2], "missing")
+        self.assertNotIn("internal-only", json.dumps(selected))
+        other = self.workspace.graph(dict(graph, name="query"))
+        self.assertEqual(other["status"], "STATIC_CANDIDATES")
+        self.assertEqual(other["diagnostics"]["outside"], 1)
+        self.assertEqual(other["coverage"]["unresolved"], 1)
+        earlier = self.workspace.graph({**graph, **params(self.first)})
+        self.assertEqual(earlier["diagnostics"]["selected"], 0)
+        with self.assertRaises(VersionMismatch):
+            self.workspace.graph(dict(graph, index_sha256=self.first["indexSha256"]))
 
     def test_real_graph_trace_and_old_version_survive_reading_new_build(self):
         graph = dict(params(self.first), analyzer="wala", module="board", **{"class": "fixture.Board"},

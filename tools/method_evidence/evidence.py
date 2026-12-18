@@ -4,6 +4,8 @@ Resource metadata is a caller assertion, not remote build provenance attestation
 The selected OTel agent supplies names but no JVM descriptors. Unique resolution
 is therefore explicitly derived from this exact index, never reported as emitted.
 """
+from collections import Counter
+from io import BytesIO
 import hashlib
 import json
 import os
@@ -19,6 +21,7 @@ HEX64 = re.compile(r"^[0-9a-f]{64}$")
 IDENTIFIER = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 MAX_BYTES = 10 * 1024 * 1024
 TRACE_RECORD_LIMIT = 100
+DIAGNOSTIC_PAGE_SIZE = 20
 TRACE_CANDIDATE_LIMIT = 10000
 
 
@@ -52,11 +55,24 @@ def method_key(method):
     return tuple(method[key] for key in ("module", "class", "name", "descriptor"))
 
 
-def source_digest(root):
+def _source_files(root):
     root = Path(root)
-    entries = [path.relative_to(root).as_posix() + "\0" + file_digest(path) + "\n"
-               for path in sorted(root.rglob("*.java"))]
+    files = {}
+    for path in root.rglob("*.java"):
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("Expected regular Java source files")
+        files[path.relative_to(root).as_posix()] = file_digest(path)
+    return files
+
+
+def _tree_digest(files):
+    # Match the Java adapter's full POSIX path order, not pathlib component order.
+    entries = (path + "\0" + files[path] + "\n" for path in sorted(files))
     return hashlib.sha256("".join(entries).encode()).hexdigest()
+
+
+def source_digest(root):
+    return _tree_digest(_source_files(root))
 
 
 def create_index(analysis, manifest, artifact, sources, run_id):
@@ -72,12 +88,20 @@ def create_index(analysis, manifest, artifact, sources, run_id):
         raise ValueError("Analysis/manifest build mismatch")
     if file_digest(artifact) != identity["artifactSha256"] or analysis["input"]["artifactSha256"] != identity["artifactSha256"]:
         raise ValueError("Artifact bytes mismatch")
-    if analysis["input"]["sourceTreeSha256"] != source_digest(sources):
+    actual_sources = _source_files(sources)
+    if analysis["input"]["sourceTreeSha256"] != _tree_digest(actual_sources):
         raise ValueError("Analysis source bytes mismatch")
-    actual_sources = {p.relative_to(sources).as_posix(): file_digest(p)
-                      for p in Path(sources).rglob("*.java")}
-    expected_sources = {p["path"]: p["sha256"] for p in manifest.get("sourceFiles", [])}
-    if not actual_sources or actual_sources != expected_sources:
+    listed = manifest.get("sourceFiles")
+    if not actual_sources or not isinstance(listed, list):
+        raise ValueError("Build manifest source set mismatch")
+    seen = set()
+    for entry in listed:
+        path = entry.get("path") if isinstance(entry, dict) else None
+        if (not isinstance(path, str) or path in seen or path not in actual_sources
+                or entry.get("sha256") != actual_sources[path]):
+            raise ValueError("Build manifest source entry mismatch or duplicate")
+        seen.add(path)
+    if seen != actual_sources.keys():
         raise ValueError("Build manifest source set mismatch")
     tools = analysis["tools"]
     if set(tools) != {"javaparser", "wala"}:
@@ -153,6 +177,142 @@ def load_index(store, run_id):
     return index
 
 
+def _valid_key(key):
+    return (isinstance(key, (tuple, list)) and len(key) == 4
+            and all(isinstance(v, str) and v.strip() for v in key))
+
+
+def _record_key(record):
+    if isinstance(record, dict):
+        key = tuple(record.get(field) for field in ("module", "class", "name", "descriptor"))
+        if _valid_key(key):
+            return key
+    return None
+
+
+def _declaration(tool, key):
+    if not isinstance(tool, dict) or not isinstance(tool.get("methods"), list):
+        return "NOT_COLLECTED"
+    matches = []
+    for method in tool["methods"]:
+        candidate = _record_key(method)
+        if candidate is None:
+            return "UNKNOWN"
+        if candidate == key:
+            matches.append(method)
+    if not matches:
+        return "NOT_INDEXED"
+    if len(matches) > 1:
+        return "AMBIGUOUS"
+    flags = tuple(matches[0].get(field) for field in ("hasBody", "abstract", "native"))
+    if not all(type(v) is bool for v in flags):
+        return "UNKNOWN"
+    return {(True, False, False): "WITH_BODY", (False, True, False): "ABSTRACT",
+            (False, False, True): "NATIVE"}.get(flags, "UNKNOWN")
+
+
+def _diagnostic_pages(records, key, offset, *, inventory=None):
+    """Page missing and ambiguous endpoints independently in one pass over calls."""
+    if not isinstance(records, list):
+        return None
+    pages = {name: {"count": 0, "sites": [], "offset": offset}
+             for name in (("danglingCalls", "ambiguousCalls") if inventory is not None else ("reported",))}
+
+    def add(group, reason, **counts):
+        page = pages[group]
+        if offset <= page["count"] < offset + DIAGNOSTIC_PAGE_SIZE:
+            site = {"reason": reason, **counts}
+            for name in ("line", "bytecodeIndex"):
+                if name in record:
+                    site[name] = record[name]
+            if target:
+                site["target"] = list(target)
+            page["sites"].append(site)
+        page["count"] += 1
+
+    for record in records:
+        if not isinstance(record, dict):
+            return None
+        caller = _record_key(record.get("caller"))
+        target = _record_key(record.get("target"))
+        if ("caller" in record and caller is None) or ("target" in record and target is None):
+            return None
+        # Match the index contract. Producers use -1 for an unknown location.
+        for name in ("line", "bytecodeIndex"):
+            if name in record and (type(record[name]) is not int or record[name] < -1):
+                return None
+        if inventory is None:
+            reason = record.get("reason")
+            if not isinstance(reason, str) or not reason.strip():
+                return None
+            if caller == key:
+                add("reported", reason)
+            continue
+        if caller is None or target is None:
+            return None
+        if caller != key:
+            continue
+        callers, targets = inventory[caller], inventory[target]
+        if not callers:
+            add("danglingCalls", "CALLER_NOT_INDEXED" if targets else "CALLER_AND_TARGET_NOT_INDEXED")
+        elif not targets:
+            add("danglingCalls", "TARGET_NOT_INDEXED")
+        if callers > 1 or targets > 1:
+            add("ambiguousCalls", "AMBIGUOUS_DECLARATION", callerCount=callers, targetCount=targets)
+
+    for page in pages.values():
+        end = offset + len(page["sites"])
+        page["truncated"] = page["count"] > len(page["sites"])
+        page["nextOffset"] = end if end < page["count"] else None
+    return pages
+
+
+def _call_diagnostics(tool, key, offset):
+    if not isinstance(tool, dict):
+        tool = {}
+    result = {"danglingCalls": None, "ambiguousCalls": None}
+    for field in ("unresolved", "excluded"):
+        pages = _diagnostic_pages(tool.get(field), key, offset)
+        result[field] = pages["reported"] if pages else None
+    if isinstance(tool.get("methods"), list):
+        inventory = Counter(_record_key(m) for m in tool["methods"])
+        if None not in inventory and all(item[0] == key[0] for item in inventory):
+            pages = _diagnostic_pages(tool.get("calls"), key, offset, inventory=inventory)
+            if pages:
+                result.update(pages)
+    return result
+
+
+def declaration_evidence(index, key, *, diagnostic_offset=0):
+    """Compare exact declarations without inferring execution from static calls."""
+    if type(diagnostic_offset) is not int or diagnostic_offset < 0:
+        raise ValueError("Expected a nonnegative diagnostic offset")
+    if index is None:
+        return {"status": "UNRESOLVED", "reason": "HISTORY_NOT_COLLECTED"}
+    validate_index(index)
+    if not _valid_key(key):
+        raise ValueError("Expected a full method key")
+    key = tuple(key)
+    result = {"analysisRunId": index["analysisRunId"], "indexSha256": index["indexSha256"],
+              "buildIdentity": index["buildIdentity"], "method": list(key)}
+    if key[0] != index["buildIdentity"]["module"]:
+        return dict(result, status="MISMATCH", reason="MODULE_MISMATCH")
+    tools = index.get("staticEvidence")
+    if not isinstance(tools, dict):
+        tools = {}
+    source = _declaration(tools.get("javaparser"), key)
+    bytecode = _declaration(tools.get("wala"), key)
+    known = {"WITH_BODY", "ABSTRACT", "NATIVE"}
+    status = "UNRESOLVED"
+    if source in known or bytecode in known:
+        status = "MATCHED" if source == bytecode else "PARTIAL"
+    if status == "MATCHED" and sum(_record_key(m) == key for m in index["methods"]) != 1:
+        status = "PARTIAL"
+    diagnostics = {name: _call_diagnostics(tools.get(name), key, diagnostic_offset)
+                   for name in ("javaparser", "wala")}
+    return dict(result, status=status, javaparser=source, wala=bytecode, callDiagnostics=diagnostics)
+
+
 def attributes(values):
     result = {}
     for item in values:
@@ -176,7 +336,8 @@ def read_otlp(path):
     SDK has stopped generating spans. Raw test logs remain private/ignored.
     """
     spans, reasons, consumed = [], [], 0
-    with Path(path).open("rb") as stream:
+    # A caller may already have verified the digest of these exact bytes.
+    with (BytesIO(path) if isinstance(path, bytes) else Path(path).open("rb")) as stream:
         while True:
             raw = stream.readline(MAX_BYTES + 1)
             if not raw:
@@ -241,6 +402,27 @@ def _scope_rejection(resource, identity, telemetry_config):
     return None
 
 
+def _trace_symbol_issue(methods, key):
+    """A descriptor-free span needs one complete, matching declaration."""
+    if not isinstance(methods, list):
+        return "METHOD_NOT_INDEXED"
+    name = key[1:3]
+    found = False
+    possible = 0
+    for method in methods:
+        candidate = _record_key(method)
+        if candidate is None:
+            return "METHOD_NOT_INDEXED"
+        if candidate[1:3] == name:
+            possible += 1
+            found = found or candidate == key
+    if not found:
+        return "METHOD_NOT_INDEXED"
+    if possible > 1:
+        return "AMBIGUOUS_CODE_SYMBOL"
+    return None
+
+
 def method_trace_candidates(index, collection, analyzer, key, telemetry_config, limit, offset):
     """Find Trace IDs whose scoped, deduplicated detail can show this method."""
     def response(status, reasons, counts=None):
@@ -251,18 +433,21 @@ def method_trace_candidates(index, collection, analyzer, key, telemetry_config, 
                            for trace_id in ids[offset:offset + limit]],
                 "hasMore": len(ids) > offset + limit, "offset": offset, "limit": limit}
 
-    if not any(method_key(item) == key for item in index["staticEvidence"][analyzer]["methods"]):
-        return response("UNRESOLVED", {"METHOD_NOT_INDEXED"})
+    tools = index.get("staticEvidence")
+    tool = tools.get(analyzer) if isinstance(tools, dict) else None
+    methods = tool.get("methods") if isinstance(tool, dict) else None
+    issue = _trace_symbol_issue(methods, key)
+    if issue:
+        return response("UNRESOLVED", {issue})
     if collection is None:
         return response("UNRESOLVED", {"TRACE_CAPTURE_NOT_CONFIGURED"})
     if not isinstance(telemetry_config, str) or not HEX64.fullmatch(telemetry_config):
         return response("UNRESOLVED", {"MISSING_TELEMETRY_CONFIG"})
-    name = key[1:3]
-    possible = {method_key(item) for item in index["methods"] if (item["class"], item["name"]) == name}
-    if possible != {key}:
-        reason = "AMBIGUOUS_CODE_SYMBOL" if len(possible) > 1 else "METHOD_NOT_INDEXED"
-        return response("UNRESOLVED", {reason})
+    issue = _trace_symbol_issue(index.get("methods"), key)
+    if issue:
+        return response("UNRESOLVED", {issue})
 
+    name = key[1:3]
     collection_reasons = set(collection["collectionReasons"])
     scope_reasons, seen, conflicts = set(), {}, set()
     counts = {}

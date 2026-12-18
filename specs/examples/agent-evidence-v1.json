@@ -1,0 +1,91 @@
+{
+  "schema": "agent-evidence-example.v1",
+  "issue": 14,
+  "question": "배포 전후에 관측한 요청의 지연은 어떻게 달라졌고, 원인을 판단하려면 무엇을 더 확인해야 하는가?",
+  "query": {
+    "operation": "read",
+    "scope": "team-a/demo/catalog",
+    "from": "2026-01-01T10:00:00Z",
+    "until": "2026-01-01T10:20:00Z",
+    "knownAt": "2026-01-01T10:25:00Z",
+    "maxRecords": 4,
+    "maxQueries": 2
+  },
+  "before": {
+    "connector": "reader-v1",
+    "records": [
+      {
+        "source": "observations", "originalRef": "traces/41", "version": "1",
+        "validAt": "2026-01-01T10:05:00Z", "collectedAt": "2026-01-01T10:06:00Z",
+        "access": "team-a:read", "coverage": "sample", "freshness": "known",
+        "relation": "executed", "method": "Catalog.list()", "durationMs": 80,
+        "deployment": "release-1", "build": "build-A", "sourceRef": "catalog@rev1"
+      },
+      {
+        "source": "observations", "originalRef": "traces/52", "version": "1",
+        "validAt": "2026-01-01T10:15:00Z", "collectedAt": "2026-01-01T10:16:00Z",
+        "access": "team-a:read", "coverage": "sample", "freshness": "known",
+        "relation": "executed", "method": "Catalog.list()", "durationMs": 220,
+        "deployment": "release-2", "build": "build-B", "sourceRef": "catalog@rev2"
+      },
+      {
+        "source": "cmdb", "originalRef": "assets/3", "version": "8",
+        "validAt": "2026-01-01T10:15:00Z", "collectedAt": null,
+        "access": "team-a:read", "coverage": "partial", "freshness": "unknown",
+        "relation": "hosts", "deployment": "release-2"
+      },
+      {
+        "source": "siem", "originalRef": "events/7", "version": "2",
+        "validAt": "2026-01-01T10:17:00Z", "collectedAt": "2026-01-01T10:18:00Z",
+        "access": "team-a:read", "coverage": "sample", "freshness": "known",
+        "relation": "coincides-with", "deployment": "release-2"
+      }
+    ]
+  },
+  "after": {
+    "connector": "reader-v2",
+    "records": [
+      {
+        "source": "siem", "originalRef": "events/7", "version": "2",
+        "validAt": "2026-01-01T10:17:00Z", "collectedAt": "2026-01-01T10:18:00Z",
+        "access": "team-a:read", "coverage": "sample", "freshness": "known",
+        "relation": "coincides-with", "deployment": "release-2"
+      },
+      {
+        "source": "cmdb", "originalRef": "assets/3", "version": "8",
+        "validAt": "2026-01-01T10:15:00Z", "collectedAt": null,
+        "access": "team-a:read", "coverage": "partial", "freshness": "unknown",
+        "relation": "hosts", "deployment": "release-2"
+      },
+      {
+        "source": "observations", "originalRef": "traces/41", "version": "1",
+        "validAt": "2026-01-01T10:05:00Z", "collectedAt": "2026-01-01T10:06:00Z",
+        "access": "team-a:read", "coverage": "sample", "freshness": "known",
+        "relation": "executed", "method": "Catalog.list()", "durationMs": 80,
+        "deployment": "release-1", "build": "build-A", "sourceRef": "catalog@rev1"
+      },
+      {
+        "source": "observations", "originalRef": "traces/52", "version": "1",
+        "validAt": "2026-01-01T10:15:00Z", "collectedAt": "2026-01-01T10:16:00Z",
+        "access": "team-a:read", "coverage": "sample", "freshness": "known",
+        "relation": "executed", "method": "Catalog.list()", "durationMs": 220,
+        "deployment": "release-2", "build": "build-B", "sourceRef": "catalog@rev2"
+      }
+    ]
+  },
+  "assessment": {
+    "observedDeltaMs": 140, "staticCandidate": "Catalog.list() -> Cache.load()",
+    "hypothesis": "배포가 지연에 영향을 주었을 수 있다.",
+    "cause": "unknown", "coverage": "partial",
+    "gaps": {"logs": "expired", "profiles": "missing", "cmdb": "freshness-unknown"},
+    "checkNext": ["logs/retention", "profiles/collection", "assets/3"]
+  },
+  "limits": {
+    "permission-unmapped": {"status": "authorization-restricted", "records": []},
+    "access-revoked": {"status": "authorization-restricted", "records": []},
+    "write-request": {"status": "read-only", "records": []},
+    "unsupported-conversion": {"status": "unsupported", "records": []},
+    "third-query": {"status": "query-limit", "records": []},
+    "one-record-page": {"status": "truncated", "refs": ["traces/41"], "total": 4, "nextOffset": 1}
+  }
+}

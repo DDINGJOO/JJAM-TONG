@@ -1,0 +1,53 @@
+{
+  "scope": {
+    "repository": "sample/dispatch", "modules": ["api", "rules"],
+    "analyzer": "synthetic-2", "schema": "static-candidates-1", "config": "all-modules-1"
+  },
+  "openDecisions": ["trigger", "timing", "full-or-incremental"],
+  "runs": [
+    {
+      "ci": "north", "run": "n-17", "collected": "2026-01-01T10:00:00Z",
+      "build": "A", "revision": "rev1", "artifact": "jar-1",
+      "methods": ["api.submit()", "rules.validate(Text)", "rules.legacyCheck()", "rules.save()"],
+      "candidates": [
+        ["api.submit()", "rules.validate(Text)"],
+        ["rules.validate(Text)", "rules.legacyCheck()"],
+        ["api.submit()", "rules.save()"]
+      ]
+    },
+    {
+      "ci": "north", "run": "n-18", "collected": "2026-01-01T10:04:00Z",
+      "build": "B", "revision": "rev2", "artifact": "jar-2",
+      "methods": ["api.submit()", "rules.validateInput(Text,Mode)", "rules.notify()", "rules.save()"],
+      "candidates": [
+        ["api.submit()", "rules.validateInput(Text,Mode)"],
+        ["api.submit()", "rules.save()"],
+        ["rules.save()", "rules.notify()"]
+      ]
+    },
+    {
+      "ci": "south", "run": "s-17", "collected": "2026-01-01T10:05:00Z",
+      "build": "B", "revision": "rev2", "artifact": "jar-2",
+      "methods": ["rules.notify()", "rules.save()", "api.submit()", "rules.validateInput(Text,Mode)"],
+      "candidates": [
+        ["rules.save()", "rules.notify()"],
+        ["api.submit()", "rules.validateInput(Text,Mode)"],
+        ["api.submit()", "rules.save()"]
+      ]
+    }
+  ],
+  "deployments": [
+    {"deployment": "blue", "build": "A", "revision": "rev1", "artifact": "jar-1", "map": "A"},
+    {"deployment": "green", "build": "B", "revision": "rev2", "artifact": "jar-2", "map": "B"},
+    {"deployment": "rebuilt", "build": "C", "revision": "rev2", "artifact": "jar-3", "map": null}
+  ],
+  "refresh": [
+    {"event": "analysis-error", "target": "B", "status": "failed", "missing": ["api", "rules"], "current": "A", "available": ["A"], "retryable": true, "historyGap": false},
+    {"event": "module-error", "target": "B", "status": "partial", "missing": ["rules"], "current": "A", "available": ["A"], "retryable": true, "historyGap": false},
+    {"event": "page-error", "target": "B", "status": "partial", "missing": ["page-2"], "current": "A", "available": ["A"], "retryable": true, "historyGap": false},
+    {"event": "provider-outage", "target": "B", "status": "failed", "missing": ["all-pages"], "current": "A", "available": ["A"], "retryable": true, "historyGap": false},
+    {"event": "reconcile-after-missed-event", "target": "B", "status": "complete", "missing": [], "current": "B", "available": ["A", "B"], "retryable": false, "historyGap": true},
+    {"event": "duplicate-completion", "target": "B", "status": "duplicate", "missing": [], "current": "B", "available": ["A", "B"], "retryable": false, "historyGap": true},
+    {"event": "late-completion", "target": "A", "status": "historical", "missing": [], "current": "B", "available": ["A", "B"], "retryable": false, "historyGap": true}
+  ]
+}

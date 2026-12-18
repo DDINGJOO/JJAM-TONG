@@ -1,13 +1,14 @@
 """Engine-independent contracts over an immutable, explicitly selected analysis."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 from typing import Protocol
 
 from tools.method_evidence.evidence import (HEX64, IDENTIFIER, MAX_BYTES, build_identity,
                                             method_key, method_trace_candidates, query, validate_index)
 from .validation import validate_schema
+from .diagnostics import coverage_counts, graph_diagnostics
 
 ANALYZERS = frozenset({"javaparser", "wala"})
 
@@ -81,6 +82,7 @@ class GraphResult:
     calls: list
     reasons: list
     coverage: dict
+    diagnostics: dict | None = None
 
 
 class AnalysisRepository(Protocol):
@@ -124,10 +126,7 @@ def prepare(index):
                 dangling += 1
             else:
                 edges.append((ordinal, symbol_json(caller), symbol_json(target), call))
-        coverage = {"inventoryMethods": len(nodes), "inputCalls": len(tool["calls"]),
-                    "indexedCalls": len(edges), "danglingCalls": dangling,
-                    "unresolved": len(tool.get("unresolved", [])),
-                    "excluded": len(tool.get("excluded", [])), "analyzerVersion": tool["version"]}
+        coverage = dict(coverage_counts(tool, len(nodes), dangling), analyzerVersion=tool["version"])
         derived[analyzer] = {"nodes": sorted(symbol_json(key) for key in nodes),
                              "edges": edges, "coverage": coverage}
     if union != inventory:
@@ -159,7 +158,12 @@ class EvidenceReader:
         result = self.graph_port.walk(request)
         if result.request != request:
             raise VersionMismatch("Graph projection returned another analysis or query")
-        return result
+        if result.status not in {"STATIC_CANDIDATES", "PARTIAL"}:
+            return result
+        tool = index["staticEvidence"][request.analyzer]
+        diagnostics, reasons = graph_diagnostics(tool, result)
+        return replace(result, status="PARTIAL" if reasons else "STATIC_CANDIDATES",
+                       diagnostics=diagnostics, reasons=reasons)
 
     def trace(self, ref, collection, trace_id, telemetry_config):
         return query(self._index(ref), collection, trace_id, telemetry_config)

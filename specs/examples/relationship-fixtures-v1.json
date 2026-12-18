@@ -1,0 +1,33 @@
+{
+  "schema": "relationship-fixtures-v1",
+  "source": {"repository": "synthetic/shop", "revision": "r1", "build": "b1", "configuration": "include-shop-v1"},
+  "profiles": {
+    "shop": ["Java", "JDK 21", "mock-static@1", "partial", "mock-trace@2", "partial"],
+    "billing": ["Python", "CPython 3.12", "mock-ast@1", "supported", null, "unsupported"],
+    "archive": ["Lua", "Lua 5.4", null, "unsupported", null, "unsupported"]
+  },
+  "methods": {
+    "short": ["shop", "orders", "com.example.shop.OrderService", "place", "(Ljava/lang/String;)V"],
+    "entry": ["shop", "orders", "com.example.shop.OrderService", "place", "(Ljava/lang/String;I)V"],
+    "other": ["shop", "legacy", "com.example.shop.OrderService", "place", "(Ljava/lang/String;I)V"],
+    "check": ["shop", "orders", "com.example.shop.OrderService", "validate", "()V"],
+    "ok": ["shop", "orders", "com.example.shop.OrderService", "reserve", "()V"],
+    "no": ["shop", "orders", "com.example.shop.OrderService", "reject", "()V"],
+    "hook": ["shop", "ext", "com.example.shop.Plugin", "apply", "()V"],
+    "job": ["shop", "queue", "com.example.shop.Work", "run", "()V"],
+    "pay": ["billing", "invoice", "pay"],
+    "fee": ["billing", "rates", "fee"]
+  },
+  "sites": [
+    ["entry", "private", "check"], ["entry", "branch", "ok"], ["entry", "branch", "no"],
+    ["ok", "direct", "ok"], ["entry", "reflection", null], ["entry", "proxy", null],
+    ["entry", "submit", "job"], ["pay", "direct", "fee"]
+  ],
+  "runs": {
+    "normal": [[1,"entry",null,null], [2,"check","parent",1], [3,"ok","parent",1],
+               [4,"ok","parent",3], [5,"ok","parent",4], [6,"hook","parent",1], [7,"job","link",1]],
+    "lost-context": [[1,"entry",null,null], [2,"job","unknown",null]],
+    "sampled": [[1,"entry",null,null]]
+  },
+  "gaps": [["sampled","check","sampling"], ["sampled","ok","excluded"], ["sampled","job","loss"]]
+}
