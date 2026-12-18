@@ -4982,10 +4982,31 @@
     try { link.click(); }
     finally { setTimeout(() => URL.revokeObjectURL(link.href),0); }
   }
-  function bindFlowInputs({file,restart,pin,refreshPin,environment,status,result,panel,download}, render,
+  async function readReceipt(file) {
+    if (!file?.size || file.size > 4096)
+      throw new FlowInputError('4 KiB 이하의 비어 있지 않은 검증 기록을 선택하세요.');
+    const bytes = await file.arrayBuffer();
+    try {
+      const text = new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+      const item = JSON.parse(text);
+      const refresh = Object.hasOwn(item,'refreshSha256');
+      fields(item,refresh ? 'coverage fileSha256 refreshSha256 schema verification' :
+        'coverage fileSha256 schema verification');
+      requireFlow(bytes.byteLength === file.size && item.schema === 'jjamtong.verification.v1' &&
+        item.verification === 'verified' && digestValid(item.fileSha256) &&
+        (!refresh || digestValid(item.refreshSha256)) && ['full','partial','unknown'].includes(item.coverage));
+      // Every allowed value is a whitespace-free ASCII token. Reject duplicate keys.
+      requireFlow(JSON.stringify(item) === text.replace(/\s/g,''));
+      return item;
+    } catch {
+      throw new FlowInputError('검증 기록이 손상됐거나 지원하지 않는 형식입니다. 기록을 다시 받으세요.');
+    }
+  }
+  function bindFlowInputs({file,receipt,restart,pin,refreshPin,environment,status,result,panel,download}, render,
                           save = downloadRecord) {
     let revision = 0;
-    let selected, record;
+    let selected, record, reference;
+    const coverageLabels = {full:'전체',partial:'부분',unknown:'미확인'};
     if (download) {
       download.disabled = true;
       download.addEventListener('click',() => {
@@ -4997,24 +5018,37 @@
       record = undefined;
       if (download) download.disabled = true;
       result.replaceChildren();
-      status.textContent = !selected ? '근거 파일을 선택하세요.' :
+      status.textContent = reference === null ? '검증 기록을 선택하거나 조사 초기화 후 파일만 검증하세요.' :
+        (reference ? '참고용 검증 기록 선택됨 · ' : '') + (!selected ? '근거 파일을 선택하세요.' :
         !digestValid(pin.value) ? '파일을 선택했습니다. 별도로 받은 64자리 소문자 SHA-256 지문을 입력하세요.' :
         refreshPin.value && !digestValid(refreshPin.value) ? '갱신 지문을 확인하거나 비워 두세요.' :
-        '파일을 선택했습니다. 근거 검증을 누르세요.';
+        '파일을 선택했습니다. 근거 검증을 누르세요.');
     }
     async function verify() {
       reset();
-      if (!selected || !digestValid(pin.value) || (refreshPin.value && !digestValid(refreshPin.value))) return;
+      if (reference === null || !selected || !digestValid(pin.value) || (refreshPin.value && !digestValid(refreshPin.value))) return;
       const current = revision;
       status.textContent = '지문과 저장본을 확인하고 있습니다.';
       try {
+        const receiptData = reference && await readReceipt(reference);
+        if (current !== revision || !panel.isConnected) return;
+        if (receiptData && receiptData.fileSha256 !== pin.value)
+          throw new FlowInputError('검증 기록과 별도로 받은 파일 지문이 일치하지 않습니다.');
+        if (receiptData?.refreshSha256 && receiptData.refreshSha256 !== refreshPin.value)
+          throw new FlowInputError('검증 기록과 대조할 갱신 지문을 별도로 받아 확인하세요.');
         const data = await readFlow(selected,pin.value,refreshPin.value || undefined,environment.value.trim());
         if (current !== revision || !panel.isConnected) return;
+        const computed = verificationRecord(data);
+        const label = coverageLabels[computed.coverage];
+        if (receiptData && receiptData.coverage !== computed.coverage)
+          throw new FlowInputError('자료 범위 불일치 · 참고 기록 ' + coverageLabels[receiptData.coverage] +
+            ' · 파일 재검증 ' + label + '. 기록과 파일을 다시 확인하세요.');
         render(data);
         if (download && current === revision) {
-          record = verificationRecord(data);
-          const label = {full:'전체',partial:'부분',unknown:'미확인'}[record.coverage];
+          record = computed;
           status.textContent += ' · 파일 검증 성공 · 수집 자료 범위 ' + label;
+          if (receiptData) status.textContent += ' · 참고 기록과 파일 지문 및 자료 범위 일치' +
+            (receiptData.refreshSha256 ? ' · 기록의 갱신 지문 일치' : ' · 기록에 갱신 지문 없음');
           download.disabled = false;
         }
       } catch (error) {
@@ -5034,7 +5068,17 @@
         if (event.key === 'Enter' && !event.isComposing) return verify();
       });
     }
+    receipt?.addEventListener('change',() => {
+      reference = receipt.files[0] || null;
+      receipt.value = '';
+      return verify();
+    });
+    receipt?.addEventListener('cancel',() => {
+      reference = null;
+      reset();
+    });
     restart?.addEventListener('click',() => {
+      reference = undefined;
       selected = undefined;
       file.value = pin.value = refreshPin.value = environment.value = '';
       reset();
@@ -5066,6 +5110,9 @@
     file.accept = '.json';
     file.hidden = true;
     const choose = button('근거 파일 선택',() => file.click());
+    const receipt = file.cloneNode();
+    receipt.accept = 'application/json,.json';
+    const chooseReceipt = button('검증 기록 선택',() => receipt.click());
     const status = node('p','u-muted');
     status.setAttribute('role','status');
     const result = box('u-card');
@@ -5074,14 +5121,15 @@
       caption,muted('갱신 이력은 별도로 받은 갱신 지문과 대조할 수 있습니다. 비워 두면 파일만 검증합니다.'),
       refreshCaption,scope,
       muted('합성 사건은 50건까지 표시합니다. 자산 영향 파일은 후보 50건, 배포별 근거 20건까지 읽습니다. 식별자와 출처는 문자·숫자·내부 공백과 _ . : @ / - 기호로 최대 96자까지 입력할 수 있습니다.'),
-      file,choose,status,result);
+      muted('검증 기록은 참고용입니다. 기록과 근거 파일은 이 브라우저에서만 읽습니다. 기록에 갱신 지문이 있으면 갱신 지문도 별도로 받아 입력하세요. 파일만 검증하려면 조사 초기화 후 근거 파일을 선택하세요.'),
+      receipt,chooseReceipt,file,choose,status,result);
     panel.style.overflowWrap = 'anywhere';
     refreshPin.style.maxWidth = pin.style.maxWidth = '100%';
     const restart = node('button','btn','조사 초기화');
     restart.type = 'button';
     const download = node('button','btn','검증 기록 내려받기');
     download.type = 'button';
-    const verify = bindFlowInputs({file,restart,pin,refreshPin,environment,status,result,panel,download},
+    const verify = bindFlowInputs({file,receipt,restart,pin,refreshPin,environment,status,result,panel,download},
       ({origin,rows,stored:s,digest,update,verifiedRefresh,impact,timeline,changes,comparisons,assets}) => {
         if (assets) {
           const {recorded,lines,partial} = assets;

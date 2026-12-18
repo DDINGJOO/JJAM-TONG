@@ -7,10 +7,14 @@ from pathlib import Path
 from tools.method_evidence.evidence import build_identity, digest, read_otlp
 
 
+class _UnavailableInput(ValueError):
+    """The named input is missing or is not a regular local file."""
+
+
 def _read(path, limit):
     path = Path(path)
     if path.is_symlink() or not path.is_file():
-        raise ValueError("Expected a regular evidence file")
+        raise _UnavailableInput("Expected a regular evidence file")
     with path.open("rb") as stream:
         data = stream.read(limit + 1)
     if len(data) > limit:
@@ -60,13 +64,19 @@ def collect(source_path, requests_path):
     return _collect(source, _read(requests_path, 512 * 1024))
 
 
-def _collect(source, log):
+def _source_identity(source):
     try:
         manifest = json.loads(source.decode("utf-8"), object_pairs_hook=_unique)
-        expected = build_identity(manifest["buildIdentity"])
+        return build_identity(manifest["buildIdentity"])
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise ValueError("Invalid source build identity") from None
 
+
+def _collect(source, log):
+    return _summarize(source, log, _source_identity(source))
+
+
+def _summarize(source, log, expected):
     rows = {}
     conflicts = set()
     mismatches = rejected = 0
@@ -109,6 +119,56 @@ def _collect(source, log):
                 logSha256=sha256(log).hexdigest(), buildSha256=digest(expected),
                 matchedSpans=len(rows) - len(conflicts), mismatchedSpans=mismatches,
                 rejectedBatches=rejected, conflictingSpans=len(conflicts), traces=summaries)
+
+
+def diagnose_collection_retry(collection_path, collection_pin, source_path, requests_path):
+    """Check a new pair against a pinned collect document without writing files.
+
+    Report the first input to repair. A candidate preserves all previous trace
+    summaries and adds observations. It cannot establish span-level identity
+    or authorize replacing the original file.
+    """
+    # Reuse the store's decoder without importing the store during module setup.
+    from .flow_store import _decode
+
+    field = "baseline"
+    try:
+        prior = _decode(_read(collection_path, 512 * 1024), collection_pin, "collect", None)
+        if prior["status"] != "matched":
+            return dict(status="incomplete-baseline", input=field)
+        field = "source"
+        source = _read(source_path, 64 * 1024)
+        identity = _source_identity(source)
+        if digest(identity) != prior["buildSha256"]:
+            return dict(status="different-build", input=field)
+        field = "requests"
+        log = _read(requests_path, 512 * 1024)
+        log.decode("utf-8")
+        current = _summarize(source, log, identity)
+    except (OSError, _UnavailableInput):
+        return dict(status="read-error", input=field)
+    except (TypeError, ValueError, RecursionError):
+        return dict(status="invalid-input", input=field)
+
+    if current["status"] != "matched":
+        status = current["status"]
+        if status == "unresolved":
+            status = "invalid-input" if log.strip() else "empty"
+        return dict(status=status, input="requests")
+
+    before = {row["traceSha256"]: row for row in prior["traces"]}
+    after = {row["traceSha256"]: row for row in current["traces"]}
+    same = all(prior[key] == current[key] for key in ("sourceSha256", "logSha256"))
+    if same and before != after:
+        return dict(status="inconsistent-baseline", input="baseline")
+    missing = len(before.keys() - after.keys())
+    changed = sum(before[key] != after[key] for key in before.keys() & after.keys())
+    if missing or changed:
+        return dict(status="review-required", input="requests", missing=missing, changed=changed)
+    added = len(after) - len(before)
+    status = "unchanged" if same else "candidate" if added else "same-sample"
+    return dict(status=status, added=added, buildSha256=current["buildSha256"],
+                sourceSha256=current["sourceSha256"], logSha256=current["logSha256"])
 
 
 def _fingerprint(value):
