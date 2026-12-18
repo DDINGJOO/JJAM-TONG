@@ -11,8 +11,8 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, quote, urlsplit
 
-from tools.build_inventory.inventory import capture, save_snapshot
-from tools.service_analysis.live import LiveSourceWorkspace, publish_workspace
+from jjamtong.tools.build_inventory.inventory import capture, save_snapshot
+from jjamtong.tools.service_analysis.live import LiveSourceWorkspace, publish_workspace
 
 from . import gradle_watch
 from .collector import ImportError

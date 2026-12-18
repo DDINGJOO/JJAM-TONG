@@ -36,4 +36,4 @@ Playground 검증 브랜치에서 실제 GitHub Actions가 생성한 두 커밋�
 
 로컬 개발 Mac에는 로그인할 때 수집기와 조회 서버를 함께 실행하도록 설정했다. [자동 시작과 상태 확인](../../jjamtong/collectors/github_evidence_sync/README.md#macos-로그인-시-자동-시작) · [#212](https://github.com/DDINGJOO/JJAM-TONG/issues/212)
 
-로컬에서 서비스 이력을 조회할 때는 [서비스·저장소 카탈로그 읽기 계약](../contracts/SERVICE-REPOSITORY-CATALOG.md)을 따르는 `tools.service_analysis.history`를 사용한다. catalog/history/analysis의 고정 snapshot ID·digest·테넌트 범위에서 명시 관계를 읽고, 같은 commit의 다른 build/artifact·같은 build의 재분석·source-only·잘못된 Trace 상위 관계를 정확한 ID로 구분한다. 이 reader는 합성 로컬 입력만 다루며 표시명 추정·원격 수집·조직 인가·cursor·HTTP·전체 이력 화면은 포함하지 않는다. 전체 탐색 요구는 [서비스 이력 요구사항](../requirements/SERVICE-HISTORY.md)에서 이어진다.
+로컬에서 서비스 이력을 조회할 때는 [서비스·저장소 카탈로그 읽기 계약](../contracts/SERVICE-REPOSITORY-CATALOG.md)을 따르는 `jjamtong.tools.service_analysis.history`를 사용한다. catalog/history/analysis의 고정 snapshot ID·digest·테넌트 범위에서 명시 관계를 읽고, 같은 commit의 다른 build/artifact·같은 build의 재분석·source-only·잘못된 Trace 상위 관계를 정확한 ID로 구분한다. 이 reader는 합성 로컬 입력만 다루며 표시명 추정·원격 수집·조직 인가·cursor·HTTP·전체 이력 화면은 포함하지 않는다. 전체 탐색 요구는 [서비스 이력 요구사항](../requirements/SERVICE-HISTORY.md)에서 이어진다.

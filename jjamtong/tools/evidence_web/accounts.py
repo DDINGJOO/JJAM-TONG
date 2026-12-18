@@ -13,7 +13,7 @@ import stat
 import tempfile
 import warnings
 
-from tools.evidence_store.contracts import identifier
+from jjamtong.platform.evidence.contracts import identifier
 
 
 _FORMAT = "jjamtong.local-users.pbkdf2-sha256-600000.v1"

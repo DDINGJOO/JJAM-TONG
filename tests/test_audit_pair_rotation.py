@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.test_store_audit_outbox import audit_outbox_sample
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 def _generation(root, batch):

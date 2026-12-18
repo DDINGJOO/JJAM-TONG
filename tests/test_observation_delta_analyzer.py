@@ -1,7 +1,7 @@
 """#7. Select each run's analyzer version alongside its index."""
 import unittest
 
-from tools.evidence_web.observation_evidence import compare_analysis_runs
+from jjamtong.tools.evidence_web.observation_evidence import compare_analysis_runs
 
 
 class ObservationDeltaAnalyzerTest(unittest.TestCase):

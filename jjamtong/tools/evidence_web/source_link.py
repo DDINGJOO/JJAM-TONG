@@ -4,8 +4,8 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
-from tools.method_evidence.evidence import _tree_digest, method_trace_candidates, method_key
-from tools.service_analysis.workspace import SourceWorkspace
+from jjamtong.tools.method_evidence.evidence import _tree_digest, method_trace_candidates, method_key
+from jjamtong.tools.service_analysis.workspace import SourceWorkspace
 
 
 def verify_sources(root, roots, module_root, service, module_digest):

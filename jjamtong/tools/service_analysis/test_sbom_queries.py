@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from tools.sbom_evidence import import_bytes
+from jjamtong.tools.sbom_evidence import import_bytes
 from . import test_evidence_inputs
 
 

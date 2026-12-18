@@ -9,8 +9,8 @@ from threading import Barrier
 from time import perf_counter
 from urllib.parse import urlsplit
 
-from tools.evidence_store.contracts import prepare
-from tools.method_evidence.evidence import build_identity
+from jjamtong.platform.evidence.contracts import prepare
+from jjamtong.tools.method_evidence.evidence import build_identity
 
 
 class LoadFailure(AssertionError):

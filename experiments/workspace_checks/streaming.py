@@ -8,9 +8,9 @@ import time
 import psycopg
 from psycopg import sql
 
-from tools.evidence_store.contracts import SnapshotRef
-from tools.evidence_store.postgres import PREFIX, PostgresEvidenceStore
-from tools.evidence_web.service import EvidenceWorkspace
+from jjamtong.platform.evidence.contracts import SnapshotRef
+from jjamtong.platform.evidence.postgres import PREFIX, PostgresEvidenceStore
+from jjamtong.tools.evidence_web.service import EvidenceWorkspace
 from . import load
 from .failover import _compare
 from .lab import IMAGE, Lab, bound_port, docker, require_local_engine

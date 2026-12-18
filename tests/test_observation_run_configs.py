@@ -1,7 +1,7 @@
 """#7 Select analysis configurations independently for each run."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationRunConfigsTest(unittest.TestCase):

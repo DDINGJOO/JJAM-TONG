@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { filterTraces } = require('../tools/evidence_web/static/app.js');
+const { filterTraces } = require('../jjamtong/tools/evidence_web/static/app.js');
 
 const first = Object.freeze({ traceId: 'aaBC12', spanRecords: 2 });
 const next = { traceId: '3bc145' };

@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {commonEdgeVersions} = require('../tools/evidence_web/static/unified.js');
+const {commonEdgeVersions} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const part = n => ({namespaceSha256:'a'.repeat(64),nameSha256:n.repeat(64),versionSha256:n.repeat(64)});
 const [a,b,c,d] = ['1','2','3','4'].map(part);
 const path = (...nodes) => ({nodes,kind:nodes.length===1?'direct':'transitive'});

@@ -9,7 +9,7 @@ import re
 import stat
 from pathlib import Path
 
-from tools.trace_integrity.compare import _descriptor, _scope_matches
+from jjamtong.tools.trace_integrity.compare import _descriptor, _scope_matches
 
 MAX_REGISTRY_BYTES = 64 * 1024
 MAX_REPORT_BYTES = 256 * 1024

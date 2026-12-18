@@ -10,9 +10,9 @@ from pathlib import Path
 import psycopg
 from psycopg.types.json import Jsonb
 
-from tools.evidence_store.contracts import SnapshotRef
-from tools.evidence_store.postgres import PostgresEvidenceStore
-from tools.method_evidence.evidence import (HEX64, IDENTIFIER, RESOURCE_KEYS, attributes,
+from jjamtong.platform.evidence.contracts import SnapshotRef
+from jjamtong.platform.evidence.postgres import PostgresEvidenceStore
+from jjamtong.tools.method_evidence.evidence import (HEX64, IDENTIFIER, RESOURCE_KEYS, attributes,
                                             build_identity, read_otlp, valid_id)
 
 MAX_LINE_BYTES = 1024 * 1024

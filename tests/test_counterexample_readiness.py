@@ -4,7 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools.evidence_web.flow_analysis import Scope, change_brief, counterexample_readiness
+from jjamtong.tools.evidence_web.flow_analysis import Scope, change_brief, counterexample_readiness
 
 
 def comparison_fixture():

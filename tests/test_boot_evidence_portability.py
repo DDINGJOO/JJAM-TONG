@@ -6,8 +6,8 @@ import subprocess
 import tempfile
 import unittest
 
-from tools.boot_evidence import _explicit_manifest, record_manifest
-from tools.module_sources import legacy_source_roots, module_digest, project_frame, records, source_files
+from jjamtong.tools.boot_evidence import _explicit_manifest, record_manifest
+from jjamtong.tools.module_sources import legacy_source_roots, module_digest, project_frame, records, source_files
 
 
 class PortableSourceEvidenceTests(unittest.TestCase):

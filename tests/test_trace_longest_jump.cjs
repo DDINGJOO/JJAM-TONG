@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { traceParents, traceChildren, longestChild } = require('../tools/evidence_web/static/app.js');
+const { traceParents, traceChildren, longestChild } = require('../jjamtong/tools/evidence_web/static/app.js');
 const build = { repository: 'shop', revision: 'abc', module: 'cart', build: 'a', artifactSha256: 'jar' };
 const state = { ready: true, ref: { run_id: 'r', index_sha256: 'i' }, traceId: 't', build };
 const start = 1800000000000000000n;

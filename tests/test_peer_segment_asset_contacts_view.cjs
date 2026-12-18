@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {assetContacts} = require('../tools/evidence_web/static/unified.js');
+const {assetContacts} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const a = 'a'.repeat(64), b = 'b'.repeat(64);
 const request = {occurredAt:7};
 const selectedAsset = {assetSha256:b,sourceSha256:a};

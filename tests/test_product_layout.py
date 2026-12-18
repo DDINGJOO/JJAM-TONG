@@ -1,5 +1,6 @@
-"""Ensure that shipping code works without the synthetic preview or other labs."""
+"""Keep product imports and launch commands independent of repository aliases."""
 import ast
+from importlib.util import find_spec
 from pathlib import Path
 import subprocess
 import sys
@@ -10,53 +11,70 @@ PRODUCT = ROOT / "jjamtong"
 
 
 class ProductLayoutTest(unittest.TestCase):
-    def test_legacy_paths_point_to_the_same_sources(self):
-        for old, new in (("trace_ingest", "collectors/trace_ingest"),
-                         ("github_evidence_sync", "collectors/github_evidence_sync"),
-                         ("evidence_store", "platform/evidence")):
-            for base in (ROOT, PRODUCT):
-                with self.subTest(old=old, base=base):
-                    self.assertTrue((base / "tools" / old).samefile(PRODUCT / new))
-        for name in ("apps", "packages"):
-            self.assertTrue((ROOT / name).samefile(PRODUCT / name))
-        for name in ("platform", "collectors"):
-            self.assertFalse((ROOT / name).exists())
-            self.assertFalse((ROOT / name).is_symlink())
+    def test_product_trees_have_no_compatibility_links_or_launchers(self):
+        for name in ("tools", "platform", "collectors", "packages", "apps", "sdk", "analyzers"):
+            self.assertTrue((PRODUCT / name).is_dir(), name)
+        for tree in (PRODUCT, ROOT / "tools", ROOT / "libraries"):
+            self.assertFalse(tree.is_symlink(), str(tree))
+            links = [str(p.relative_to(ROOT)) for p in tree.rglob("*") if p.is_symlink()]
+            self.assertEqual(links, [])
+        for name in ("apps", "packages", "platform", "collectors", "sdk", "analyzers",
+                     "jjamtong/tools/evidence_web/preview.py", "jjamtong/tools/evidence_web/preview_data.py",
+                     "jjamtong/tools/evidence_web/__main__.py"):
+            path = ROOT / name
+            self.assertFalse(path.exists() or path.is_symlink(), name)
 
-    def test_collector_launches_from_repository_and_product(self):
-        for base in (ROOT, PRODUCT):
-            with self.subTest(base=base):
-                result = subprocess.run([sys.executable, "-E", "-m", "tools.github_evidence_sync", "--help"],
-                                        capture_output=True, text=True, cwd=base)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("pull-gradle", result.stdout)
+    def assert_help(self, module, expected):
+        result = subprocess.run([sys.executable, "-E", "-m", module, "--help"],
+                                capture_output=True, text=True, cwd=ROOT, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(expected, result.stdout)
 
-    def test_production_does_not_import_experiments(self):
-        aliases = {PRODUCT / "tools/evidence_web/preview.py", PRODUCT / "tools/evidence_web/preview_data.py"}
-        for folder in (ROOT / "tools", PRODUCT / "tools", PRODUCT / "platform", PRODUCT / "collectors",
-                       PRODUCT / "packages", PRODUCT / "apps", PRODUCT / "sdk", PRODUCT / "analyzers"):
-            self.assertTrue(folder.is_dir(), str(folder))
-            for path in folder.rglob("*.py"):
-                if folder == ROOT / "tools" and path.is_symlink():
-                    continue
-                if path.name.startswith("test_") or path in aliases:
+    def test_repository_entrypoints(self):
+        for module, expected in (("jjamtong.collectors.github_evidence_sync", "pull-gradle"),
+                                 ("jjamtong.tools.build_inventory", "discover"),
+                                 ("experiments.web_preview", "--port")):
+            with self.subTest(module=module):
+                self.assert_help(module, expected)
+
+    @unittest.skipUnless(find_spec("psycopg"), "Web and database CLIs require Psycopg")
+    def test_web_and_storage_entrypoints(self):
+        self.assert_help("jjamtong.apps.web", "--tenant")
+        self.assert_help("jjamtong.platform.evidence", "init")
+
+    def test_dashboard_import_does_not_require_local_automation_or_labs(self):
+        result = subprocess.run(
+            [sys.executable, "-E", "-c",
+             "import sys\n"
+             "sys.modules['tools'] = sys.modules['experiments'] = None\n"
+             "import jjamtong.tools.evidence_web.unified\n"],
+            capture_output=True, text=True, cwd=ROOT, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_production_imports_use_product_namespace_and_exclude_experiments(self):
+        legacy = ("tools", "apps", "packages", "collectors", "platform.evidence",
+                  "jjamtong.tools.evidence_store", "jjamtong.tools.github_evidence_sync",
+                  "jjamtong.tools.trace_ingest")
+        violations = []
+        for base in (PRODUCT, ROOT / "tools"):
+            forbidden = ("experiments", *legacy) if base == PRODUCT else ("experiments",)
+            for path in base.rglob("*.py"):
+                if path.name.startswith("test_") or path.is_symlink():
                     continue
                 for node in ast.walk(ast.parse(path.read_bytes(), filename=str(path))):
                     if isinstance(node, ast.Import):
                         modules = [item.name for item in node.names]
-                    elif isinstance(node, ast.ImportFrom):
-                        modules = [node.module or ""]
+                    elif isinstance(node, ast.ImportFrom) and not node.level:
+                        modules = [f"{node.module}.{item.name}" for item in node.names]
                     else:
                         continue
                     for name in modules:
-                        self.assertNotEqual(name.split(".")[0], "experiments", str(path))
-
-    def test_preview_entrypoints(self):
-        from experiments.web_preview import create_server
-        from tools.evidence_web.preview import create_server as legacy
-        self.assertIs(legacy, create_server)
-        for module in ("experiments.web_preview", "tools.evidence_web.preview"):
-            result = subprocess.run([sys.executable, "-m", module, "--help"],
-                                    capture_output=True, text=True, cwd=ROOT)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("--port", result.stdout)
+                        # The local dashboard reads repository automation status on demand.
+                        if (path == PRODUCT / "tools/evidence_web/unified.py"
+                                and (name == "tools.issue_cycle_status" or name.startswith("tools.issue_cycle_status."))):
+                            continue
+                        if any(name == prefix or name.startswith(prefix + ".") for prefix in forbidden):
+                            violations.append(f"{path.relative_to(ROOT)}:{node.lineno} imports {name}")
+        if violations:
+            self.fail("\n".join(violations[:10]))

@@ -16,8 +16,8 @@
 합성·공개 대상 15건은 실행기가 `expected`와 `actual`을 대조한 판정이다. [Gherkin 행동 명세](../../specs/features/14-build-inventory.feature)를 실행한 결과와는 구분한다. 단위 시험에서는 기대 경로·상태를 리터럴 fixture로 지정하며, 실제 반환값으로 기대 결과를 만들지 않는다.
 
 ```sh
-python3 -m unittest tools.build_inventory.test_inventory \
-  tools.build_inventory.test_discovery tools.build_inventory.test_baseline \
+python3 -m unittest jjamtong.tools.build_inventory.test_inventory \
+  jjamtong.tools.build_inventory.test_discovery jjamtong.tools.build_inventory.test_baseline \
   experiments.build_inventory_lab.test_run -v
 python3 -m experiments.build_inventory_lab.run --output /absolute/output/synthetic-run.json
 ```

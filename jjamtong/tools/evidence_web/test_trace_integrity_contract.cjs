@@ -1,12 +1,12 @@
 /* Exercise the actual producer -> query projection -> human presentation contract. */
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const {spawnSync}=require('node:child_process');
-const root=path.resolve(__dirname,'../..');
+const root=path.resolve(__dirname,'../../..');
 const generated=spawnSync('python3',['-c',String.raw`
 import hashlib,json,tempfile
 from pathlib import Path
-from tools.trace_integrity.compare import compare
-from tools.service_analysis.trace_integrity import TraceIntegrityWorkspace
+from jjamtong.tools.trace_integrity.compare import compare
+from jjamtong.tools.service_analysis.trace_integrity import TraceIntegrityWorkspace
 trace='a'*32
 with tempfile.TemporaryDirectory() as directory:
  base=Path(directory);(base/'reports'/'nested').mkdir(parents=True)

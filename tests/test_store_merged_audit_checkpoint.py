@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.test_store_audit_outbox import audit_outbox_sample
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 class MergedAuditCheckpointTest(unittest.TestCase):
@@ -68,7 +68,7 @@ class MergedAuditCheckpointTest(unittest.TestCase):
             self.assertEqual(sha256(path.read_bytes()).hexdigest(), pin)
 
     def test_short_write_retry_and_no_replacement(self):
-        with patch("tools.evidence_web.flow_store.os.write", return_value=1):
+        with patch("jjamtong.tools.evidence_web.flow_store.os.write", return_value=1):
             with self.assertRaises(OSError):
                 self.checkpoint()
         self.assertEqual(set(self.root.iterdir()), {path for path, _ in self.pins})

@@ -13,7 +13,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from tools.method_evidence.evidence import IDENTIFIER, digest
+from jjamtong.tools.method_evidence.evidence import IDENTIFIER, digest
 
 SCHEMA = "jjamtong.project-analysis.v1"
 MAX_CONFIG_BYTES = 64 * 1024
@@ -67,7 +67,7 @@ def _relative(root, value):
 
 def _classpath_jars(project):
     """Validate caller-supplied dependency inputs with the collector's limits."""
-    from tools.service_analysis.collect import classpath_inputs
+    from jjamtong.tools.service_analysis.collect import classpath_inputs
     entries = project.get("classpathJars", [])
     if not isinstance(entries, list):
         raise ValueError("classpathJars must be a list of repository-relative paths")
@@ -139,7 +139,7 @@ def _write(path, value):
 
 
 def record_build(project_file, module_id, build_id, output=None):
-    from tools.boot_evidence import record_manifest
+    from jjamtong.tools.boot_evidence import record_manifest
     project = load_project(project_file)
     module = next((item for item in project["modules"] if item["id"] == module_id), None)
     if module is None or "artifact" not in module:
@@ -170,7 +170,7 @@ def _read_gradle_evidence(path):
 
 
 def collect_gradle(gradle_evidence, checkout, java_home, tenant, output, run_id, baseline=None, *, delivery=None):
-    from tools.build_inventory.gradle_source_evidence import selected_layout
+    from jjamtong.tools.build_inventory.gradle_source_evidence import selected_layout
 
     evidence = _read_gradle_evidence(gradle_evidence)
     root = _directory(str(checkout))
@@ -199,8 +199,8 @@ def _collect(project, output, run_id, runtime_module, publish_index, baseline, g
     layout_document = source_layout(project)
     gradle_binding = None
     if gradle_evidence is not None:
-        from tools.build_inventory.gradle_source_evidence import verify_collection, verify_inputs
-        from tools.build_inventory.inventory import save_snapshot
+        from jjamtong.tools.build_inventory.gradle_source_evidence import verify_collection, verify_inputs
+        from jjamtong.tools.build_inventory.inventory import save_snapshot
         if artifact_modules or classpath:
             raise ValueError("Gradle evidence currently supports source-only collection without an explicit classpath")
         evidence_root = Path(project["sourceRoot"])
@@ -221,7 +221,7 @@ def _collect(project, output, run_id, runtime_module, publish_index, baseline, g
         # Only our installed analyzer executes. The target's Gradle/Maven scripts do not.
         with staging as private_output:
             collected_source = Path(private_output) / source.name if private_output is not None else source
-            command = [sys.executable, "-m", "tools.service_analysis.collect",
+            command = [sys.executable, "-m", "jjamtong.tools.service_analysis.collect",
                        "--source", project["sourceRoot"], "--output", str(collected_source),
                        "--java-home", project["javaHome"], "--module-layout", str(layout),
                        "--label", project.get("label", Path(project["sourceRoot"]).name)]
@@ -239,9 +239,9 @@ def _collect(project, output, run_id, runtime_module, publish_index, baseline, g
         runtime = None
         index = None
         if selected:
-            from tools.boot_evidence import publish
-            from tools.service_analysis.runtime import SourceRuntimeWorkspace
-            from tools.service_analysis.workspace import SourceWorkspace
+            from jjamtong.tools.boot_evidence import publish
+            from jjamtong.tools.service_analysis.runtime import SourceRuntimeWorkspace
+            from jjamtong.tools.service_analysis.workspace import SourceWorkspace
             root = Path(project["sourceRoot"])
             build_record = _read_json(root / selected["buildManifest"], MAX_SNAPSHOT_BYTES)
             index_directory = output / "index"
@@ -263,7 +263,7 @@ def _collect(project, output, run_id, runtime_module, publish_index, baseline, g
             if verified["bindings"][0]["availability"] != "LINKED":
                 raise ValueError("Collected source and existing build evidence do not match")
             if publish_index:
-                from tools.evidence_store.postgres import PostgresEvidenceStore
+                from jjamtong.platform.evidence.postgres import PostgresEvidenceStore
                 store = PostgresEvidenceStore(os.environ["JJAMTONG_EVIDENCE_DSN"])
                 store.initialize()
                 store.publish(project["tenant"], index)
@@ -272,7 +272,7 @@ def _collect(project, output, run_id, runtime_module, publish_index, baseline, g
             _read_json(baseline, MAX_SNAPSHOT_BYTES)
             baseline_output = output / "baseline.json"
             shutil.copyfile(baseline, baseline_output)
-        from tools.service_analysis.live import publish_workspace
+        from jjamtong.tools.service_analysis.live import publish_workspace
         result = {"status": "PUBLISHED", "generation": run_id, "source": str(source),
                   "workspace": str(workspace), "layoutSha256": digest(layout_document),
                   "runtimeModule": selected["id"] if selected else None,

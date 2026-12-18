@@ -5,11 +5,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from tools.evidence_web.catalog_assets import AssetClaim
-from tools.evidence_web.flow_join import SyntheticContext, join_flow
-from tools.evidence_web.flow_store import FlowStore
-from tools.evidence_web.security_events import Scope
-from tools.evidence_web.workload_evidence import Execution, Link
+from jjamtong.tools.evidence_web.catalog_assets import AssetClaim
+from jjamtong.tools.evidence_web.flow_join import SyntheticContext, join_flow
+from jjamtong.tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.security_events import Scope
+from jjamtong.tools.evidence_web.workload_evidence import Execution, Link
 
 
 class JoinTest(unittest.TestCase):

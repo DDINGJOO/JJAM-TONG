@@ -3,7 +3,7 @@ import json
 import unittest
 
 from tests.test_cut_retry_component_versions import digest, version_inputs
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     RetryComponentCall, query_cut_retry_component_calls, query_cut_retry_component_versions,
 )
 

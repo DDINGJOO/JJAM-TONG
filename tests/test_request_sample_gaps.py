@@ -1,7 +1,7 @@
 """Synthetic scoped request samples and independent collection intervals."""
 import unittest
 
-from tools.evidence_web.flow_collect import request_sample_gaps
+from jjamtong.tools.evidence_web.flow_collect import request_sample_gaps
 
 
 def sample_fixture():

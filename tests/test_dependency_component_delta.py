@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_recurrence_dependency_change import dependency_sample
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     DependencyInventory, query_dependency_component_delta, query_recurrence_dependency_change,
 )
 

@@ -1,7 +1,7 @@
 """#7 Select execution traces by exact build and artifact digest pairs."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationBuildArtifactsTest(unittest.TestCase):

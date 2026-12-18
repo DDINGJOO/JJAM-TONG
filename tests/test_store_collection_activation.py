@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 class CollectionActivationTest(unittest.TestCase):
@@ -67,7 +67,7 @@ class CollectionActivationTest(unittest.TestCase):
         self.assertEqual(self.original[1], sha256(self.original[0].read_bytes()).hexdigest())
 
     def test_write_failure_and_lost_reply(self):
-        with patch("tools.evidence_web.flow_store.os.write", side_effect=OSError("private")):
+        with patch("jjamtong.tools.evidence_web.flow_store.os.write", side_effect=OSError("private")):
             self.activate("retry-required")
         self.assertFalse(self.marker.exists())
         publish = FlowStore._publish

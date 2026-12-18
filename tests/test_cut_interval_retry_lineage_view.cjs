@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {retryDetails} = require('../tools/evidence_web/static/unified.js');
+const {retryDetails} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const id = n => String(n).repeat(64);
 const endpoint = (t,n,g,outcome='failure') => ({occurredAt:t,referenceSha256:id(n),sourceSha256:id(0),
   generationSha256:id(g),outcome});

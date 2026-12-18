@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools import project_analysis as project
+from jjamtong.tools import project_analysis as project
 
 JAVA_HOME = Path("/Library/Java/JavaVirtualMachines/amazon-corretto-21.jdk/Contents/Home")
 
@@ -66,7 +66,7 @@ class ProjectAnalysisTests(unittest.TestCase):
                 self.assertEqual(subprocess.check_output(["git", "-C", str(root), "status", "--porcelain"], text=True), "")
 
     def test_multi_root_project_frame_matches_real_collector_repository_path_order(self):
-        from tools.service_analysis.runtime import SourceRuntimeWorkspace
+        from jjamtong.tools.service_analysis.runtime import SourceRuntimeWorkspace
         roots = ["alpha/source", "omega/source"]
         root, path, _ = self.fixture("distinct-order", [{"id": "orders", "sourceRoots": roots}])
         output = self.base / "frame-result"
@@ -76,7 +76,7 @@ class ProjectAnalysisTests(unittest.TestCase):
         self.assertEqual(actual, snapshot["service"]["sourceSha256"])
 
     def test_empty_additional_root_has_same_frame_in_collector_and_runtime(self):
-        from tools.service_analysis.runtime import SourceRuntimeWorkspace
+        from jjamtong.tools.service_analysis.runtime import SourceRuntimeWorkspace
         root, path, config = self.fixture("optional-root", [{"id": "orders", "sourceRoots": ["java"]}])
         (root / "generated/optional").mkdir(parents=True)
         config["modules"][0]["sourceRoots"].append("generated/optional")

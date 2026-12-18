@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 class InterruptedSaveTest(unittest.TestCase):

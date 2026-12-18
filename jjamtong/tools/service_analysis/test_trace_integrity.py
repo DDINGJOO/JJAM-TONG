@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from tools.evidence_store.contracts import VersionMismatch
+from jjamtong.platform.evidence.contracts import VersionMismatch
 from .trace_integrity import TraceIntegrityWorkspace
 
 

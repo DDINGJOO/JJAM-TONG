@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {buildTimeline} = require('../tools/evidence_web/static/unified.js');
+const {buildTimeline} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const pins = {origin:'synthetic',request:{occurredAt:5},knownAt:10,row:{observed:true}};
 const current = {kind:'observed',validFrom:5,validUntil:7,collectedAt:8,
   buildSha256:'a'.repeat(64),sourceSha256:'c'.repeat(64)};

@@ -16,7 +16,7 @@ import time
 MAX_BYTES = 10 * 1024 * 1024
 SCHEMA = "jjamtong.analysis-reuse.v1"
 ROOT = Path(__file__).resolve().parents[1]
-ADAPTER = ROOT / "java-call-analysis"
+ADAPTER = ROOT.parent / "analyzers/java"
 ENVIRONMENT_OPTIONS = ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS")
 
 

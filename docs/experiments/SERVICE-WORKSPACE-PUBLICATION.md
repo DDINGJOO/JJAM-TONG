@@ -31,11 +31,11 @@ AI SRE의 에이전트 조회 평가는 실제 HTTP로 15개 판정을 통과했
 
 ```sh
 python3 .local/api-trace-link/envrun.py .local/storage-lab/venv/bin/python -m unittest \
-  tools.service_analysis.test_workspace tools.service_analysis.test_evidence_inputs \
-  tools.service_analysis.test_evidence_inputs_edges tools.service_analysis.test_runtime \
-  tools.service_analysis.test_live tools.service_analysis.test_live_v2 \
-  tools.service_analysis.test_captured_snapshots tools.service_analysis.test_evidence_input_snapshots \
-  tools.evidence_web.test_workspace tools.trace_ingest.test_ingest \
+  jjamtong.tools.service_analysis.test_workspace jjamtong.tools.service_analysis.test_evidence_inputs \
+  jjamtong.tools.service_analysis.test_evidence_inputs_edges jjamtong.tools.service_analysis.test_runtime \
+  jjamtong.tools.service_analysis.test_live jjamtong.tools.service_analysis.test_live_v2 \
+  jjamtong.tools.service_analysis.test_captured_snapshots jjamtong.tools.service_analysis.test_evidence_input_snapshots \
+  jjamtong.tools.evidence_web.test_workspace jjamtong.collectors.trace_ingest.test_ingest \
   tests.test_log_evidence tests.test_sbom_evidence -q
 ```
 

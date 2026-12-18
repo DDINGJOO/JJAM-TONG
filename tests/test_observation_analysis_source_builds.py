@@ -1,7 +1,7 @@
 """#7 Restrict each analysis source to its builds of a shared commit."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class AnalysisSourceBuildsTest(unittest.TestCase):

@@ -10,8 +10,8 @@ from psycopg.errors import InsufficientPrivilege
 
 from experiments.workspace_checks.__main__ import inputs
 from experiments.workspace_checks.lab import Lab
-from tools.evidence_store.contracts import prepare
-from tools.evidence_store.postgres import PREFIX
+from jjamtong.platform.evidence.contracts import prepare
+from jjamtong.platform.evidence.postgres import PREFIX
 
 
 COLUMNS = {

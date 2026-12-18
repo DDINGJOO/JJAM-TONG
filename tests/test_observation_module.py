@@ -1,7 +1,7 @@
 """#7 Scope batch traces and analysis history to a module within a build."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationModuleTest(unittest.TestCase):

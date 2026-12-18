@@ -4,8 +4,8 @@ import json
 from time import perf_counter
 from uuid import uuid4
 
-from tools.evidence_store.contracts import SnapshotRef, prepare
-from tools.evidence_store.postgres import PREFIX
+from jjamtong.platform.evidence.contracts import SnapshotRef, prepare
+from jjamtong.platform.evidence.postgres import PREFIX
 
 
 def _ref(tenant, index):

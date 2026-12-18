@@ -1,7 +1,7 @@
 """#7 Select method signatures independently for modules in one build."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationModuleMethodsTest(unittest.TestCase):

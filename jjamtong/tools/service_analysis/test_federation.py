@@ -7,9 +7,9 @@ import unittest
 
 from .federation import FederationWorkspace
 from .live import LiveSourceWorkspace, publish_workspace
-from tools.evidence_store.contracts import EvidenceTimeout, VersionMismatch
-from tools.method_evidence.evidence import digest
-from tools.module_sources import module_digest, project_frame, records
+from jjamtong.platform.evidence.contracts import EvidenceTimeout, VersionMismatch
+from jjamtong.tools.method_evidence.evidence import digest
+from jjamtong.tools.module_sources import module_digest, project_frame, records
 
 try:
     import psycopg

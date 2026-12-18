@@ -13,8 +13,8 @@ from urllib.parse import quote, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 import zipfile
 
-from tools.evidence_store.contracts import prepare
-from tools.method_evidence.evidence import HEX64, validate_index
+from jjamtong.platform.evidence.contracts import prepare
+from jjamtong.tools.method_evidence.evidence import HEX64, validate_index
 
 API_HOST = "api.github.com"
 ARCHIVE_LIMIT = 12 * 1024 * 1024

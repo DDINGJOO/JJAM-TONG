@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 class ReplicaCreationTest(unittest.TestCase):
@@ -81,11 +81,11 @@ class ReplicaCreationTest(unittest.TestCase):
         self.assertEqual(self.original, self.copy.read_bytes())
 
     def test_interrupted_publication_cleans_up_and_allows_retry(self):
-        with patch("tools.evidence_web.flow_store.os.write", return_value=1):
+        with patch("jjamtong.tools.evidence_web.flow_store.os.write", return_value=1):
             with self.assertRaises(OSError):
                 self.create()
         self.assertEqual([], list(self.copy.parent.iterdir()))
-        with patch("tools.evidence_web.flow_store.os.link", side_effect=PermissionError):
+        with patch("jjamtong.tools.evidence_web.flow_store.os.link", side_effect=PermissionError):
             with self.assertRaises(PermissionError):
                 self.create()
         self.assertEqual([], list(self.copy.parent.iterdir()))

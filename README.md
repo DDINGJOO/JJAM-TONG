@@ -20,13 +20,13 @@
 | [jjamtong/platform/evidence](jjamtong/platform/evidence/) | 버전별 근거 저장과 조회 |
 | [jjamtong/packages/contracts](jjamtong/packages/contracts/) | 인벤토리와 실험이 공유하는 Python 근거 계약 |
 | [jjamtong/apps/web](jjamtong/apps/web/) | 실제 근거를 조회하는 웹 서버의 실행 진입점 |
-| [jjamtong/tools](jjamtong/tools/) | [웹 화면과 조회 로직](jjamtong/tools/evidence_web/README.md), 연동 도구와 기존 명령 |
+| [jjamtong/tools](jjamtong/tools/) | [웹 화면과 조회 로직](jjamtong/tools/evidence_web/README.md), 분석과 연동 도구 |
 | [experiments](experiments/README.md) | 합성 예제, 비교 실험과 로컬 측정 결과 |
 | [tests](tests/) | 여러 모듈을 함께 검증하는 회귀 시험 |
 
-루트의 `tools/`에는 개발 자동화와 기존 명령을 위한 링크를 둔다. `libraries/`, `apps`, `packages`도 기존 경로와 호환되도록 연결한다. 같은 코드를 두 곳에 복사하지 않는다.
+루트의 [tools/](tools/)에는 이슈 배정과 작업 이력 관리 등 개발 자동화 도구를 둔다. 제품의 Python 모듈은 저장소 루트에서 `jjamtong.`으로 시작하는 이름으로 실행한다.
 
-저장소 루트 또는 `jjamtong/`에서 웹 서버는 `python3 -m apps.web --help`로 실행 옵션을 확인한다. 이 명령에는 PostgreSQL 연결 패키지인 psycopg가 필요하다. 기존 `python3 -m tools.evidence_web` 명령도 유지한다. Java 모듈과 Python 수집기·저장소의 이전 경로는 상대 심볼릭 링크이므로 체크아웃할 때 링크를 보존해야 한다. Python에서는 기존 `tools.trace_ingest`, `tools.github_evidence_sync`, `tools.evidence_store` 이름으로 가져온다.
+실제 근거를 조회할 웹 서버의 실행 옵션은 `python3 -m jjamtong.apps.web --help`로 확인한다. PostgreSQL 연결 패키지인 psycopg가 필요하다. [실행 안내](jjamtong/tools/evidence_web/README.md#실행)에서 데이터베이스 연결과 조회할 조직을 설정하는 방법을 확인할 수 있다.
 
 ## 합성 예제로 시작하기
 

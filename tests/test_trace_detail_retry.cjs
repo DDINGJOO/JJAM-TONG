@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { traceSelection, traceUpdate } = require('../tools/evidence_web/static/app.js');
+const { traceSelection, traceUpdate } = require('../jjamtong/tools/evidence_web/static/app.js');
 
 const build = { repository:'sample', revision:'v1', module:'map', build:'package', artifactSha256:'jar' };
 function selection() {

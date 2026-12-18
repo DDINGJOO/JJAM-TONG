@@ -1,7 +1,7 @@
 """Synthetic follow-up plans for a single authorized build and log."""
 import unittest
 
-from tools.evidence_web.flow_collect import request_sample_gaps, sample_recovery
+from jjamtong.tools.evidence_web.flow_collect import request_sample_gaps, sample_recovery
 
 
 class SampleRecoveryTest(unittest.TestCase):

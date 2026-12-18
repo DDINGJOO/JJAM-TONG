@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {requestSegments} = require('../tools/evidence_web/static/unified.js');
+const {requestSegments} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const hash = x => x.repeat(64);
 const selectedRequest = {occurredAt:1700000000, collectedAt:1700000001,referenceSha256:hash('a'),sourceSha256:hash('b')};
 const pins = {origin:'synthetic',status:'complete',selectedEvent:{referenceSha256:hash('c')},

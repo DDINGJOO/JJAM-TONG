@@ -16,7 +16,7 @@ from experiments.callgraph_strategy.metrics import evaluate
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-DEPS = REPO / "tools/java-call-analysis/target/dependency"
+DEPS = REPO / "jjamtong/analyzers/java/target/dependency"
 ALGORITHMS = ("CHA", "0-CFA", "0-1-CFA", "NCFA-0", "NCFA-1")
 DEFAULT_ALGORITHMS = ALGORITHMS[:3]
 DEFAULT_MAX_RAW_BYTES = 16 * 1024 * 1024

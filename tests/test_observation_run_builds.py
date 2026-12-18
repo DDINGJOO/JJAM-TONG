@@ -1,7 +1,7 @@
 """#7 Filter analysis history by exact run and build pairs."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationRunBuildsTest(unittest.TestCase):

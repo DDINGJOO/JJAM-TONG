@@ -61,7 +61,7 @@ class ApplicationDiscoveryGoldTests(unittest.TestCase):
     def collect(cls, layout_name: str, output_name: str) -> dict:
         output = cls._directory / output_name
         run = subprocess.run(
-            [sys.executable, "-m", "tools.service_analysis.collect",
+            [sys.executable, "-m", "jjamtong.tools.service_analysis.collect",
              "--source", str(FIXTURE), "--module-layout", str(FIXTURE / layout_name),
              "--output", str(output), "--java-home", str(JAVA_HOME), "--deadline", "40"],
             cwd=REPO, text=True, capture_output=True, timeout=80,

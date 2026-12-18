@@ -19,8 +19,8 @@ from experiments.analysis_job_lab.model import Budget
 from experiments.analysis_job_lab.publication import OutputLimit
 from experiments.java_publication_lab.formats import (DEFAULT_MAX_BYTES, publish_compact,
                                                        publish_parts, read_parts)
-from tools.evidence_store.contracts import prepare
-from tools.method_evidence.evidence import create_index, file_digest
+from jjamtong.platform.evidence.contracts import prepare
+from jjamtong.tools.method_evidence.evidence import create_index, file_digest
 
 
 RAW_LIMITS = (10 * 1024 * 1024, 32 * 1024 * 1024)
@@ -46,7 +46,7 @@ def _index(analysis: dict, metadata: dict, fixture: Path) -> dict:
 
 def _boundary(index: dict, directory: Path) -> dict[str, str]:
     outcomes = {}
-    from tools.method_evidence.evidence import save_index
+    from jjamtong.tools.method_evidence.evidence import save_index
     for name, action in (("saveIndex", lambda: save_index(index, directory / "index")),
                          ("prepare", lambda: prepare(index))):
         try:

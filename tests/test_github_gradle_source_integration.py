@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 import zipfile
 
 from tests.test_gradle_export_integration import GRADLE, JAVA_HOME, controller, git, make_checkout, produce, source_api, write
-from tools.github_evidence_sync import __main__ as sync
+from jjamtong.collectors.github_evidence_sync import __main__ as sync
 
 REPOSITORY = "shipping-team/warehouse"
 REPOSITORY_ID = 410

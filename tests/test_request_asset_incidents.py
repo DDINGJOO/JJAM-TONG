@@ -3,8 +3,8 @@ from hashlib import sha256
 import unittest
 
 from tests.test_join_asset_references import sample
-from tools.evidence_web.flow_join import query_join_asset_references, query_request_asset_incidents
-from tools.evidence_web.security_events import Scope
+from jjamtong.tools.evidence_web.flow_join import query_join_asset_references, query_request_asset_incidents
+from jjamtong.tools.evidence_web.security_events import Scope
 
 
 def incident_sample():

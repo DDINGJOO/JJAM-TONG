@@ -77,7 +77,7 @@ OS LaunchAgent·서비스 설치도 이 이슈의 범위가 아니다. 재기동
 ## 실행 근거와 남은 작업
 
 2026-11-24 현재 로컬 작업 트리에서 `experiments.test_community_capture`의 보관 상한·재시작·
-중단 복구·출처 불일치와 `tools.service_analysis.test_collection_status`의 stale/failed
+중단 복구·출처 불일치와 `jjamtong.tools.service_analysis.test_collection_status`의 stale/failed
 상태 회귀를 실행한다. stale heartbeat와 failed lastStatus가 한 응답에 함께 남는 조합은
 구현을 직접 대조했으며 전용 회귀는 아직 없다. 이 검증은 합성 입력과 로컬 상태 파일의 계약 검증이며, 디스크 실제 용량,
 재부팅 후 자동 기동, 장시간 보관, 운영 수용량·유실률·HA를 측정하거나 보장하지 않는다.

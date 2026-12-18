@@ -4,7 +4,7 @@ import unittest
 
 from tests.test_peer_segment_request_assets import segment_asset_sample
 from tests.test_peer_segment_request_teams import assignment_sample
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     query_peer_segment_asset_contacts, query_peer_segment_request_assets,
     query_peer_segment_request_teams,
 )

@@ -1,7 +1,7 @@
 """#7 Select analyses by run and module within a shared build."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationRunModulesTest(unittest.TestCase):

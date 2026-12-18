@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 KEYS = [sha256(name.encode()).hexdigest() for name in ("fern", "oak", "ash", "pine")]
@@ -84,7 +84,7 @@ class ScopedReleaseTest(unittest.TestCase):
             self.assertEqual(self.read(requested_traces=selection), dict(status="restricted"))
 
     def test_read_failure_then_new_revision(self):
-        with patch("tools.evidence_web.flow_store._read", side_effect=OSError):
+        with patch("jjamtong.tools.evidence_web.flow_store._read", side_effect=OSError):
             self.assertEqual(self.read(requested_traces=KEYS),
                              dict(status="unavailable", reason="read_error"))
         fresh = dict(self.policy, revision="r2", allowed=KEYS[:2], deleted=[KEYS[0]])

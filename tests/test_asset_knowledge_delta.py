@@ -1,7 +1,7 @@
 from dataclasses import replace
 import unittest
 
-from tools.evidence_web.catalog_assets import AssetClaim, query_asset_knowledge_delta
+from jjamtong.tools.evidence_web.catalog_assets import AssetClaim, query_asset_knowledge_delta
 
 
 def knowledge_fixture():

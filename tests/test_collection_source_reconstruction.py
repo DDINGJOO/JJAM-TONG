@@ -5,8 +5,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from tools.evidence_web.flow_collect import collect, reconstruct_collection
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_collect import collect, reconstruct_collection
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 class SourceReconstructionTest(unittest.TestCase):
@@ -53,7 +53,7 @@ class SourceReconstructionTest(unittest.TestCase):
         self.assertEqual(FlowStore(store).load(saved, self.pin), self.evidence)
 
     def test_grants_precede_reads_and_both_inputs_are_required(self):
-        with patch("tools.evidence_web.flow_collect._read") as read:
+        with patch("jjamtong.tools.evidence_web.flow_collect._read") as read:
             for grants in (None, {(self.source, self.pins["source_pin"])},
                            {(self.log, self.pins["log_pin"]), (self.source, "1" * 64)}):
                 self.assertEqual(self.restore(allowed_inputs=grants), {"status": "restricted"})
@@ -80,7 +80,7 @@ class SourceReconstructionTest(unittest.TestCase):
         self.assertFalse(self.target.exists())
 
     def test_failed_write_then_lost_acknowledgement(self):
-        with patch("tools.evidence_web.flow_store.os.link", side_effect=OSError):
+        with patch("jjamtong.tools.evidence_web.flow_store.os.link", side_effect=OSError):
             self.assertEqual(self.restore()["status"], "retry-required")
         self.assertEqual(list(self.target.parent.iterdir()), [])
         publish = FlowStore._publish

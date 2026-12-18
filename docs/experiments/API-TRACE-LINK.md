@@ -29,12 +29,12 @@ API 경로에서 핸들러와 정적 호출 후보를 확인하고, 그 핸들�
 기존 Java 수집기와 PostgreSQL을 재사용한다. 대상 앱은 별도 Playground이며 업무 코드를 이 저장소로 복사하지 않는다. `JJAMTONG_EVIDENCE_DSN`은 [기존 로컬 DB 안내](../../jjamtong/platform/evidence/README.md)를 따른다.
 
 ```sh
-python3 -m tools.service_analysis.collect \
+python3 -m jjamtong.tools.service_analysis.collect \
   --source /path/to/playground \
   --output .local/api-trace-link/source-b1.json \
   --java-home /path/to/jdk21 --label public-synthetic-playground
 
-.local/storage-lab/venv/bin/python -m tools.service_analysis \
+.local/storage-lab/venv/bin/python -m jjamtong.tools.service_analysis \
   --snapshot .local/api-trace-link/source-b1.json \
   --runtime-config .local/api-trace-link/runtime-b1.json --port 28746
 ```
@@ -68,14 +68,14 @@ python3 -m tools.service_analysis.collect \
 
 ```sh
 .local/storage-lab/venv/bin/python -m unittest \
-  tools.service_analysis.test_workspace \
-  tools.service_analysis.test_collector_contract \
-  tools.service_analysis.test_resolution_causes \
-  tools.service_analysis.test_runtime \
-  tools.trace_ingest.test_ingest \
-  tools.evidence_web.test_workspace -v
-node --check tools/evidence_web/static/service.js
-node --check tools/evidence_web/static/app.js
+  jjamtong.tools.service_analysis.test_workspace \
+  jjamtong.tools.service_analysis.test_collector_contract \
+  jjamtong.tools.service_analysis.test_resolution_causes \
+  jjamtong.tools.service_analysis.test_runtime \
+  jjamtong.collectors.trace_ingest.test_ingest \
+  jjamtong.tools.evidence_web.test_workspace -v
+node --check jjamtong/tools/evidence_web/static/service.js
+node --check jjamtong/tools/evidence_web/static/app.js
 git diff --check
 python3 scripts/export_wiki.py --output .local/api-trace-link/wiki-export
 ```

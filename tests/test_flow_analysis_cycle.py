@@ -2,8 +2,8 @@ import json
 import unittest
 
 import test_flow_history_analysis as fixtures
-from tools.evidence_web.agent_evidence import Scope
-from tools.evidence_web.flow_analysis import analyze_history
+from jjamtong.tools.evidence_web.agent_evidence import Scope
+from jjamtong.tools.evidence_web.flow_analysis import analyze_history
 
 
 class AnalysisCycleTest(unittest.TestCase):

@@ -3,9 +3,9 @@ from collections import Counter
 from types import SimpleNamespace
 import unittest
 
-from tools.evidence_web.preview_data import build_sample
-from tools.evidence_web.source_link import SourceLink
-from tools.evidence_web.unified import UnifiedWorkspace
+from experiments.web_preview.data import build_sample
+from jjamtong.tools.evidence_web.source_link import SourceLink
+from jjamtong.tools.evidence_web.unified import UnifiedWorkspace
 
 
 class ServiceTraceErrors(unittest.TestCase):

@@ -12,9 +12,9 @@ from urllib.parse import urlencode
 
 import psycopg
 
-from tools.evidence_store.postgres import PostgresEvidenceStore
-from tools.evidence_web.server import MAX_CONCURRENT_REQUESTS, WorkspaceServer
-from tools.evidence_web.service import EvidenceWorkspace
+from jjamtong.platform.evidence.postgres import PostgresEvidenceStore
+from jjamtong.tools.evidence_web.server import MAX_CONCURRENT_REQUESTS, WorkspaceServer
+from jjamtong.tools.evidence_web.service import EvidenceWorkspace
 
 IMAGE = "postgres:17.11"
 

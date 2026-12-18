@@ -1,7 +1,7 @@
 """#7. A single trace window retains earlier analysis history."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observation
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observation
 
 
 class SingleTraceSinceTest(unittest.TestCase):

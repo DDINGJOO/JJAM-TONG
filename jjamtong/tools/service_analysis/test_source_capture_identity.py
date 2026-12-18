@@ -41,7 +41,7 @@ class SourceCaptureIdentityTests(unittest.TestCase):
 
     def collect(self, source: Path, output: Path) -> Tuple[subprocess.CompletedProcess, Optional[dict]]:
         run = subprocess.run(
-            (str(PYTHON), "-m", "tools.service_analysis.collect", "--source", str(source),
+            (str(PYTHON), "-m", "jjamtong.tools.service_analysis.collect", "--source", str(source),
              "--output", str(output), "--java-home", str(JAVA_HOME), "--deadline", "40"),
             cwd=REPO, text=True, capture_output=True, timeout=80,
         )

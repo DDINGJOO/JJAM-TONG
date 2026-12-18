@@ -10,9 +10,9 @@ import unittest
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from tools.evidence_web.accounts import Accounts, disable, set_password
-from tools.evidence_web.server import WorkspaceServer
-from tools.evidence_web.test_accounts import basic
+from jjamtong.tools.evidence_web.accounts import Accounts, disable, set_password
+from jjamtong.tools.evidence_web.server import WorkspaceServer
+from jjamtong.tools.evidence_web.test_accounts import basic
 from .__main__ import SERVICE_ROUTES, QUERY_CONTRACT
 from .access import ServiceAccess
 from . import test_federation

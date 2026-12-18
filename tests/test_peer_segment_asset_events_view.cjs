@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {assetEvents} = require('../tools/evidence_web/static/unified.js');
+const {assetEvents} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const sourceSha256 = 'a'.repeat(64), referenceSha256 = 'b'.repeat(64);
 const pins = {origin:'synthetic',knownAt:17,request:{occurredAt:11},row:{deploymentSha256:sourceSha256},
   workloadSha256:sourceSha256,segment:{start:10,end:14},selectedAsset:{assetSha256:referenceSha256},

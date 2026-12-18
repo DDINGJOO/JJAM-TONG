@@ -1,7 +1,7 @@
 """#7 Select trace artifacts independently for each commit."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationCommitArtifactsTest(unittest.TestCase):

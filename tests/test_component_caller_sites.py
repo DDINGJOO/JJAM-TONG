@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_component_method_callers import caller_sample
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     CallSite, query_component_caller_sites, query_component_method_callers,
 )
 

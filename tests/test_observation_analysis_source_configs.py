@@ -1,7 +1,7 @@
 """#7 Select configurations by analysis source within one run."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class AnalysisSourceConfigsTest(unittest.TestCase):

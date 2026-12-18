@@ -76,7 +76,7 @@ class V1Bridge:
 
 def import_v1(index: dict, tenant: str, provider: str = "method-index-v1") -> V1Bridge:
     """Strictly validate a v1 index, then map only its immutable identity metadata."""
-    from tools.evidence_store.contracts import prepare
+    from jjamtong.platform.evidence.contracts import prepare
     snapshot = copy.deepcopy(index)
     prepare(snapshot)
     validate_reference_text(tenant, "tenant")

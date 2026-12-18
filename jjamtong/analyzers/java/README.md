@@ -61,7 +61,7 @@ Add both `--artifact-format spring-boot --entrypoint-policy all-included-methods
 
 The extraction boundary limits the original JAR to 256 MiB, outer entries to 20,000, each application class to 4 MiB, total application classes to 32 MiB, nested JARs to 256 with 64 MiB each and 256 MiB total. These nested-JAR byte limits do not cap their internal decompressed content; the JVM heap and deadline remain the outer analysis budgets. Preview classes, duplicate/unsafe entries and unsupported application bytecode fail. The Python parent owns the scratch directory and removes it even after a JVM timeout. No application code is executed during static analysis.
 
-For a separately built clean Playground module, use `python3 -m tools.boot_evidence --help`. It validates checkout/build sidecar/source hashes and creates an immutable method index. [Local reproduction and results](../../../docs/experiments/BOOT-METHOD-EVIDENCE.md) show actual HTTP/OTel/DB verification. This path does not change the existing GitHub fixture bundle v1 contract.
+For a separately built clean Playground module, use `python3 -m jjamtong.tools.boot_evidence --help`. It validates checkout/build sidecar/source hashes and creates an immutable method index. [Local reproduction and results](../../../docs/experiments/BOOT-METHOD-EVIDENCE.md) show actual HTTP/OTel/DB verification. This path does not change the existing GitHub fixture bundle v1 contract.
 
 ## Output contract
 

@@ -3,8 +3,8 @@ import json
 import unittest
 
 import test_flow_collect as fixtures
-from tools.evidence_web.flow_collect import refresh
-from tools.evidence_web.flow_store import _history
+from jjamtong.tools.evidence_web.flow_collect import refresh
+from jjamtong.tools.evidence_web.flow_store import _history
 
 
 class RefreshCycleTest(unittest.TestCase):

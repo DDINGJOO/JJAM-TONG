@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_dependency_component_paths import component_paths_sample
-from tools.evidence_web.flow_join import query_dependency_component_paths, query_dependency_root_changes
+from jjamtong.tools.evidence_web.flow_join import query_dependency_component_paths, query_dependency_root_changes
 
 
 def root_changes_sample(evidence=None):

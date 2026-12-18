@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {siblingEventDetails} = require('../tools/evidence_web/static/unified.js');
+const {siblingEventDetails} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const id = n => String(n).repeat(64);
 const event = {sourceSha256:id(1),referenceSha256:id(2),validFrom:3,validUntil:6,knownAt:4};
 const span = {startUnixNano:'4000000000',endUnixNano:'5000000000'};

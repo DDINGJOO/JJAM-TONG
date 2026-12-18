@@ -1,7 +1,7 @@
 """Crash one private DB with an uncommitted transaction and keep its HTTP reader alive."""
 import time
 
-from tools.evidence_store.postgres import PREFIX
+from jjamtong.platform.evidence.postgres import PREFIX
 
 
 def run(lab):

@@ -1,6 +1,6 @@
 # OTLP Log Evidence (local bounded adapter)
 
-`tools.log_evidence` normalizes one OTLP/HTTP JSON `ExportLogsServiceRequest`
+`jjamtong.tools.log_evidence` normalizes one OTLP/HTTP JSON `ExportLogsServiceRequest`
 (`resourceLogs -> scopeLogs -> logRecords`) into body-free application-log
 metadata. It is distinct from span output produced by `logging-otlp`.
 
@@ -15,9 +15,9 @@ records remain separate list entries; this adapter makes neither durable IDs
 nor content-hash deduplication.
 
 ```sh
-python3 -m tools.log_evidence ./logs-export.json
-python3 -m tools.log_evidence ./logs-export.json --tenant tenant-a --source source-a
-python3 -m tools.log_evidence ./logs-export.json --tenant tenant-a --source source-a \
+python3 -m jjamtong.tools.log_evidence ./logs-export.json
+python3 -m jjamtong.tools.log_evidence ./logs-export.json --tenant tenant-a --source source-a
+python3 -m jjamtong.tools.log_evidence ./logs-export.json --tenant tenant-a --source source-a \
   --selection ./explicit-selection.json
 ```
 

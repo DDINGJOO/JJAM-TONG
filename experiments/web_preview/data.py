@@ -2,7 +2,7 @@
 
 No analyzer, application or telemetry collector runs when building this sample.
 """
-from tools.method_evidence.evidence import digest
+from jjamtong.tools.method_evidence.evidence import digest
 
 MODULE = "orders"
 ROOT_CLASS = "sample.orders.OrderController"

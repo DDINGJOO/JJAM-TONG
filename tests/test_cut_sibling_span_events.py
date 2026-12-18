@@ -2,7 +2,7 @@ from dataclasses import replace
 import unittest
 
 from tests.test_cut_sibling_request_spans import digest, span_inputs
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     SharedAssetEvent, query_cut_sibling_request_spans, query_cut_sibling_span_events,
 )
 

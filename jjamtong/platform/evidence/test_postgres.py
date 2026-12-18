@@ -255,7 +255,7 @@ class PostgresTests(unittest.TestCase):
             index["token"] = "SECRET-never-print"
             path = Path(directory) / "invalid.json"
             path.write_text(json.dumps(rehash(index)))
-            result = subprocess.run([sys.executable, "-m", "tools.evidence_store", "publish",
+            result = subprocess.run([sys.executable, "-m", "jjamtong.platform.evidence", "publish",
                                      "--tenant", self.tenant, "--index", str(path)],
                                     text=True, capture_output=True)
         self.assertEqual(2, result.returncode)

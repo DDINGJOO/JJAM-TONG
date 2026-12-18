@@ -11,8 +11,8 @@ import math
 import re
 from pathlib import Path, PurePosixPath
 
-from tools.log_evidence import correlate, normalize_export
-from tools.sbom_evidence import select_evidence
+from jjamtong.tools.log_evidence import correlate, normalize_export
+from jjamtong.tools.sbom_evidence import select_evidence
 from .runtime import MAX_CONFIG_BYTES, SourceRuntimeWorkspace
 
 MAX_INPUT_BYTES = 10 * 1024 * 1024

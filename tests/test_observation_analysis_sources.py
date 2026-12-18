@@ -1,7 +1,7 @@
 """#7 Filter synthetic analysis history independently of trace sources."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationAnalysisSourcesTest(unittest.TestCase):

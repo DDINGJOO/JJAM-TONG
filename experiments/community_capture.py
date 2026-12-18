@@ -10,7 +10,7 @@ import selectors
 import subprocess
 import time
 
-from tools.evidence_store.contracts import SnapshotRef
+from jjamtong.platform.evidence.contracts import SnapshotRef
 
 ACTIVE_BYTES = 128 * 1024 * 1024
 READ_BYTES = 32 * 1024 * 1024

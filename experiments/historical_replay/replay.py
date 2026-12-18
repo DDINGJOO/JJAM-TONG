@@ -4,7 +4,7 @@ from datetime import datetime
 from experiments.evidence_model_lab.model import (
     ClaimLog, EntityKind, QueryRequest, QueryResult, RelationKind,
 )
-from tools.build_inventory.inventory import Snapshot
+from jjamtong.tools.build_inventory.inventory import Snapshot
 
 
 def replay(log: ClaimLog, baseline: Snapshot, request: QueryRequest) -> QueryResult:

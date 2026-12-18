@@ -2,7 +2,7 @@
 from collections import Counter, defaultdict
 import json
 
-from tools.method_evidence.evidence import method_key
+from jjamtong.tools.method_evidence.evidence import method_key
 
 MAX_DETAILS = 20
 AGGREGATES = {"unresolved": "ANALYZER_UNRESOLVED", "excluded": "ANALYZER_EXCLUDED",

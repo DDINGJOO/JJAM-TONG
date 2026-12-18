@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from hashlib import sha256
 from typing import Iterable, Optional, Tuple
 
-from packages.workload import (
+from jjamtong.packages.workload import (
     Execution, Link, query_workload as query_workload,
     _PREAUTHORIZED, _complete_execution, _eligible, _execution_grants,
     _granted_links, _identified, _present,

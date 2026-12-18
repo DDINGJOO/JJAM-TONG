@@ -1,7 +1,7 @@
 """#7 BDD-VER-001/003 Select analysis collections independently of trace time."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationAnalysisCollectedTest(unittest.TestCase):

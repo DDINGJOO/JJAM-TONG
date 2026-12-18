@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import re
 
-from tools.evidence_store.contracts import VersionMismatch
+from jjamtong.platform.evidence.contracts import VersionMismatch
 
 MAX_STATUS_BYTES = 1024 * 1024
 MAX_MODULES = 32

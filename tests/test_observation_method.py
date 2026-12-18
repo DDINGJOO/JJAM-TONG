@@ -1,7 +1,7 @@
 """#7 Scope batch traces and analysis history to an exact method."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationMethodTest(unittest.TestCase):

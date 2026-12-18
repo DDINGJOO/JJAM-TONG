@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_request_asset_incidents import incident_sample
-from tools.evidence_web.flow_join import query_incident_shared_impact
+from jjamtong.tools.evidence_web.flow_join import query_incident_shared_impact
 
 
 class SharedImpactTest(unittest.TestCase):

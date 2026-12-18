@@ -1,7 +1,7 @@
 """#7 Match analysis runs to their exact commits even when builds share a name."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationRunCommitsTest(unittest.TestCase):

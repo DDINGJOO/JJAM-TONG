@@ -10,9 +10,9 @@ import json
 import os
 from pathlib import Path
 
-from tools.evidence_store.contracts import SnapshotRef, VersionMismatch
-from tools.evidence_store.postgres import PostgresEvidenceStore
-from tools.method_evidence.evidence import file_digest
+from jjamtong.platform.evidence.contracts import SnapshotRef, VersionMismatch
+from jjamtong.platform.evidence.postgres import PostgresEvidenceStore
+from jjamtong.tools.method_evidence.evidence import file_digest
 from .model import import_v1, require_exact_bridge
 
 

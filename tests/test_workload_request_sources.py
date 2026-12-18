@@ -1,7 +1,7 @@
 import unittest
 from dataclasses import replace
 
-from tools.evidence_web.workload_evidence import Execution, Link, Request, query_workload_requests
+from jjamtong.tools.evidence_web.workload_evidence import Execution, Link, Request, query_workload_requests
 
 
 class RequestSourcesTest(unittest.TestCase):

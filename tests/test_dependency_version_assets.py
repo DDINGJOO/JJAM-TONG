@@ -3,7 +3,7 @@ import unittest
 
 from tests.test_dependency_edge_impact import digest, edge_impact_sample, select_root
 from tests.test_recurrence_dependency_change import dependency_sample
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     query_dependency_component_delta, query_dependency_component_paths, query_dependency_edge_changes,
     query_dependency_edge_impact, query_dependency_root_changes, query_dependency_version_assets,
     query_recurrence_dependency_change,

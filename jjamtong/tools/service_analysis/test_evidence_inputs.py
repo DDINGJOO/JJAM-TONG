@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import unittest
 
-from tools.sbom_evidence import import_bytes
+from jjamtong.tools.sbom_evidence import import_bytes
 from .evidence_inputs import EvidenceInputsWorkspace
 from .live import LiveSourceWorkspace, publish_workspace
 from . import test_runtime

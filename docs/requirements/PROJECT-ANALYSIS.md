@@ -4,7 +4,7 @@
 
 ## 입력과 실행
 
-`tools.project_analysis`는 호출자가 지정한 체크아웃과 소스 루트를 사용한다. 대상 저장소의 Gradle·Maven 스크립트는 실행하지 않는다. JDK 21과 기존 분석 의존성을 사용하며, 원격 저장소 접근이나 빌드 실행 권한을 이 입력에서 얻지 않는다.
+`jjamtong.tools.project_analysis`는 호출자가 지정한 체크아웃과 소스 루트를 사용한다. 대상 저장소의 Gradle·Maven 스크립트는 실행하지 않는다. JDK 21과 기존 분석 의존성을 사용하며, 원격 저장소 접근이나 빌드 실행 권한을 이 입력에서 얻지 않는다.
 
 ```json
 {
@@ -28,17 +28,17 @@
 선택한 `classpathJars`는 같은 체크아웃 기준의 명시적 일반 `.jar` 파일 목록이다. 비어 있거나 생략하면 기존처럼 의존성 classpath 없이 수집한다. 최대 8개, 각 32 MiB와 합계 64 MiB를 넘지 않아야 하며, 경로 이탈·심볼릭 링크·누락·중복은 수집 결과를 발행하기 전에 거부한다. 이 목록은 지정한 모든 `sourceRoots`에 공통으로 적용하는 제한된 입력일 뿐, 빌드의 전체 classpath를 추론하거나 자동 발견·다운로드·대상 빌드 실행을 하지 않는다. 모듈별로 호환되지 않는 의존성 집합은 별도 수집으로 나누며 지원 여부를 추측하지 않는다. 수집기는 각 JAR의 바이트와 SHA-256을 전후로 재확인하고, 결과에는 경로·타입 이름 대신 제한된 provenance만 기록한다.
 
 ```sh
-python3 -m tools.project_analysis inspect --project /path/to/project.json
+python3 -m jjamtong.tools.project_analysis inspect --project /path/to/project.json
 
 # 호출자가 별도로 빌드한 뒤 입력과 산출물의 대응을 기록한다.
-python3 -m tools.project_analysis record-build \
+python3 -m jjamtong.tools.project_analysis record-build \
   --project /path/to/project.json --module orders-http --build-id local-build-1
 
-.local/storage-lab/venv/bin/python -m tools.project_analysis collect \
+.local/storage-lab/venv/bin/python -m jjamtong.tools.project_analysis collect \
   --project /path/to/project.json --run-id local-analysis-1 \
   --output .local/project-analysis/local-analysis-1
 
-.local/storage-lab/venv/bin/python -m tools.service_analysis \
+.local/storage-lab/venv/bin/python -m jjamtong.tools.service_analysis \
   --workspace-pointer .local/project-analysis/local-analysis-1/workspace.json \
   --port 28749
 ```
@@ -77,7 +77,7 @@ Gradle 모듈 후보는 `settings.gradle(.kts)`의 `include`와 `projectDir`에�
 ```sh
 .local/storage-lab/venv/bin/python -m unittest \
   tests.test_project_analysis tests.test_boot_evidence_portability \
-  tools.service_analysis.test_module_layout tools.service_analysis.test_runtime -v
+  jjamtong.tools.service_analysis.test_module_layout jjamtong.tools.service_analysis.test_runtime -v
 ```
 
 이름 변경만으로 이식성을 통과시키지 않는다. 루트·중첩·복수 루트의 구조 차이, 여러 모듈의 같은 이름 선언, 소스·산출물 불일치, 입력 누락과 실패를 확인한다. 독립 검토자는 실제 변경과 테스트에서 공통 규칙을 확인한다. 한 대상의 성공이나 미지원 항목의 문서화만으로 요청한 지원을 완료 처리하지 않는다.

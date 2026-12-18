@@ -1,7 +1,7 @@
 """#7 Compare observations, without treating missing methods as deleted."""
 import unittest
 
-from tools.evidence_web.observation_evidence import compare_request_changes
+from jjamtong.tools.evidence_web.observation_evidence import compare_request_changes
 
 
 def request_fixture(environment="east"):

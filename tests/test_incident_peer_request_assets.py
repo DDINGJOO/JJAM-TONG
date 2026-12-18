@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_incident_peer_requests import peer_request_sample
-from tools.evidence_web.flow_join import query_incident_peer_request_assets, query_incident_peer_requests
+from jjamtong.tools.evidence_web.flow_join import query_incident_peer_request_assets, query_incident_peer_requests
 
 
 def peer_request_asset_sample(snapshot=None, workload=None):

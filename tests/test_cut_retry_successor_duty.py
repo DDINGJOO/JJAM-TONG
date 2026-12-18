@@ -3,7 +3,7 @@ import json
 import unittest
 
 from tests.test_cut_retry_target_team_successors import digest, successor_inputs
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     RetryDutyShift, query_cut_retry_successor_duty, query_cut_retry_target_team_successors,
 )
 

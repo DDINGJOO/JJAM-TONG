@@ -5,7 +5,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools.build_inventory.gradle_source_evidence import SCHEMA as EVIDENCE_SCHEMA
+from jjamtong.tools.build_inventory.gradle_source_evidence import SCHEMA as EVIDENCE_SCHEMA
 
 from .collector import GITHUB_ID, ImportError, SourceConfig, Transport, _ArtifactFetcher, _expect
 
@@ -49,7 +49,7 @@ def fetch_gradle_source(config: SourceConfig, transport: Transport, run_id: str,
 def collect_verified_gradle(source: SourceConfig, artifact: VerifiedGradleSource,
                             checkout: Path, java_home: Path, output: Path, baseline=None):
     """Collect the artifact's exact source bytes through the shared project analyzer."""
-    from tools.project_analysis import collect_gradle
+    from jjamtong.tools.project_analysis import collect_gradle
 
     generation = f"gh-{artifact.repository_id}-{artifact.run_id}-{artifact.run_attempt}"
     delivery = {

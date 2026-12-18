@@ -30,15 +30,15 @@ Python 3.9.6과 Node.js 26.3.1을 사용했다. JavaScript 구문 검사와 변�
 
 ```sh
 python3 .local/api-trace-link/envrun.py .local/storage-lab/venv/bin/python -m unittest \
-  tools.service_analysis.test_workspace \
-  tools.service_analysis.test_evidence_inputs \
-  tools.service_analysis.test_evidence_inputs_edges \
-  tools.service_analysis.test_runtime \
-  tools.service_analysis.test_live \
-  tools.evidence_web.test_workspace \
-  tools.trace_ingest.test_ingest \
+  jjamtong.tools.service_analysis.test_workspace \
+  jjamtong.tools.service_analysis.test_evidence_inputs \
+  jjamtong.tools.service_analysis.test_evidence_inputs_edges \
+  jjamtong.tools.service_analysis.test_runtime \
+  jjamtong.tools.service_analysis.test_live \
+  jjamtong.tools.evidence_web.test_workspace \
+  jjamtong.collectors.trace_ingest.test_ingest \
   tests.test_log_evidence tests.test_sbom_evidence -q
-node --check tools/evidence_web/static/service.js
+node --check jjamtong/tools/evidence_web/static/service.js
 ```
 
 새 입력 시험은 실제 임시 Git 저장소·소스·산출물·색인 검증을 거친다. 잘못된 ref, tenant 불일치,

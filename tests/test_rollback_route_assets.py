@@ -1,8 +1,8 @@
 import unittest
 from dataclasses import replace
 
-from tools.evidence_web.catalog_assets import AssetClaim
-from tools.evidence_web.flow_join import AssetUse, query_rollback_route_assets
+from jjamtong.tools.evidence_web.catalog_assets import AssetClaim
+from jjamtong.tools.evidence_web.flow_join import AssetUse, query_rollback_route_assets
 
 if __package__:
     from .test_workload_rollback_routing import fixture

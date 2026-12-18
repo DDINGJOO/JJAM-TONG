@@ -1,7 +1,7 @@
 import unittest
 from dataclasses import replace
 
-from tools.evidence_web.workload_evidence import Execution, Link, query_workload
+from jjamtong.tools.evidence_web.workload_evidence import Execution, Link, query_workload
 
 
 class WorkloadTest(unittest.TestCase):
@@ -73,7 +73,7 @@ class WorkloadTest(unittest.TestCase):
                          lookup(hidden, self.link, grants=[self.run, other]))
 
     def test_web_and_domain_share_the_same_execution_contract(self):
-        from packages import workload
+        from jjamtong.packages import workload
 
         self.assertIs(Execution, workload.Execution)
         self.assertIs(Link, workload.Link)

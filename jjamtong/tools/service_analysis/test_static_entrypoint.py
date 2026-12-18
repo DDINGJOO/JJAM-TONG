@@ -16,7 +16,7 @@ class StaticEntrypointTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             snapshot = Path(folder) / "source.json"
             snapshot.write_text(json.dumps(fixture()))
-            process = subprocess.Popen([sys.executable, "-u", "-m", "tools.service_analysis",
+            process = subprocess.Popen([sys.executable, "-u", "-m", "jjamtong.tools.service_analysis",
                 "--snapshot", str(snapshot), "--port", "0"], stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE, text=True)
             try:

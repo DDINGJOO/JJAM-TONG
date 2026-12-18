@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 class ReplicaAuditTest(unittest.TestCase):
@@ -41,7 +41,7 @@ class ReplicaAuditTest(unittest.TestCase):
         self.assertEqual(self.audit(), dict(status="degraded", primary="verified",
                                             replica="missing", action="prepare_replica"))
         self.create()
-        with patch("tools.evidence_web.flow_store._read",
+        with patch("jjamtong.tools.evidence_web.flow_store._read",
                    side_effect=[self.raw, OSError("private path")]):
             self.assertEqual(self.audit(), dict(status="degraded", primary="verified",
                                                 replica="read_error", action="prepare_replica"))
@@ -83,7 +83,7 @@ class ReplicaAuditTest(unittest.TestCase):
         self.backup.chmod(0o644)
         self.assertEqual(self.audit()["action"], "check_access")
         self.backup.chmod(0o600)
-        with patch("tools.evidence_web.flow_store._read", side_effect=PermissionError) as read:
+        with patch("jjamtong.tools.evidence_web.flow_store._read", side_effect=PermissionError) as read:
             self.assertEqual(self.audit(), dict(status="unavailable", primary="restricted",
                                                 replica="not_attempted", action="check_access"))
             read.assert_called_once()

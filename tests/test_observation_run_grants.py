@@ -1,7 +1,7 @@
 """#7. Compare only pairs of readable runs from the requested build and method."""
 import unittest
 
-from tools.evidence_web.observation_evidence import compare_analysis_runs
+from jjamtong.tools.evidence_web.observation_evidence import compare_analysis_runs
 
 
 class ObservationRunGrantsTest(unittest.TestCase):

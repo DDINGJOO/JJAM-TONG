@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { traceNavigation } = require('../tools/evidence_web/static/app.js');
+const { traceNavigation } = require('../jjamtong/tools/evidence_web/static/app.js');
 const build = { repository: 'store', revision: 'rev', module: 'cart', build: 'build', artifactSha256: 'jar' };
 const data = { status: 'PARTIAL', analysisRunId: 'run', indexSha256: 'idx', traceId: 't', buildIdentity: build };
 const state = { ready: true, ref: { run_id: 'run', index_sha256: 'idx' }, traceId: 't', build };

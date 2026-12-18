@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_request_asset_incidents import incident_sample
-from tools.evidence_web.flow_join import query_incident_asset_owners, query_incident_asset_validity
+from jjamtong.tools.evidence_web.flow_join import query_incident_asset_owners, query_incident_asset_validity
 
 
 class IncidentOwnersTest(unittest.TestCase):

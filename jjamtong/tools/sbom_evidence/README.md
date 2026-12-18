@@ -40,8 +40,8 @@ or infer runtime execution, reachability, exploitability, package truth, or
 trusted provenance.
 
 ```sh
-python3 -m tools.sbom_evidence --input /absolute/bom.json --output /absolute/evidence.json
-python3 -m tools.sbom_evidence --input /absolute/bom.json \
+python3 -m jjamtong.tools.sbom_evidence --input /absolute/bom.json --output /absolute/evidence.json
+python3 -m jjamtong.tools.sbom_evidence --input /absolute/bom.json \
   --binding-json '{"artifactSha256":"<64 lowercase hex>"}' \
   --artifact-file /absolute/app.jar
 ```
@@ -73,7 +73,7 @@ not replace an existing output file.
 
 ## Select imported evidence by exact bytes
 
-The public pure helper `tools.sbom_evidence.select_evidence(record,
+The public pure helper `jjamtong.tools.sbom_evidence.select_evidence(record,
 document_sha256=..., artifact_sha256=...)` consumes one caller-provided normalized
 importer record. It requires both the exact imported document digest and a unique
 declared artifact subject whose local-byte verification is `VERIFIED` against

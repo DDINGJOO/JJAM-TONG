@@ -1,7 +1,7 @@
 """Synthetic deployment and scoped request collections."""
 import unittest
 
-from tools.evidence_web.flow_collect import compare_request_windows
+from jjamtong.tools.evidence_web.flow_collect import compare_request_windows
 
 
 def window_fixture(environment="east"):

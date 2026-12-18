@@ -39,7 +39,7 @@ class Job {
             (sources / "Startup.java").write_text(source)
             (sources / "Job.java").write_text(unrelated)
             output = root / "snapshot.json"
-            subprocess.run([sys.executable, "-m", "tools.service_analysis.collect",
+            subprocess.run([sys.executable, "-m", "jjamtong.tools.service_analysis.collect",
                             "--source", str(root), "--output", str(output), "--java-home", str(JAVA_HOME)],
                            cwd=REPO, check=True, capture_output=True, timeout=80)
             records = json.loads(output.read_text())["applicationDiscovery"]["records"]

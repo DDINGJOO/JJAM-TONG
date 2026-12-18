@@ -10,9 +10,9 @@ import uuid
 from experiments.execution_agent_smoke import (AGENT_SHA, BUILD_KEYS, active_containers,
                                                command, digest, file_digest, properties,
                                                request, wait_for)
-from tools.evidence_store.contracts import EvidenceReader, GraphRequest, SnapshotRef, VersionMismatch
-from tools.evidence_store.postgres import PostgresEvidenceStore
-from tools.method_evidence.evidence import read_otlp, validate_index
+from jjamtong.platform.evidence.contracts import EvidenceReader, GraphRequest, SnapshotRef, VersionMismatch
+from jjamtong.platform.evidence.postgres import PostgresEvidenceStore
+from jjamtong.tools.method_evidence.evidence import read_otlp, validate_index
 
 PROJECT = "jjamtong-boot-evidence"
 METHODS = ("io.jjamtong.sandbox.board.BoardController[create];"

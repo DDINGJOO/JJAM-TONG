@@ -2,9 +2,9 @@
 from copy import deepcopy
 import json
 
-from tools.evidence_store.contracts import (GraphResult, SnapshotConflict, SnapshotRef,
+from jjamtong.platform.evidence.contracts import (GraphResult, SnapshotConflict, SnapshotRef,
                                             VersionMismatch, identifier, prepare, symbol_json)
-from tools.evidence_store.diagnostics import AGGREGATES
+from jjamtong.platform.evidence.diagnostics import AGGREGATES
 from .service import metadata
 
 

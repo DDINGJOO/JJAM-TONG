@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_peer_segment_asset_events import asset_event_sample
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     SyntheticBuildManifest, query_peer_segment_asset_events, query_peer_segment_asset_components,
 )
 

@@ -2,9 +2,9 @@
 from dataclasses import replace
 import unittest
 
-from tools.evidence_store.contracts import GraphRequest, VersionMismatch
-from tools.evidence_store.test_contracts import method, reference, rehash, sample
-from tools.method_evidence.evidence import method_key
+from jjamtong.platform.evidence.contracts import GraphRequest, VersionMismatch
+from jjamtong.platform.evidence.test_contracts import method, reference, rehash, sample
+from jjamtong.tools.method_evidence.evidence import method_key
 
 from .check import Replay
 

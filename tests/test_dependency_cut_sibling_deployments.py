@@ -2,7 +2,7 @@ from dataclasses import replace
 import unittest
 
 from tests.test_dependency_cut_contacts import contact_inputs, cut_contacts_sample, digest, version
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     query_dependency_common_edges, query_dependency_component_paths, query_dependency_cut_assets,
     query_dependency_cut_contacts, query_dependency_cut_sibling_deployments,
 )

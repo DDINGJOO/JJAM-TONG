@@ -1,6 +1,6 @@
 import unittest
 
-from tools.service_analysis.api_presentation import SCHEMA, parse_config, present_endpoints
+from jjamtong.tools.service_analysis.api_presentation import SCHEMA, parse_config, present_endpoints
 
 
 class ApiPresentationTest(unittest.TestCase):

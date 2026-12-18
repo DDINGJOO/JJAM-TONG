@@ -2,7 +2,7 @@
 from dataclasses import replace
 import unittest
 
-from tools.evidence_web.catalog_assets import MappingProposal, query_mapping_candidates
+from jjamtong.tools.evidence_web.catalog_assets import MappingProposal, query_mapping_candidates
 
 
 class CandidateSourceTest(unittest.TestCase):

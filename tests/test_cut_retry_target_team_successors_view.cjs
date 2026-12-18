@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const {createHash,webcrypto} = require('node:crypto');
 globalThis.crypto ??= webcrypto;
-const {targetSuccessorLines,recurrenceText} = require('../tools/evidence_web/static/unified.js');
+const {targetSuccessorLines,recurrenceText} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const id = name=>createHash('sha256').update(name).digest('hex');
 const recorded = {origin:'recorded',status:'unknown',reason:'missing_scope'};
 const reported = (role,side)=>({status:'reported',predecessorSha256:id(role),teamSha256:id(side),

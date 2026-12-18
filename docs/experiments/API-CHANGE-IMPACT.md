@@ -48,16 +48,16 @@ Java 소스의 이전·현재 스냅샷을 비교해 변경된 코드와 관련�
 
 ```sh
 .local/storage-lab/venv/bin/python -m unittest \
-  tools.service_analysis.test_workspace \
-  tools.service_analysis.test_collector_contract \
-  tools.service_analysis.test_resolution_causes -v
+  jjamtong.tools.service_analysis.test_workspace \
+  jjamtong.tools.service_analysis.test_collector_contract \
+  jjamtong.tools.service_analysis.test_resolution_causes -v
 
 # 기존 로컬 PostgreSQL의 JJAMTONG_EVIDENCE_DSN 환경 변수를 지정한 뒤 실행한다.
 .local/storage-lab/venv/bin/python -m unittest \
-  tools.trace_ingest.test_ingest tools.evidence_web.test_workspace -v
+  jjamtong.collectors.trace_ingest.test_ingest jjamtong.tools.evidence_web.test_workspace -v
 
-node --check tools/evidence_web/static/service.js
-node --check tools/evidence_web/static/app.js
+node --check jjamtong/tools/evidence_web/static/service.js
+node --check jjamtong/tools/evidence_web/static/app.js
 ```
 
 독립적으로 `PostWriteService.appendEvent`의 본문만 바꿔 다시 수집했을 때 `POST /posts`, `PUT /posts/{id}`, `DELETE /posts/{id}`가 영향 후보로 나왔고 조회용 GET 경로는 포함되지 않았다. 모든 근거 경로는 해당 버전의 실제 정적 간선으로 이어졌고 마지막 선언은 변경한 `appendEvent`였다. 관련 회귀 시험은 실제 PostgreSQL 시험을 포함해 58개 통과했다.

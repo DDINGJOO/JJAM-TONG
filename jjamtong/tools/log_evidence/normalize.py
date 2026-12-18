@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 import re
 
-from tools.method_evidence.evidence import HEX64, IDENTIFIER, RESOURCE_KEYS, build_identity
+from jjamtong.tools.method_evidence.evidence import HEX64, IDENTIFIER, RESOURCE_KEYS, build_identity
 
 MAX_DOCUMENT_BYTES = 1 * 1024 * 1024
 MAX_RECORDS = 1_000

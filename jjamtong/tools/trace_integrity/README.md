@@ -1,6 +1,6 @@
 # Trace integrity comparison
 
-`tools.trace_integrity` compares exactly two operator-selected, newline-delimited
+`jjamtong.tools.trace_integrity` compares exactly two operator-selected, newline-delimited
 `logging-otlp` ResourceSpans captures.  It is a read-only local comparison; it
 does not ingest, repair, authenticate provenance, or prove upstream capture
 completeness. `MATCHED_INPUTS` means only that the valid, nonempty supplied
@@ -17,7 +17,7 @@ is an operator declaration, not authentication. Tenant, source, snapshot, and
 window must be identical; unknown or malformed provenance is never successful.
 
 ```sh
-python3 -m tools.trace_integrity \
+python3 -m jjamtong.tools.trace_integrity \
   --original original.jsonl --candidate reacquired.jsonl \
   --original-descriptor original-descriptor.json \
   --candidate-descriptor candidate-descriptor.json \
@@ -28,7 +28,7 @@ The optional `--trace-id` creates a `trace-integrity-v2` report for one exact
 lowercase, nonzero 32-hexadecimal Trace ID:
 
 ```sh
-python3 -m tools.trace_integrity \
+python3 -m jjamtong.tools.trace_integrity \
   --original original.jsonl --candidate reacquired.jsonl \
   --original-descriptor original-descriptor.json \
   --candidate-descriptor candidate-descriptor.json \

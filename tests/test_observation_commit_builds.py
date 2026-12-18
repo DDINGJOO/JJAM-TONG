@@ -1,7 +1,7 @@
 """#7 Keep each trace commit paired with its selected build."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationCommitBuildsTest(unittest.TestCase):

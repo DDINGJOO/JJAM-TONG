@@ -67,13 +67,13 @@ SRE(사이트 신뢰성 엔지니어)가 API 또는 메서드에서 과거 Trace
 주요 회귀 검증은 다음과 같다. 독립 검증 에이전트가 각 종료 코드 0을 확인했고, 최종 보존 검사와 함께 실행 장부에 기록했다.
 
 ```sh
-python3 -m unittest tools.trace_integrity.test_compare tools.service_analysis.test_trace_integrity tools.service_analysis.test_trace_integrity_edges tools.service_analysis.test_live -v
-python3 -m unittest tools.service_analysis.test_sbom_queries -v
-node tools/evidence_web/test_service_presentation.cjs
-node tools/evidence_web/test_trace_integrity_contract.cjs
-node tools/evidence_web/test_trace_integrity_state.cjs
-node tools/evidence_web/test_sbom_state.cjs
-node --check tools/evidence_web/static/service.js
+python3 -m unittest jjamtong.tools.trace_integrity.test_compare jjamtong.tools.service_analysis.test_trace_integrity jjamtong.tools.service_analysis.test_trace_integrity_edges jjamtong.tools.service_analysis.test_live -v
+python3 -m unittest jjamtong.tools.service_analysis.test_sbom_queries -v
+node jjamtong/tools/evidence_web/test_service_presentation.cjs
+node jjamtong/tools/evidence_web/test_trace_integrity_contract.cjs
+node jjamtong/tools/evidence_web/test_trace_integrity_state.cjs
+node jjamtong/tools/evidence_web/test_sbom_state.cjs
+node --check jjamtong/tools/evidence_web/static/service.js
 git diff --check
 ```
 

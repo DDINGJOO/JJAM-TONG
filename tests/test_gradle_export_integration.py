@@ -12,11 +12,11 @@ import unittest
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-from tools.evidence_web.server import WorkspaceServer
-from tools.service_analysis.live import LiveSourceWorkspace
+from jjamtong.tools.evidence_web.server import WorkspaceServer
+from jjamtong.tools.service_analysis.live import LiveSourceWorkspace
 
 REPO = Path(__file__).resolve().parents[1]
-EXPORTER = REPO / "tools/build_inventory/export_gradle_source_evidence.init.gradle"
+EXPORTER = REPO / "jjamtong/tools/build_inventory/export_gradle_source_evidence.init.gradle"
 GRADLE = os.environ.get("JJAMTONG_TEST_GRADLE") or shutil.which("gradle")
 JAVA_HOME = os.environ.get("JJAMTONG_TEST_JAVA_HOME") or os.environ.get("JAVA_HOME")
 PRODUCER_TASK = ":jjamtongExportSourceEvidence"
@@ -126,7 +126,7 @@ def produce(root, spec_json, parent, *, variant="release"):
 
 def collect(root, evidence, output):
     run(
-        sys.executable, "-B", "-m", "tools.project_analysis", "collect-gradle",
+        sys.executable, "-B", "-m", "jjamtong.tools.project_analysis", "collect-gradle",
         "--gradle-evidence", str(evidence), "--checkout", str(root), "--java-home", JAVA_HOME,
         "--tenant", "gradle-ci-fixture", "--run-id", root.name + "-current", "--output", str(output),
         timeout=180,

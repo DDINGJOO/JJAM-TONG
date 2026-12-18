@@ -12,25 +12,25 @@
 python3 -m venv .local/evidence-store-venv
 .local/evidence-store-venv/bin/pip install -r experiments/storage_lab/requirements.txt
 export PYTHON=.local/evidence-store-venv/bin/python
-docker compose -f tools/evidence_store/compose.yaml up -d --wait
+docker compose -f jjamtong/platform/evidence/compose.yaml up -d --wait
 export JJAMTONG_EVIDENCE_DSN='postgresql://evidence:synthetic-local-only@127.0.0.1:29632/evidence'
-"$PYTHON" -m tools.evidence_store init
-"$PYTHON" -m tools.evidence_store publish --tenant local-team --index "$INDEX_JSON"
-"$PYTHON" -m tools.evidence_store graph \
+"$PYTHON" -m jjamtong.platform.evidence init
+"$PYTHON" -m jjamtong.platform.evidence publish --tenant local-team --index "$INDEX_JSON"
+"$PYTHON" -m jjamtong.platform.evidence graph \
   --tenant local-team --run-id "$ANALYSIS_RUN_ID" --index-sha256 "$INDEX_SHA256" \
   --analyzer wala --root "$MODULE" "$CLASS" "$METHOD" "$JVM_DESCRIPTOR" \
   --depth 4 --nodes 200 --edges 500
-"$PYTHON" -m tools.evidence_store trace \
+"$PYTHON" -m jjamtong.platform.evidence trace \
   --tenant local-team --run-id "$ANALYSIS_RUN_ID" --index-sha256 "$INDEX_SHA256" \
   --log "$OTLP_LOG" --trace-id "$TRACE_ID" --telemetry-config "$TELEMETRY_CONFIG_SHA256"
-"$PYTHON" -m unittest tools.evidence_store.test_contracts tools.evidence_store.test_postgres \
-  tools.method_evidence.test_evidence -v
-docker compose -f tools/evidence_store/compose.yaml down
+"$PYTHON" -m unittest jjamtong.platform.evidence.test_contracts jjamtong.platform.evidence.test_postgres \
+  jjamtong.tools.method_evidence.test_evidence -v
+docker compose -f jjamtong/platform/evidence/compose.yaml down
 ```
 
 `INDEX_JSON`은 [기존 색인 생성 명령](../../tools/method_evidence/README.md)에서 받은 파일이다. `analysisRunId`와 `indexSha256`도 그 파일에서 가져온다. `--root`에는 모듈·클래스·이름·JVM descriptor 네 값을 모두 지정한다. descriptor는 인수·반환 타입을 포함한 메서드 식별자다. 이름은 같지만 인수 형식이 다른 메서드(overload)는 자동으로 선택하지 않는다. `-`로 시작하는 이름은 현재 CLI에서 지원하지 않는다.
 
-Compose는 루프백 주소의 포트 29632에만 연결하며 CPU 1개·메모리 1 GiB로 제한한다. 예제 비밀번호는 합성 로컬 전용이다. `down`은 컨테이너·네트워크를 정리하고 데이터 볼륨을 보존한다. 기존 다른 Compose 프로젝트는 변경하지 않는다. DSN은 연결 정보를 담은 문자열이며 환경 변수로 읽는다. `tools.evidence_store` 하위 명령은 성공하면 JSON을 출력하고, 실패하면 종료 코드가 0이 아니다.
+Compose는 루프백 주소의 포트 29632에만 연결하며 CPU 1개·메모리 1 GiB로 제한한다. 예제 비밀번호는 합성 로컬 전용이다. `down`은 컨테이너·네트워크를 정리하고 데이터 볼륨을 보존한다. 기존 다른 Compose 프로젝트는 변경하지 않는다. DSN은 연결 정보를 담은 문자열이며 환경 변수로 읽는다. `jjamtong.platform.evidence` 하위 명령은 성공하면 JSON을 출력하고, 실패하면 종료 코드가 0이 아니다.
 
 ## 저장과 조회 계약
 

@@ -2,7 +2,7 @@ from dataclasses import replace
 import unittest
 
 from tests.test_dependency_cut_sibling_deployments import digest, grant, sibling_sample
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     Request, ServiceOutcome, query_dependency_cut_sibling_deployments, query_dependency_cut_sibling_requests,
 )
 

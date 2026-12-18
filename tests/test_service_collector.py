@@ -22,7 +22,7 @@ class Api { @GetMapping("/items") public String get(int n) { if (n > 0 && "secre
   abstract static class AbstractThing { abstract void missing(); }
 }''')
             output = Path(temp) / 'out.json'
-            result = subprocess.run(['python3', '-m', 'tools.service_analysis.collect', '--source', str(root), '--output', str(output), '--java-home', str(JAVA)], cwd=ROOT, text=True, capture_output=True)
+            result = subprocess.run(['python3', '-m', 'jjamtong.tools.service_analysis.collect', '--source', str(root), '--output', str(output), '--java-home', str(JAVA)], cwd=ROOT, text=True, capture_output=True)
             self.assertEqual(0, result.returncode, result.stderr)
             data = json.loads(output.read_text())
             self.assertEqual('jjamtong.service-source.v1', data['schema'])

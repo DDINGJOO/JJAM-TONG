@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.test_store_audit_outbox import audit_outbox_sample
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 def pair_manifest_sample(previous):
@@ -86,7 +86,7 @@ class PairManifestTest(unittest.TestCase):
 
     def test_write_failure_and_retry(self):
         before = self.main.read_bytes()
-        with patch("tools.evidence_web.flow_store.os.write", side_effect=OSError):
+        with patch("jjamtong.tools.evidence_web.flow_store.os.write", side_effect=OSError):
             self.assertEqual(self.save()["reason"], "write_error")
         self.assertFalse(self.index.exists())
         saved = self.save()

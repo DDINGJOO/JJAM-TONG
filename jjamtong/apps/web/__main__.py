@@ -6,15 +6,15 @@ from pathlib import Path
 
 import psycopg
 
-from tools.evidence_store.postgres import PostgresEvidenceStore
-from tools.evidence_store.read_connections import ReadConnections
-from tools.evidence_store.streaming import StreamingReader
-from tools.method_evidence.evidence import HEX64, IDENTIFIER, read_otlp, valid_id
-from tools.trace_ingest import TraceIngest
-from tools.evidence_web.accounts import Accounts
-from tools.evidence_web.failover import FailoverReader
-from tools.evidence_web.server import MAX_CONCURRENT_REQUESTS, WorkspaceServer
-from tools.evidence_web.service import EvidenceWorkspace
+from jjamtong.platform.evidence.postgres import PostgresEvidenceStore
+from jjamtong.platform.evidence.read_connections import ReadConnections
+from jjamtong.platform.evidence.streaming import StreamingReader
+from jjamtong.tools.method_evidence.evidence import HEX64, IDENTIFIER, read_otlp, valid_id
+from jjamtong.collectors.trace_ingest import TraceIngest
+from jjamtong.tools.evidence_web.accounts import Accounts
+from jjamtong.tools.evidence_web.failover import FailoverReader
+from jjamtong.tools.evidence_web.server import MAX_CONCURRENT_REQUESTS, WorkspaceServer
+from jjamtong.tools.evidence_web.service import EvidenceWorkspace
 
 
 def main():

@@ -1,7 +1,7 @@
 """#7. An optional artifact digest binds both sides of a run comparison."""
 import unittest
 
-from tools.evidence_web.observation_evidence import compare_analysis_runs
+from jjamtong.tools.evidence_web.observation_evidence import compare_analysis_runs
 
 
 class ObservationDeltaDigestTest(unittest.TestCase):

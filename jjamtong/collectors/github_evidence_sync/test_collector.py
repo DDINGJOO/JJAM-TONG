@@ -12,9 +12,9 @@ import unittest
 import warnings
 import zipfile
 
-from tools.github_evidence_sync.collector import Collector, GitHubTransport, ImportError, SourceConfig
-from tools.github_evidence_sync.contract import CONTRACT
-from tools.method_evidence.evidence import digest
+from jjamtong.collectors.github_evidence_sync.collector import Collector, GitHubTransport, ImportError, SourceConfig
+from jjamtong.collectors.github_evidence_sync.contract import CONTRACT
+from jjamtong.tools.method_evidence.evidence import digest
 
 
 REPOSITORY = "owner/repository"
@@ -328,7 +328,7 @@ class CollectorTests(unittest.TestCase):
         root = str(Path(__file__).resolve().parents[3])
         with tempfile.TemporaryDirectory() as directory:
             environment = dict(os.environ, PYTHONPATH=root)
-            result = subprocess.run([sys.executable, "-m", "tools.github_evidence_sync", "--help"], cwd=directory,
+            result = subprocess.run([sys.executable, "-m", "jjamtong.collectors.github_evidence_sync", "--help"], cwd=directory,
                                     env=environment, text=True, capture_output=True, check=False)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertNotIn(".local/github-sync/contract.json", Path(__file__).with_name("__main__.py").read_text())

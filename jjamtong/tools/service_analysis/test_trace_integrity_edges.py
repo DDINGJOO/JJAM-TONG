@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.evidence_store.contracts import VersionMismatch
+from jjamtong.platform.evidence.contracts import VersionMismatch
 from . import test_trace_integrity as fixtures
 from . import test_runtime
 from .live import LiveSourceWorkspace, publish_workspace

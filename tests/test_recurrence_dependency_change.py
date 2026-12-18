@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_shared_service_recurrence import recurrence_sample
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     AssetUse, DependencyCall, Request, query_recurrence_dependency_change, query_shared_service_recurrence,
 )
 

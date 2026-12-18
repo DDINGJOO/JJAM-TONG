@@ -46,7 +46,7 @@ cp .local/service-page/logs.json .local/service-publication/generation-a/logs.js
 cp .local/service-page/sbom.normalized.json .local/service-publication/generation-a/sbom.normalized.json
 python3 - <<'PY'
 from pathlib import Path
-from tools.service_analysis.live import SCHEMA_V2, publish_workspace
+from jjamtong.tools.service_analysis.live import SCHEMA_V2, publish_workspace
 
 base = Path(".local/service-publication")
 inputs = base / "generation-a"
@@ -67,7 +67,7 @@ PY
 서버는 다음처럼 포인터만 받는다.
 
 ```sh
-.local/storage-lab/venv/bin/python -m tools.service_analysis \
+.local/storage-lab/venv/bin/python -m jjamtong.tools.service_analysis \
   --workspace-pointer .local/service-publication/workspace.json \
   --port 28756
 ```

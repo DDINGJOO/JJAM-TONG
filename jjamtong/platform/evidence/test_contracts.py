@@ -3,7 +3,7 @@ import copy
 import json
 import unittest
 
-from tools.method_evidence.evidence import digest, method_key
+from jjamtong.tools.method_evidence.evidence import digest, method_key
 from .contracts import (EvidenceReader, GraphRequest, GraphResult, SnapshotRef,
                         VersionMismatch, prepare)
 

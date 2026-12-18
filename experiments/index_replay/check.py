@@ -6,8 +6,8 @@ from dataclasses import replace
 import json
 from pathlib import Path
 
-from tools.method_evidence.evidence import build_identity
-from tools.evidence_store.contracts import (
+from jjamtong.tools.method_evidence.evidence import build_identity
+from jjamtong.platform.evidence.contracts import (
     EvidenceReader, GraphRequest, GraphResult, SnapshotRef, VersionMismatch, prepare,
     symbol, symbol_json,
 )

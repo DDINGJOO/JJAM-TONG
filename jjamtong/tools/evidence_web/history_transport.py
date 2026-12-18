@@ -11,10 +11,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import unquote_to_bytes
 
-from tools.service_analysis.catalog import CatalogSnapshot
-from tools.service_analysis.history import AnalysisSnapshot, HistorySnapshot, ServiceHistoryReader
-from tools.service_analysis.history_public import PROFILE, PublicHistoryReader
-from tools.service_analysis.history_http import HistoryHttpBoundary, HostLocalScope
+from jjamtong.tools.service_analysis.catalog import CatalogSnapshot
+from jjamtong.tools.service_analysis.history import AnalysisSnapshot, HistorySnapshot, ServiceHistoryReader
+from jjamtong.tools.service_analysis.history_public import PROFILE, PublicHistoryReader
+from jjamtong.tools.service_analysis.history_http import HistoryHttpBoundary, HostLocalScope
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 _SHA = re.compile(r"^[0-9a-f]{64}$")

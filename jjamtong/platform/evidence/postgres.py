@@ -8,7 +8,7 @@ from psycopg.types.json import Jsonb
 
 from .contracts import (EvidenceTimeout, GraphResult, SnapshotConflict, SnapshotRef, VersionMismatch,
                         identifier, prepare, symbol_json)
-from tools.method_evidence.evidence import validate_index
+from jjamtong.tools.method_evidence.evidence import validate_index
 
 PREFIX = "jjamtong_evidence_v1."
 

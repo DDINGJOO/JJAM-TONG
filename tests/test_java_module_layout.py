@@ -8,42 +8,39 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULES = {
-    "libraries/evidence-contract-java": "jjamtong/sdk/java/evidence-contract",
-    "libraries/otel-context-java": "jjamtong/sdk/java/otel-context",
-    "tools/java-call-analysis": "jjamtong/analyzers/java",
-    "jjamtong/tools/java-call-analysis": "jjamtong/analyzers/java",
-}
+ANALYZER = ROOT / "jjamtong/analyzers/java"
+SDK = ROOT / "jjamtong/sdk/java"
 
 
 class JavaModuleLayoutTest(unittest.TestCase):
-    def test_legacy_commands(self):
-        for legacy in MODULES:
-            scripts = ["analyze.py", "verify.py"] if legacy.endswith("java-call-analysis") else ["build.py"]
-            for script in scripts:
-                with self.subTest(path=legacy, script=script):
+    def test_product_commands_from_outside_the_repository(self):
+        with TemporaryDirectory() as directory:
+            for script in (SDK / "evidence-contract/build.py", SDK / "otel-context/build.py",
+                           ANALYZER / "analyze.py", ANALYZER / "verify.py"):
+                with self.subTest(script=script):
                     help_text = subprocess.check_output(
-                        [sys.executable, ROOT / legacy / script, "--help"], cwd=ROOT / "tests", text=True
+                        [sys.executable, script, "--help"], cwd=directory, text=True
                     )
                     self.assertIn("--java-home", help_text)
 
-    def test_compatibility_paths_share_one_source_and_build_tree(self):
-        for legacy, current in MODULES.items():
-            with self.subTest(module=current):
-                self.assertFalse((ROOT / current).is_symlink())
-                self.assertTrue((ROOT / current).samefile(ROOT / legacy))
-                self.assertTrue((ROOT / current / "src/main/java").is_dir())
-                self.assertTrue((ROOT / current / "build.py").is_file())
+    def test_java_sources_and_build_scripts_live_in_product_modules(self):
+        for module in (SDK / "evidence-contract", SDK / "otel-context", ANALYZER):
+            with self.subTest(module=module):
+                self.assertFalse(module.is_symlink())
+                self.assertTrue(any((module / "src/main/java").rglob("*.java")))
+                self.assertTrue((module / "build.py").is_file())
+        for alias in ("libraries/evidence-contract-java", "libraries/otel-context-java",
+                      "tools/java-call-analysis", "jjamtong/tools/java-call-analysis"):
+            self.assertFalse((ROOT / alias).exists() or (ROOT / alias).is_symlink(), alias)
 
     def test_analyzer_build_mounts_repository_and_targets_product_pom(self):
-        for entry in ("tools/java-call-analysis", "jjamtong/analyzers/java"):
-            build = runpy.run_path(str(ROOT / entry / "build.py"))
-            with self.subTest(entry=entry), patch.object(subprocess, "run", side_effect=StopIteration) as run:
-                with self.assertRaises(StopIteration):
-                    build["main"]()
-                command = run.call_args.args[0]
-                self.assertEqual(f"{ROOT}:/workspace", command[command.index("-v") + 1])
-                self.assertEqual("jjamtong/analyzers/java/pom.xml", command[command.index("-f") + 1])
+        build = runpy.run_path(str(ANALYZER / "build.py"))
+        with patch.object(subprocess, "run", side_effect=StopIteration) as run:
+            with self.assertRaises(StopIteration):
+                build["main"]()
+            command = run.call_args.args[0]
+            self.assertEqual(f"{ROOT}:/workspace", command[command.index("-v") + 1])
+            self.assertEqual("jjamtong/analyzers/java/pom.xml", command[command.index("-f") + 1])
 
     def test_pinned_analyzer_baselines_before_and_after_move(self):
         from experiments.analysis_memory import run

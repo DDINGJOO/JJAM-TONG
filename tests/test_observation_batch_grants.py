@@ -1,7 +1,7 @@
 """#7 Only granted method runs participate in batch trace lookup."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationBatchGrantsTest(unittest.TestCase):

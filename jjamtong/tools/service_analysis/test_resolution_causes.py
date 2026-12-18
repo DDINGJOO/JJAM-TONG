@@ -22,7 +22,7 @@ JAVA_HOME = Path(os.environ.get("JJAMTONG_TEST_JAVA_HOME", "/Library/Java/JavaVi
 class ResolutionCauseTests(unittest.TestCase):
     def collect(self, root, output, *extra):
         run = subprocess.run(
-            [sys.executable, "-m", "tools.service_analysis.collect",
+            [sys.executable, "-m", "jjamtong.tools.service_analysis.collect",
              "--source", str(root), "--output", str(output), "--java-home", str(JAVA_HOME), *extra],
             cwd=REPO, text=True, capture_output=True, timeout=80,
         )
@@ -132,7 +132,7 @@ class Calls {
                     with jar.open("wb") as handle:
                         handle.truncate(32 * 1024 * 1024 + 1)
                 run = subprocess.run(
-                    [sys.executable, "-m", "tools.service_analysis.collect",
+                    [sys.executable, "-m", "jjamtong.tools.service_analysis.collect",
                      "--source", str(root), "--output", str(output), "--java-home", str(JAVA_HOME),
                      "--classpath-jar", str(jar)],
                     cwd=REPO, text=True, capture_output=True, timeout=20,

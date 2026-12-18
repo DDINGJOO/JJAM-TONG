@@ -2,7 +2,7 @@ from dataclasses import replace
 import unittest
 
 from tests.test_cut_successor_event_recurrence import digest, recurrence_inputs
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     EventCollectionWindow, query_cut_successor_event_intervals, query_cut_successor_event_recurrence,
 )
 

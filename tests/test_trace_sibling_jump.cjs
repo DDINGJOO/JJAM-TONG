@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { traceParents, traceChildren, traceSiblings } = require('../tools/evidence_web/static/app.js');
+const { traceParents, traceChildren, traceSiblings } = require('../jjamtong/tools/evidence_web/static/app.js');
 const build = { repository: 'sample', revision: 'abc', module: 'checkout', build: 'b', artifactSha256: 'jar' };
 const selection = { ready: true, ref: { run_id: 'r', index_sha256: 'i' }, traceId: 'one', build };
 const span = (spanId, parentSpanId) => ({ traceId: 'one', spanId, parentSpanId });

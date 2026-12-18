@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from tests.test_audit_org_progress import _scope
 from tests.test_audit_successor_link import _batch
-from tools.evidence_web.flow_store import FlowStore, _audit_batch_bytes
+from jjamtong.tools.evidence_web.flow_store import FlowStore, _audit_batch_bytes
 
 
 def _transition(scope, pin, successor):

@@ -3,7 +3,7 @@ from functools import partial
 import json
 import re
 
-from tools.evidence_store.contracts import identifier
+from jjamtong.platform.evidence.contracts import identifier
 from .evidence_inputs import _no_duplicates
 from .runtime import MAX_CONFIG_BYTES, SourceRuntimeWorkspace
 

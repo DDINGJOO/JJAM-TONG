@@ -14,8 +14,8 @@ import shutil
 import subprocess
 import tempfile
 
-from tools.evidence_store.contracts import prepare
-from tools.method_evidence.evidence import MAX_BYTES, create_index
+from jjamtong.platform.evidence.contracts import prepare
+from jjamtong.tools.method_evidence.evidence import MAX_BYTES, create_index
 
 PLATFORM = Path(__file__).resolve().parents[1]
 SCHEMA = "jjamtong.github-method-evidence.v1"
@@ -92,7 +92,7 @@ def produce(target, java_home, output, context):
     if manifest.get("sourceState") != "clean" or manifest.get("revision") != context.revision:
         raise ValueError("Fixture build differs from the clean source revision")
     analysis_path = built / "methods.json"
-    subprocess.run([os.sys.executable, str(PLATFORM / "tools/java-call-analysis/analyze.py"),
+    subprocess.run([os.sys.executable, str(PLATFORM / "analyzers/java/analyze.py"),
                     "--java-home", str(java_home), "--source-root", str(built / "sources"),
                     "--artifact", str(built / "method-fixture.jar"), "--module", "method-fixture",
                     "--metadata", str(manifest_path), "--output", str(analysis_path)],

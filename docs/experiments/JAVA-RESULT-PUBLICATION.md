@@ -17,9 +17,9 @@
 큰 첫 항목 뒤에 의도적으로 실패하는 항목을 둔 입력에서는, 바이트 제한이 다음 항목을 읽기 전에 직렬화를 중단하는지 확인한다. 이는 전체 결과를 다 만든 뒤 크기만 검사하는 구현을 구별한다. 기본 10 MiB에 정확히 맞는 결과의 성공과 1바이트 초과 거부도 실제 파일로 검사했다.
 
 ```sh
-python3 tools/java-call-analysis/build.py
-python3 tools/java-call-analysis/verify.py --java-home /path/to/jdk17
-python3 tools/java-call-analysis/verify.py --java-home /path/to/jdk21
+python3 jjamtong/analyzers/java/build.py
+python3 jjamtong/analyzers/java/verify.py --java-home /path/to/jdk17
+python3 jjamtong/analyzers/java/verify.py --java-home /path/to/jdk21
 ```
 
 새 발행 검사 34개와 기존 호출·Boot 입력·소스 위치 오라클을 JDK 17과 21에서 각각 실행해 통과했다. 기존 재사용·메서드·저장·수집 경로의 회귀 검사 46개도 통과했다. Maven 빌드 성공과 오라클 실행은 별개로 판정했다. [공개 JSON](java-result-publication-results.json)에 실행 결과와 소스 해시를 기록한다.

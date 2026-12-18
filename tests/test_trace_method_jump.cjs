@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { traceMethod } = require('../tools/evidence_web/static/app.js');
+const { traceMethod } = require('../jjamtong/tools/evidence_web/static/app.js');
 
 const build = { repository: 'demo', revision: 'v1', build: 'a', module: 'inventory', artifactSha256: 'a'.repeat(64) };
 const ref = { run_id: 'analysis', index_sha256: 'b'.repeat(64) };

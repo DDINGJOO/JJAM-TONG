@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {requestTeams} = require('../tools/evidence_web/static/unified.js');
+const {requestTeams} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const a = 'a'.repeat(64), b = 'b'.repeat(64);
 const request = {occurredAt:9,collectedAt:10,buildSha256:a,referenceSha256:b,sourceSha256:a};
 const pins = {origin:'synthetic',knownAt:12,usage:'unknown',propagation:'unknown',

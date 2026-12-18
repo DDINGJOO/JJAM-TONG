@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_downstream_shared_users import shared_sample
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     ChangeRequestOutcome, Request, query_downstream_shared_users, query_shared_user_outcomes,
 )
 

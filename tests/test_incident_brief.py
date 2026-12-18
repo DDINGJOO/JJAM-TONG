@@ -1,7 +1,7 @@
 """Synthetic handoff of a shared asset and a late report."""
 import unittest
 
-from tools.evidence_web.agent_evidence import incident_brief
+from jjamtong.tools.evidence_web.agent_evidence import incident_brief
 
 
 class IncidentBriefTest(unittest.TestCase):

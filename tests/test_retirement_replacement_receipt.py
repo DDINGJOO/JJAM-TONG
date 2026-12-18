@@ -11,7 +11,7 @@ from tests.test_audit_retirement_restore import _prepare
 from tests.test_audit_successor_link import _batch
 from tests.test_retirement_manifest_downgrade import _indexed_pin
 from tests.test_retirement_source_quarantine import _addition
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 def _receipt(pin, items):

@@ -1,7 +1,7 @@
 """#7. A trace window must retain earlier static evidence."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationSinceTest(unittest.TestCase):

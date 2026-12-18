@@ -5,8 +5,8 @@ import json
 import unittest
 
 from experiments.index_replay.check import Replay
-from tools.evidence_store.contracts import GraphRequest, symbol
-from tools.evidence_store.test_contracts import method, reference, rehash, sample
+from jjamtong.platform.evidence.contracts import GraphRequest, symbol
+from jjamtong.platform.evidence.test_contracts import method, reference, rehash, sample
 
 from .oracle import verify
 

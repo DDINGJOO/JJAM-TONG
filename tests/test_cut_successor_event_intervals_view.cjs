@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {recurrenceText, intervalDetails} = require('../tools/evidence_web/static/unified.js');
+const {recurrenceText, intervalDetails} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const id = n => String(n).repeat(64);
 const event = {sourceSha256:id(1),referenceSha256:id(2),typeSha256:id(3),classifiedAt:21};
 const next = {...event,sourceSha256:id(4),referenceSha256:id(5)};

@@ -9,7 +9,7 @@ import psycopg
 from .postgres import PostgresEvidenceStore
 from .streaming import ReplicaNotReady, StreamingReader
 from .test_contracts import reference, request, sample
-from tools.evidence_web.service import EvidenceWorkspace
+from jjamtong.tools.evidence_web.service import EvidenceWorkspace
 
 
 class StreamingReaderTests(unittest.TestCase):
@@ -61,14 +61,14 @@ class StreamingReaderTests(unittest.TestCase):
     def test_pause_is_not_missing_history_and_a_later_read_can_recover(self):
         rows = self.follower.execute.return_value.fetchone
         rows.return_value = (*self.ready[:-1], False)
-        with patch("tools.evidence_store.streaming.time") as clock:
+        with patch("jjamtong.platform.evidence.streaming.time") as clock:
             clock.monotonic.side_effect = [1, 1.5]
             with self.assertRaises(ReplicaNotReady):
                 EvidenceWorkspace(self.reader, "team-a").snapshots({})
         self.follower.rollback.assert_not_called()
         self.upstream.execute.return_value.fetchone.return_value = (False, *self.identity, "0/5000000")
         rows.side_effect = [(*self.ready[:-1], None), self.ready]
-        with patch("tools.evidence_store.streaming.time.sleep") as sleep:
+        with patch("jjamtong.platform.evidence.streaming.time.sleep") as sleep:
             with self.reader._connect() as conn:
                 self.assertIs(conn, self.follower)
                 self.assertEqual(("0/5000000",), conn.execute.call_args.args[1])
@@ -78,7 +78,7 @@ class StreamingReaderTests(unittest.TestCase):
         self.assertEqual(2, self.replica._connect.call_count)
 
     def test_confirmation_arriving_after_the_budget_is_rejected(self):
-        with patch("tools.evidence_store.streaming.time") as clock:
+        with patch("jjamtong.platform.evidence.streaming.time") as clock:
             clock.monotonic.side_effect = [0, 0.501]
             with self.assertRaises(ReplicaNotReady):
                 self.reader.load(reference(sample()))

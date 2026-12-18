@@ -1,7 +1,7 @@
 """#7 Analysis availability is independent of trace and collection labels."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationCutoffTest(unittest.TestCase):

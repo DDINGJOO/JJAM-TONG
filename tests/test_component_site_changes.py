@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_component_caller_sites import site_sample
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     SiteChange, SyntheticChangeManifest, query_component_caller_sites, query_component_site_changes,
 )
 

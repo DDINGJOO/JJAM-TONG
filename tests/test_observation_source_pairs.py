@@ -1,7 +1,7 @@
 """#7 Select synthetic analysis sources and target times as exact pairs."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationSourcePairsTest(unittest.TestCase):

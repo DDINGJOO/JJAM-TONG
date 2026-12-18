@@ -4,8 +4,8 @@ import json
 import unittest
 
 import test_flow_join
-from tools.evidence_web.flow_join import join_history
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_join import join_history
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 class HistoryJoinTest(unittest.TestCase):

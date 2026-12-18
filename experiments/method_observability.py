@@ -20,7 +20,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.method_evidence.evidence import (RESOURCE_KEYS, digest, file_digest, load_index,
+from jjamtong.tools.method_evidence.evidence import (RESOURCE_KEYS, digest, file_digest, load_index,
                                              query, read_otlp)
 
 AGENT_SHA = "e43a270df53c6f423e0ab157be9c27ccc01d5dc3232e162fe54777573db2f149"
@@ -205,7 +205,7 @@ def execute_case(case, args, oracle):
               "executionReused": cached is not None,
               "evidenceFilesSha256": {name: file_digest(directory / name) for name in ("stdout.jsonl", "telemetry.log")},
               "validatorSha256": digest({"runner": file_digest(__file__),
-                                         "contract": file_digest(ROOT / "tools/method_evidence/evidence.py")}),
+                                         "contract": file_digest(ROOT / "jjamtong/tools/method_evidence/evidence.py")}),
               "metrics": metrics, "rawTelemetryBytes": (directory / "telemetry.log").stat().st_size,
               "parsedSpanCount": len(collection["spans"])}
     if performance:

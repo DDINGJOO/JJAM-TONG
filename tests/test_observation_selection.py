@@ -1,7 +1,7 @@
 """#7 BDD-VER-002. A version label cannot select a build or a method."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationSelectionTest(unittest.TestCase):

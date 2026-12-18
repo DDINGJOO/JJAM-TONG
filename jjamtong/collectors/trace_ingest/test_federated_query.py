@@ -1,7 +1,7 @@
 """Contract tests for bounded trace detail used by service federation."""
 import unittest
 
-from tools.evidence_store.contracts import SnapshotRef
+from jjamtong.platform.evidence.contracts import SnapshotRef
 from .ingest import TraceIngest
 
 

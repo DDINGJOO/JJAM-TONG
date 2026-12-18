@@ -1,7 +1,7 @@
 # 서비스 이력 읽기 조회 계약 v1 초안
 
 상태: **#162의 로컬 reader·#168/#170의 Python 조회 경계와 #171의 로컬 HTTP 구현 + 후속 endpoint 제안**. 이 문서는
-`/api/service/*`의 현재 API를 확장하거나 대체하지 않는다. `tools.service_analysis.history`는
+`/api/service/*`의 현재 API를 확장하거나 대체하지 않는다. `jjamtong.tools.service_analysis.history`는
 호출자가 고정한 catalog/history/analysis 세 snapshot의 정확한 바이트·SHA-256·테넌트와
 stable ID만 읽는다. `history_http`는 이 reader 위에서 호스트가 주입한 범위와 메모리 내 cursor를
 검사한다. #171은 별도 loopback listener에서 세 GET만 연결한다. 독립 검토와 #174의 제한 상태
@@ -50,7 +50,7 @@ tombstone의 실제 메모리 크기를 측정한 값이 아니다. 이는 프�
 
 ## 로컬 HTTP의 최소 전송 계약
 
-`tools.evidence_web.history_main`은 명시한 manifest의 catalog/history/analysis를 시작 시 한 번
+`jjamtong.tools.evidence_web.history_main`은 명시한 manifest의 catalog/history/analysis를 시작 시 한 번
 고정한다. 기존 PostgreSQL workspace 서버와 별도 프로세스이며 `current`나 최신 브랜치를 조회하지
 않는다. schema는 `jjamtong.local-history-http-manifest.v1`이다. manifest의 필드, 실행 방법과
 호출 예시는 [조회 서버 README](../../jjamtong/tools/evidence_web/README.md#별도-로컬-이력-http-조회)에 둔다.
@@ -115,7 +115,7 @@ collection의 제한도 빌드 목록을 막지 않는다. 이 동작은 조직 
 `manifest_at`에서 확인할 수 있다. 세 원본의 내용이 달라지면 변경한 파일의 SHA-256도 다시 고정해야 한다.
 
 ```sh
-python3 -m tools.evidence_web.history_main --manifest ./chosen.manifest.json --port 28741 --browse
+python3 -m jjamtong.tools.evidence_web.history_main --manifest ./chosen.manifest.json --port 28741 --browse
 ```
 
 단일 운영자가 통제하는 로컬 환경의 합성 데이터로만 실행한다. `--browse`를 지정하면

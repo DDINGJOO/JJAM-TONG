@@ -9,7 +9,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
-from tools.sbom_evidence import import_bytes
+from jjamtong.tools.sbom_evidence import import_bytes
 from . import live as module
 from .live import LiveSourceWorkspace, publish_workspace, SCHEMA, SCHEMA_V2
 from . import test_evidence_inputs
@@ -76,7 +76,7 @@ class LiveV2Test(unittest.TestCase):
         result = self.result(workspace)
         self.assertEqual(('bravo', 'bravo', 'MATCHED'),
                          (result['workspaceGeneration'], result['sbom']['components'][0]['name'], result['logs']['status']))
-        from tools.evidence_web.server import WorkspaceServer
+        from jjamtong.tools.evidence_web.server import WorkspaceServer
         from .__main__ import SERVICE_ROUTES
         with WorkspaceServer(workspace, 0, assets={}, routes=SERVICE_ROUTES) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)

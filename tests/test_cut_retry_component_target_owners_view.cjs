@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {ownerLines} = require('../tools/evidence_web/static/unified.js');
+const {ownerLines} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const id = n=>String(n).repeat(64);
 const target = n=>({observation:'observed',accesses:[{assetSha256:id(1),generationSha256:id(2),
   sourceSha256:id(3),referenceSha256:id(n),startedAt:n,endedAt:n+1}]});

@@ -15,8 +15,8 @@ import subprocess
 import sys
 import time
 
-from tools.evidence_store.contracts import SnapshotRef
-from tools.project_analysis import collect_project, record_build
+from jjamtong.platform.evidence.contracts import SnapshotRef
+from jjamtong.tools.project_analysis import collect_project, record_build
 from experiments.community_capture import Capture
 
 MODULES = ("community-command", "community-projection", "community-query")
@@ -35,7 +35,7 @@ def prepare(state, output, java_home, classpath_jars=(), analysis_id=None):
     project = {"schema": "jjamtong.project-analysis.v1", "sourceRoot": str(source),
                "javaHome": str(java_home), "tenant": "local-community", "label": "Community MSA · local synthetic", "modules": []}
     if classpath_jars:
-        from tools.service_analysis.collect import classpath_inputs
+        from jjamtong.tools.service_analysis.collect import classpath_inputs
         copied = []
         for path, size, digest in classpath_inputs(list(classpath_jars)):
             destination = source / ".local/analysis-dependencies" / (digest + ".jar")
@@ -89,7 +89,7 @@ def start_pages(output):
     for module, page in receipt["pages"].items():
         with socket.socket() as sock: sock.bind(("127.0.0.1", page["port"]))
         with (output / (module + "-ui.log")).open("ab") as log:
-            process = subprocess.Popen([sys.executable, "-m", "tools.service_analysis", "--workspace-pointer", page["workspace"],
+            process = subprocess.Popen([sys.executable, "-m", "jjamtong.tools.service_analysis", "--workspace-pointer", page["workspace"],
                                         "--port", str(page["port"])], stdout=log, stderr=subprocess.STDOUT,
                                        start_new_session=True)
         processes[module] = {"pid": process.pid, "url": page["url"]}
@@ -98,7 +98,7 @@ def start_pages(output):
 
 
 def poll(output, once=False, retained_bytes=None, docker_log_timeout_seconds=None, docker_window_seconds=None):
-    from tools.trace_ingest.ingest import TraceIngest
+    from jjamtong.collectors.trace_ingest.ingest import TraceIngest
     receipt = json.loads((output / "integration.json").read_text())
     state = Path(receipt["state"])
     telemetry = json.loads((state / "telemetry.json").read_text())

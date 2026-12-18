@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const {compareJoinFiles,pairRecord,readPairRecord,bindFlowInputs} =
-  require('../tools/evidence_web/static/unified.js');
+  require('../jjamtong/tools/evidence_web/static/unified.js');
 
 const digest = c => c.repeat(64);
 const request = id => ({traceSha256:digest(id),spanCount:1,startUnixNano:'100',endUnixNano:'110'});

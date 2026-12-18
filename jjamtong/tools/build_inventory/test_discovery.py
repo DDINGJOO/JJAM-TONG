@@ -7,7 +7,7 @@ import tempfile
 from unittest.mock import patch
 import unittest
 
-from tools.build_inventory import discovery
+from jjamtong.tools.build_inventory import discovery
 
 
 class _Reader:

@@ -4,7 +4,7 @@ import unittest
 import threading
 import urllib.request
 
-from tools.sbom_evidence import import_bytes
+from jjamtong.tools.sbom_evidence import import_bytes
 from . import test_evidence_inputs
 
 
@@ -77,7 +77,7 @@ class EvidenceInputsEdgesTest(unittest.TestCase):
         self.assertEqual("BUILD", result["scope"])
 
     def test_deep_json_inputs_return_observable_unresolved_over_http(self):
-        from tools.evidence_web.server import WorkspaceServer
+        from jjamtong.tools.evidence_web.server import WorkspaceServer
         config = self._logs()
         path = self.case.base / "edge-logs.json"
         path.write_text("[" * 2000 + "0" + "]" * 2000)

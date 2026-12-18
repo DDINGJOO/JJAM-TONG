@@ -62,7 +62,7 @@ class LocalOwner {
             for name, source in sources.items():
                 (package / name).write_text(source, encoding="utf-8")
             output = root / "snapshot.json"
-            run = subprocess.run([sys.executable, "-m", "tools.service_analysis.collect",
+            run = subprocess.run([sys.executable, "-m", "jjamtong.tools.service_analysis.collect",
                                   "--source", str(root), "--output", str(output),
                                   "--java-home", str(JAVA_HOME)], cwd=REPO, capture_output=True, text=True, timeout=80)
             self.assertEqual(0, run.returncode, run.stderr[-2000:])

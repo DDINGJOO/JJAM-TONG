@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import Enum
 
-from packages.contracts.evidence import (
+from jjamtong.packages.contracts.evidence import (
     EntityKind,
     EntityRef,
     V1Bridge as V1Bridge,

@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {sharedFailureEvents} = require('../tools/evidence_web/static/unified.js');
+const {sharedFailureEvents} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const hash = c => c.repeat(64);
 const request = {outcome:'failure',occurredAt:6,sourceSha256:hash('a'),referenceSha256:hash('b')};
 const pins = {origin:'synthetic',knownAt:8,generationSha256:hash('c'),selectedPeer:{deploymentSha256:hash('d')}};

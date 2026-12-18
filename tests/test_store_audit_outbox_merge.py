@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.test_store_audit_outbox import audit_outbox_sample
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 class AuditOutboxMergeTest(unittest.TestCase):
@@ -69,7 +69,7 @@ class AuditOutboxMergeTest(unittest.TestCase):
 
     def test_failed_merged_write_preserves_inputs_then_retry(self):
         ready = self.merge()
-        with patch("tools.evidence_web.flow_store.os.write", return_value=1):
+        with patch("jjamtong.tools.evidence_web.flow_store.os.write", return_value=1):
             with self.assertRaises(OSError):
                 self.save("combined", ready["records"])
         self.assertEqual(set(self.root.iterdir()), {path for path, digest in self.pins})

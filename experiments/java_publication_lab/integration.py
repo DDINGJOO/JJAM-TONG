@@ -14,9 +14,9 @@ import time
 
 from experiments.analysis_reuse.run import command, measure
 from experiments.java_publication_lab.probe import ADAPTER, PRODUCER_COMMIT, runtime_dependencies
-from tools.evidence_store.contracts import GraphRequest, SnapshotConflict, SnapshotRef, VersionMismatch, prepare
-from tools.evidence_store.postgres import PostgresEvidenceStore
-from tools.method_evidence.evidence import (RESOURCE_KEYS, create_index, digest, file_digest, load_index,
+from jjamtong.platform.evidence.contracts import GraphRequest, SnapshotConflict, SnapshotRef, VersionMismatch, prepare
+from jjamtong.platform.evidence.postgres import PostgresEvidenceStore
+from jjamtong.tools.method_evidence.evidence import (RESOURCE_KEYS, create_index, digest, file_digest, load_index,
                                             method_key, save_index)
 
 ROOT = Path(__file__).resolve().parents[2]

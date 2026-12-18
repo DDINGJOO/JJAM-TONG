@@ -21,7 +21,7 @@ def collect(source, layout):
     with tempfile.TemporaryDirectory() as directory:
         output = Path(directory) / "snapshot.json"
         run = subprocess.run(
-            [COLLECTOR_PYTHON, "-m", "tools.service_analysis.collect",
+            [COLLECTOR_PYTHON, "-m", "jjamtong.tools.service_analysis.collect",
              "--source", str(source), "--module-layout", str(layout), "--output", str(output),
              "--java-home", str(JAVA_HOME), "--deadline", "40"],
             cwd=REPO, text=True, capture_output=True, timeout=80,

@@ -9,13 +9,13 @@
 기존 [Java 분석 도구](../../analyzers/java/README.md)의 캐시된 JavaParser 의존성과 JDK 21을 사용한다. 조회 서버는 기존 [근거 화면](../evidence_web/README.md)의 Python 환경을 재사용한다. 대상 앱이나 Gradle을 실행하지 않는다.
 
 ```sh
-python3 -m tools.service_analysis.collect \
+python3 -m jjamtong.tools.service_analysis.collect \
   --source /path/to/project \
   --output .local/service-page/private/snapshot.json \
   --java-home /path/to/jdk-21 \
   --label local-service
 
-.local/storage-lab/venv/bin/python -m tools.service_analysis \
+.local/storage-lab/venv/bin/python -m jjamtong.tools.service_analysis \
   --snapshot .local/service-page/private/snapshot.json \
   --port 28742
 ```
@@ -23,7 +23,7 @@ python3 -m tools.service_analysis.collect \
 기본 입력은 소스 AST와 JDK reflection뿐이다. 합성 비교에서만 정확히 지정한 의존성 JAR을 추가할 수 있으며, 자동 탐색·빌드·다운로드는 하지 않는다.
 
 ```sh
-python3 -m tools.service_analysis.collect \
+python3 -m jjamtong.tools.service_analysis.collect \
   --source /path/to/synthetic-project \
   --output .local/service-page/private/with-dependency.json \
   --java-home /path/to/jdk-21 \
@@ -60,7 +60,7 @@ python3 -m tools.service_analysis.collect \
 같은 저장소를 같은 수집 정책으로 분석한 두 스냅샷을 비교한다. `--baseline`에 이전 스냅샷을 지정하면 API의 추가·수정·삭제와 하위 메서드 변경의 정적 영향 후보를 함께 조회한다.
 
 ```sh
-.local/storage-lab/venv/bin/python -m tools.service_analysis \
+.local/storage-lab/venv/bin/python -m jjamtong.tools.service_analysis \
   --snapshot .local/service-page/current.json \
   --baseline .local/service-page/baseline.json \
   --port 28743
@@ -157,7 +157,7 @@ v2는 선택한 HTTP 경로와 핸들러 실행 후보를 구분하는 match와 
 
 [#187](https://github.com/DDINGJOO/JJAM-TONG/issues/187)은 사용자가 선택한 모듈·역할과 불러온 페이지 안에서 업무 API를 먼저 제시한다. runtime-context에서 LINKED로 검증한 모듈에 같은 스냅샷의 업무 API가 있을 때만 첫 선택을 우선한다. 다른 버전, 미설정, 불일치, 관리·내부·미분류 경로만 있는 모듈에는 기존 역할 순서를 적용한다. 이 선택은 해당 경로의 실행을 증명하지 않는다. 원본 조회 순서와 필터를 유지하며 늦게 도착한 연결 응답으로 이미 선택한 상세를 바꾸지 않는다.
 
-2026-12-18에 Chrome에서 390 및 1440픽셀 너비로 합성 자료를 열었다. 같은 API 81개에 서로 다른 모듈 연결을 적용한 뒤 배송 조회 API에서 같은 빌드의 저장 요청과 소스 줄을 확인했다. 이전 계약 응답은 마지막 Trace를 유지하고, 권한 제한은 근거를 노출하지 않으며, 늦은 새로고침은 수동 선택을 덮어쓰지 않았다. tools/evidence_web/test_service_presentation.cjs와 test_method_search_view.cjs에서 모듈 위치·이름, 버전, 권한, 조회 계약의 반례를 검사한다. 실제 사용자 작업 시간과 오선택은 이번 검증에서 측정하지 않았다.
+2026-12-18에 Chrome에서 390 및 1440픽셀 너비로 합성 자료를 열었다. 같은 API 81개에 서로 다른 모듈 연결을 적용한 뒤 배송 조회 API에서 같은 빌드의 저장 요청과 소스 줄을 확인했다. 이전 계약 응답은 마지막 Trace를 유지하고, 권한 제한은 근거를 노출하지 않으며, 늦은 새로고침은 수동 선택을 덮어쓰지 않았다. jjamtong/tools/evidence_web/test_service_presentation.cjs와 test_method_search_view.cjs에서 모듈 위치·이름, 버전, 권한, 조회 계약의 반례를 검사한다. 실제 사용자 작업 시간과 오선택은 이번 검증에서 측정하지 않았다.
 
 ## 수집한 원본과 화면 표시
 
@@ -230,18 +230,18 @@ Trace를 열면 로그만 해당 문맥으로 좁히고 SBOM은 빌드 범위로
 
 ```sh
 .local/storage-lab/venv/bin/python -m unittest \
-  tools.service_analysis.test_workspace \
-  tools.service_analysis.test_collector_contract \
-  tools.service_analysis.test_resolution_causes \
-  tools.service_analysis.test_runtime \
-  tools.service_analysis.test_evidence_inputs \
-  tools.service_analysis.test_evidence_inputs_edges \
-  tools.trace_ingest.test_ingest \
-  tools.evidence_web.test_workspace -v
-node tools/evidence_web/test_graph_view.cjs
-node --test tools/evidence_web/test_method_search_view.cjs
-node --check tools/evidence_web/static/service.js
-node --check tools/evidence_web/static/prototype.js
+  jjamtong.tools.service_analysis.test_workspace \
+  jjamtong.tools.service_analysis.test_collector_contract \
+  jjamtong.tools.service_analysis.test_resolution_causes \
+  jjamtong.tools.service_analysis.test_runtime \
+  jjamtong.tools.service_analysis.test_evidence_inputs \
+  jjamtong.tools.service_analysis.test_evidence_inputs_edges \
+  jjamtong.collectors.trace_ingest.test_ingest \
+  jjamtong.tools.evidence_web.test_workspace -v
+node jjamtong/tools/evidence_web/test_graph_view.cjs
+node --test jjamtong/tools/evidence_web/test_method_search_view.cjs
+node --check jjamtong/tools/evidence_web/static/service.js
+node --check jjamtong/tools/evidence_web/static/prototype.js
 ```
 
 합성 소스의 예상 API·오버로드·private·분기 조건을 수집 결과와 대조하고, 실제 브라우저에서 선택·검색·필터 복원과 데스크톱·모바일 화면을 확인한다. 분석 시간·메모리·수집량을 기록하되 정확도나 기업 환경 지원 규모의 보장으로 쓰지 않는다. 정답 집합을 정한 분석 전략 비교는 [#82](https://github.com/DDINGJOO/JJAM-TONG/issues/82)의 범위다.

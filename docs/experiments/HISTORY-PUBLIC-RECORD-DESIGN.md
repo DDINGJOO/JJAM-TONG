@@ -100,14 +100,14 @@ loopback HTTP consumer까지 확인하되, UI 변경이 없으므로 브라우�
 브라우저 검증한다.
 
 독립 architect/critic 검토가 이 설계를 통과하면 다음 leaf는
-`tools/service_analysis/history.py`, `tools/evidence_web/history_transport.py`, 해당 unit/HTTP
+`jjamtong/tools/service_analysis/history.py`, `jjamtong/tools/evidence_web/history_transport.py`, 해당 unit/HTTP
 consumer 시험, 이 계약 문서의 구현 상태를 소유한다. 그 leaf는 public DTO가 원본을 변형하지
 않고 실제 HTTP에서 조회되는지 증명해야 하며, 새 의존성·조직 인증·인가·UI를 추가하지 않는다.
 
 ## 근거와 한계
 
-- reader의 immutable snapshot/복사 경계: `tools/service_analysis/history.py`.
-- 최소 공개 필드의 시작 전 거절: `tools/evidence_web/history_transport.py`.
+- reader의 immutable snapshot/복사 경계: `jjamtong/tools/service_analysis/history.py`.
+- 최소 공개 필드의 시작 전 거절: `jjamtong/tools/evidence_web/history_transport.py`.
 - 현재 세 GET·cursor·host scope: `docs/contracts/SERVICE-HISTORY-QUERY.md`.
 - 상위 envelope 제안: 같은 계약의 공통 요청·응답 절.
 

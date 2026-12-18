@@ -5,9 +5,9 @@ import json
 from threading import Lock
 import unittest
 
-from tools.evidence_store.test_contracts import rehash, sample
-from tools.evidence_web.preview_store import PreviewStore
-from tools.evidence_web.service import EvidenceWorkspace
+from jjamtong.platform.evidence.test_contracts import rehash, sample
+from jjamtong.tools.evidence_web.preview_store import PreviewStore
+from jjamtong.tools.evidence_web.service import EvidenceWorkspace
 from . import load
 
 

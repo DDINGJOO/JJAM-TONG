@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
-from tools.method_evidence.evidence import HEX64, MAX_BYTES, build_identity, read_otlp, valid_id
+from jjamtong.tools.method_evidence.evidence import HEX64, MAX_BYTES, build_identity, read_otlp, valid_id
 from .preview_store import SnapshotStore
 
 TENANT = "local-captures"

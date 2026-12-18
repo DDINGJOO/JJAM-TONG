@@ -2,7 +2,7 @@ from dataclasses import replace
 import unittest
 
 from tests.test_cut_consumer_successor import digest, successor_inputs
-from tools.evidence_web.flow_join import query_cut_consumer_successor, query_cut_successor_owners
+from jjamtong.tools.evidence_web.flow_join import query_cut_consumer_successor, query_cut_successor_owners
 
 
 def owner_inputs(evidence=None):

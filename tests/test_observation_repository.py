@@ -1,7 +1,7 @@
 """#7 Limit traces and analysis history to the selected repository."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationRepositoryTest(unittest.TestCase):

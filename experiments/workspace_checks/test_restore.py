@@ -5,10 +5,10 @@ import json
 import unittest
 from unittest.mock import MagicMock
 
-from tools.evidence_store.contracts import VersionMismatch
-from tools.evidence_store.test_contracts import sample
-from tools.evidence_web.preview_store import PreviewStore
-from tools.evidence_web.service import EvidenceWorkspace
+from jjamtong.platform.evidence.contracts import VersionMismatch
+from jjamtong.platform.evidence.test_contracts import sample
+from jjamtong.tools.evidence_web.preview_store import PreviewStore
+from jjamtong.tools.evidence_web.service import EvidenceWorkspace
 from . import restore
 
 

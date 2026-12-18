@@ -1,7 +1,7 @@
 """#7. A reused build identifier can refer to different artifacts."""
 import unittest
 
-from tools.evidence_web.observation_evidence import (
+from jjamtong.tools.evidence_web.observation_evidence import (
     compare_observation, lookup_observation, lookup_observations,
 )
 

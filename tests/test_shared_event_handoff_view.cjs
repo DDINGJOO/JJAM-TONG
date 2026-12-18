@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {sharedEventHandoff} = require('../tools/evidence_web/static/unified.js');
+const {sharedEventHandoff} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const hash = c => c.repeat(64);
 const event = {referenceSha256:hash('1'),sourceSha256:hash('2')};
 const pins = {origin:'synthetic',knownAt:19,generationSha256:hash('3'),

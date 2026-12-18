@@ -74,7 +74,7 @@ class Reserve {
                 path.write_text(source, encoding="utf-8")
             output = Path(temp) / "snapshot.json"
             run = subprocess.run(
-                ["python3", "-m", "tools.service_analysis.collect", "--source", str(root),
+                ["python3", "-m", "jjamtong.tools.service_analysis.collect", "--source", str(root),
                  "--output", str(output), "--java-home", str(JAVA_HOME), "--deadline", "40"],
                 cwd=REPO, text=True, capture_output=True, timeout=80,
             )
@@ -146,7 +146,7 @@ class Quotes {
                     source_file.write_text(content, encoding="utf-8")
                     output = Path(temp) / f"snapshot-{offset}.json"
                     run = subprocess.run(
-                        ["python3", "-m", "tools.service_analysis.collect", "--source", str(root),
+                        ["python3", "-m", "jjamtong.tools.service_analysis.collect", "--source", str(root),
                          "--output", str(output), "--java-home", str(JAVA_HOME), "--deadline", "40"],
                         cwd=REPO, text=True, capture_output=True, timeout=80,
                     )
@@ -214,7 +214,7 @@ interface Contract { String query(); }
 class Other { @FakeMapping public void notHttp() { } }
 ''')
             output = Path(temp) / "snapshot.json"
-            run = subprocess.run(["python3", "-m", "tools.service_analysis.collect", "--source", str(root),
+            run = subprocess.run(["python3", "-m", "jjamtong.tools.service_analysis.collect", "--source", str(root),
                                   "--output", str(output), "--java-home", str(JAVA_HOME), "--deadline", "40"],
                                  cwd=REPO, text=True, capture_output=True, timeout=80)
             self.assertEqual(run.returncode, 0, run.stderr[-2000:])
@@ -247,8 +247,8 @@ class Other { @FakeMapping public void notHttp() { } }
             text_block_call = next(c for c in data["calls"] if c["source"] == text_block["id"] and c["expression"] == "helper(…)")
             self.assertIn("<text-block>", text_block_call["conditions"][0]["expression"])
             provenance = data["provenance"]
-            self.assertEqual(provenance["analyzerImplementationSha256"], hashlib.sha256((REPO / "tools/service_analysis/SourceIndex.java").read_bytes()).hexdigest())
-            self.assertEqual(provenance["launcherImplementationSha256"], hashlib.sha256((REPO / "tools/service_analysis/collect.py").read_bytes()).hexdigest())
+            self.assertEqual(provenance["analyzerImplementationSha256"], hashlib.sha256((REPO / "jjamtong/tools/service_analysis/SourceIndex.java").read_bytes()).hexdigest())
+            self.assertEqual(provenance["launcherImplementationSha256"], hashlib.sha256((REPO / "jjamtong/tools/service_analysis/collect.py").read_bytes()).hexdigest())
             self.assertGreater(data["metrics"]["maxRssBytes"], 0)
             calls = data["calls"]
             self.assertTrue(any(c["resolution"] == "EXTERNAL_DECLARATION" for c in calls))
@@ -352,7 +352,7 @@ class PackageScoped {
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(source, encoding="utf-8")
             output = Path(temp) / "snapshot.json"
-            run = subprocess.run(["python3", "-m", "tools.service_analysis.collect", "--source", str(root),
+            run = subprocess.run(["python3", "-m", "jjamtong.tools.service_analysis.collect", "--source", str(root),
                                   "--output", str(output), "--java-home", str(JAVA_HOME), "--deadline", "40"],
                                  cwd=REPO, text=True, capture_output=True, timeout=80)
             self.assertEqual(run.returncode, 0, run.stderr[-2000:])
@@ -373,7 +373,7 @@ class PackageScoped {
             package.mkdir(parents=True)
             (package / "Broken.java").write_text("package example; class Broken { void missing( }")
             output = Path(temp) / "snapshot.json"
-            command = ["python3", "-m", "tools.service_analysis.collect", "--source", str(root),
+            command = ["python3", "-m", "jjamtong.tools.service_analysis.collect", "--source", str(root),
                        "--output", str(output), "--java-home", str(JAVA_HOME)]
             run = subprocess.run(command, cwd=REPO, text=True, capture_output=True, timeout=80)
             self.assertEqual(run.returncode, 0, run.stderr)

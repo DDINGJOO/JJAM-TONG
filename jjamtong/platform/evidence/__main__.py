@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import psycopg
 
-from tools.method_evidence.evidence import MAX_BYTES, read_otlp
+from jjamtong.tools.method_evidence.evidence import MAX_BYTES, read_otlp
 from .contracts import (EvidenceReader, EvidenceTimeout, GraphRequest, SnapshotConflict,
                         SnapshotRef, VersionMismatch)
 from .postgres import PostgresEvidenceStore

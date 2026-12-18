@@ -1,7 +1,7 @@
 """#7 Select trace commits by source when build names repeat."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationTraceSourceCommitsTest(unittest.TestCase):

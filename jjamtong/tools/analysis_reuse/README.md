@@ -3,7 +3,7 @@
 기존 [JavaParser·WALA 분석기](../../analyzers/java/README.md)의 **전체 결과**를 입력이 같은 경우에 재사용하는 로컬 CLI다. 소스나 JAR이 달라지면 전체 분석을 실행한다. 변경된 메서드만 분석하는 기능은 제공하지 않는다.
 
 ```sh
-python3 -m tools.analysis_reuse \
+python3 -m jjamtong.tools.analysis_reuse \
   --tenant local-example --cache /path/to/cache \
   --java-home /path/to/jdk21 \
   --source-root /path/to/src/main/java --artifact /path/to/application.jar \
@@ -25,7 +25,7 @@ python3 -m tools.analysis_reuse \
 캐시 경로는 신뢰할 수 있는 로컬 작업 공간에 둔다. 해시는 손상을 탐지하지만 공격자가 바꾼 결과의 진위를 인증하지 않는다. 조직 라벨은 인증·인가 경계가 아니다. 원격 캐시·다중 조직 운영·보존과 삭제·배포는 별도 구현 대상이다. 기존 GitHub 수집기, Boot 발행 도구, DB와 화면은 이 CLI를 아직 호출하지 않는다.
 
 ```sh
-python3 -m unittest tools.analysis_reuse.test_reuse -v
+python3 -m unittest jjamtong.tools.analysis_reuse.test_reuse -v
 python3 -m experiments.analysis_reuse.run \
   --java-home /path/to/jdk21 --output /path/to/new-owned-directory --modular
 ```

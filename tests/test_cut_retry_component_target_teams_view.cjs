@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {targetTeamLines} = require('../tools/evidence_web/static/unified.js');
+const {targetTeamLines} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const id = n=>String(n).repeat(64);
 const owner = n=>({status:'reported',teamSha256:id(n),
   claims:[{validFrom:3,validUntil:7,knownAt:8,sourceSha256:id(8)}]});

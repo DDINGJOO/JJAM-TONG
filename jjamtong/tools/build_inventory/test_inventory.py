@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from tools.build_inventory.inventory import (
+from jjamtong.tools.build_inventory.inventory import (
     SafeReader, Snapshot, canonical_json, canonical_path, capture, link_analysis,
     load_manifest, load_snapshot, save_snapshot,
 )
@@ -118,7 +118,7 @@ class InventoryContractTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             with SafeReader(alias):
                 pass
-        with mock.patch("tools.build_inventory.inventory.os.name", "nt"):
+        with mock.patch("jjamtong.tools.build_inventory.inventory.os.name", "nt"):
             with self.assertRaises(ValueError):
                 with SafeReader(self.root):
                     pass
@@ -133,7 +133,7 @@ class InventoryContractTests(unittest.TestCase):
                 (self.root / "app.jar").write_bytes(b"concurrent replacement")
             return result
 
-        with SafeReader(self.root) as reader, mock.patch("tools.build_inventory.inventory.os.read", side_effect=mutate_after_read):
+        with SafeReader(self.root) as reader, mock.patch("jjamtong.tools.build_inventory.inventory.os.read", side_effect=mutate_after_read):
             with self.assertRaisesRegex(ValueError, "changed"):
                 reader.hash_file("app.jar")
 
@@ -154,7 +154,7 @@ class InventoryContractTests(unittest.TestCase):
                 raced.symlink_to(outside)
             return original_open(path, flags, *args, **kwargs)
 
-        with SafeReader(self.root) as reader, mock.patch("tools.build_inventory.inventory.os.open", side_effect=replace_at_final_open):
+        with SafeReader(self.root) as reader, mock.patch("jjamtong.tools.build_inventory.inventory.os.open", side_effect=replace_at_final_open):
             with self.assertRaises(ValueError):
                 reader.read_bytes("raced", max_bytes=1024)
         self.assertTrue(replaced)
@@ -221,7 +221,7 @@ class InventoryContractTests(unittest.TestCase):
             link_analysis(no_artifact, {}, "app", "app.jar", "a" * 64, "b" * 64)
 
     def test_link_requires_all_five_exact_v1_identity_fields(self) -> None:
-        from tools.method_evidence.evidence import create_index, source_digest
+        from jjamtong.tools.method_evidence.evidence import create_index, source_digest
         snapshot = capture(self.manifest(), self.root, "tenant-a")
         identity = {"repository": "example/repo", "revision": "r1", "build": "b1", "module": "app",
                     "artifactSha256": sha((self.root / "app.jar").read_bytes())}

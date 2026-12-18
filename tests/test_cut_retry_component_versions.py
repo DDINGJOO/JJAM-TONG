@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.test_cut_retry_execution_paths import digest, path_inputs, unchanged_build_inputs
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     DependencyInventory, query_cut_retry_component_versions, query_cut_retry_execution_paths,
 )
 
