@@ -7,7 +7,7 @@ const JjamGraphView = require('./static/graph-view.js');
 
 const script = readFileSync(join(__dirname, 'static/service.js'), 'utf8');
 const contractHeader = 'X-JJAM-TONG-Query-Contract';
-const currentContract = 'jjamtong.service-query.v1';
+const currentContract = 'jjamtong.service-query.v2';
 
 class Element {
   constructor() {
@@ -54,7 +54,7 @@ const emptySearch = {
   filters: { q: 'rebuild', module: 'jobs', focus: 'all', include_private: true },
 };
 
-function startView(respond, respondToRoute) {
+function startView(respond, respondToRoute, runtimeResponse) {
   const elements = new Map();
   const byId = id => {
     if (!elements.has(id)) elements.set(id, new Element());
@@ -65,10 +65,10 @@ function startView(respond, respondToRoute) {
   const allMethods = byId('allMethods');
   allMethods.dataset = { focus: 'all' };
   byId('workspace').hidden = true;
-  let timer;
+  let timer, poll;
   runInNewContext(script, {
     URLSearchParams, AbortController, JjamGraphView, window: { JjamGraphView },
-    JjamPresentation: require('./static/service-presentation.js'), setInterval() {},
+    JjamPresentation: require('./static/service-presentation.js'), setInterval(callback) { poll=callback; }, JjamFederation:{ render(){} },
     document: {
       getElementById: byId,
       createElement: () => new Element(),
@@ -83,8 +83,11 @@ function startView(respond, respondToRoute) {
       const { pathname, searchParams } = new URL(url, 'http://localhost');
       assert.equal(options.headers[contractHeader], currentContract);
       const route = pathname.split('/').pop();
-      if (['comparison', 'runtime-context', 'runtime', 'collection-status'].includes(route)) {
-        return { ok: true, headers:new Headers(), json:async () => ({bindings:[]}) };
+      if (['comparison','runtime-context','runtime','runtime-trace','collection-status','trace-integrity','evidence-inputs','pipeline-status'].includes(route)) {
+        const response = await runtimeResponse?.(route, searchParams);
+        if (response) return {ok: response.status === 200, status: response.status,
+          headers:new Headers(response.contract ? {[contractHeader]:response.contract}:{}),json:async()=>response.body};
+        return { ok: true, headers:new Headers({ [contractHeader]:currentContract }), json:async () => ({bindings:[]}) };
       }
       const overridden = await respondToRoute?.(route, searchParams);
       const { body, contract } = overridden ?? {
@@ -97,7 +100,7 @@ function startView(respond, respondToRoute) {
   });
   const settle = () => new Promise(setImmediate);
   return {
-    byId, settle,
+    byId, settle, poll:()=>poll(),
     async openMethods() { await settle(); methodsTab.emit('click'); await settle(); },
     search(value) { byId('search').value = value; byId('search').emit('input'); },
     runSearch() { timer?.(); },
@@ -358,7 +361,7 @@ test('an incompatible graph or refresh preserves the last route, source version 
   assert.equal(view.byId('pageState').hidden, true);
   assert.match(view.byId('graphNodes').textContent, /Invoice\.find/);
 
-  summaryContract = 'jjamtong.service-query.v2';
+  summaryContract = 'jjamtong.service-query.v3';
   view.byId('retryAll').emit('click');
   await view.settle();
   assert.equal(view.byId('workspace').hidden, false);
@@ -447,4 +450,70 @@ test('contract errors restore prior search evidence without changing ordinary qu
   await view.settle();
   assert.equal(view.status, 'INVALID_QUERY');
   assert.equal(view.scope, '');
+});
+
+test('runtime contract preserves confirmed evidence, access loss removes it, and a new generation waits for its summary',async()=>{
+  const target={id:'process',module:'services/money',name:'process',className:'Ledger',path:'service/Ledger.java',line:18};
+  const entry={id:'payment',module:target.module,handlerId:target.id,path:'/payments',httpMethod:'POST',
+               apiPresentation:{role:'business'}};
+  const traceId='f'.repeat(32);
+  let next='alpha', delay, skew, denied, runtimeContract=currentContract;
+  const view=startView(()=>emptySearch,async route=>{
+    if(route==='summary') await delay;
+    const body={
+      summary:{...summary,workspaceGeneration:next,workspaceStatus:{generation:next}},
+      endpoints:{...empty,items:[entry],total:1},
+      method:{method:target},
+      graph:{rootId:target.id,methods:[target],edges:[]},
+    }[route];
+    return {body,contract:currentContract};
+  },(route,params)=>{
+    if(route===denied)return {status:403,body:{error:'ACCESS_DENIED',message:'raw denial'},contract:null};
+    if(route===skew)return {status:400,body:{error:'INVALID_QUERY'},contract:runtimeContract};
+    const body={
+      'runtime-context':{bindings:[{snapshotVersion:'current',availability:'LINKED',buildIdentity:{module:target.module}}]},
+      'runtime':{basis:'HTTP_ROUTE_OBSERVED',availability:'LINKED',traces:[{traceId}]},
+      'runtime-trace':{availability:'LINKED',trace:{traceId,spans:[{spanId:'abc',className:'Ledger',methodName:'process'}]}},
+      'evidence-inputs':{logs:{status:'NOT_CONFIGURED'},sbom:{status:'NOT_CONFIGURED'}},
+      'pipeline-status':{generation:next},
+    }[route];
+    if(body)return {status:200,body,contract:currentContract};
+  });
+  await view.settle();
+  view.byId('runtimeList').children[0].emit('click');
+  await view.settle();
+  assert.match(view.byId('traceSpans').textContent,/Ledger\.process/);
+  for(const contract of ['jjamtong.service-query.v1','unknown',null]){
+    runtimeContract=contract;
+    for(const route of ['runtime-trace','runtime','runtime-context']){
+      skew=route;
+      if(route==='runtime-trace')view.byId('runtimeList').children[0].emit('click');
+      else view.byId(route==='runtime'?'refreshRuntime':'retryAll').emit('click');
+      await view.settle();
+      assert.match(view.byId(route==='runtime-context'?'pageState':'runtimeState').textContent,/계약 버전이 호환되지/);
+      assert.match(view.byId('traceSpans').textContent,/Ledger\.process/);
+      assert.equal(view.byId('traceTitle').textContent,traceId);
+    }
+  }
+  skew=null;
+  denied='evidence-inputs';
+  view.byId('refreshRuntime').emit('click');await view.settle();
+  assert.match(view.byId('additionalEvidenceState').textContent,/권한이 제한/);
+  view.byId('runtimeList').children[0].emit('click');await view.settle();
+  denied='runtime';
+  view.byId('refreshRuntime').emit('click');await view.settle();
+  assert.match(view.byId('runtimeState').textContent,/권한이 제한/);
+  assert.equal(view.byId('traceSpans').textContent,'');
+  assert.equal(view.byId('runtimeList').textContent,'');
+  assert.equal(view.byId('traceTitle').textContent,'');
+  denied=null;
+  view.byId('autoRefresh').checked=true;
+  next='bravo';
+  let release;
+  delay=new Promise(resolve=>{release=resolve;});
+  const pending=view.poll();
+  await view.settle();
+  assert.match(view.byId('pipelineState').textContent,/alpha/);
+  release();await pending;
+  assert.match(view.byId('pipelineState').textContent,/bravo/);
 });

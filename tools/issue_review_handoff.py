@@ -1,6 +1,7 @@
 """Compare one exact Git candidate with sealed dispatch and independent PM review."""
 
 import argparse
+import errno
 import hashlib
 import json
 import math
@@ -370,6 +371,99 @@ def verify_candidate(source, outer, home, issue, base, head, commands, *, timeou
     return inspect_candidate(*args)
 
 
+def _permission_denied(command):
+    # EX_NOPERM (77) is the explicit protocol for an adapter whose connection
+    # was denied after process creation. Ordinary nonzero exits do not qualify.
+    return ((command.get("outcome") == "spawn_error" and command.get("errno") in (errno.EPERM, errno.EACCES))
+            or (command.get("outcome") == "exit" and command.get("exit_code") == 77))
+
+
+def _denial_matches(directory, receipt, binding):
+    if (not receipt or receipt.get("binding") != binding or receipt.get("reason") != "nested_permission_denied"):
+        return False
+    stage = directory / "nested"
+    raw = rework._read_pm(directory, "nested", "state.json", MAX_PM_RECORD)
+    state = dispatch._decode_record(raw, "nested reviewer state")
+    record = (state or {}).get("tasks", {}).get("verify-0", {})
+    identity = record.get("identity")
+    if not isinstance(identity, str) or not runner.IDENTITY.fullmatch(identity):
+        return False
+    expected = Path(runner._evidence_path(stage, "verify-0", 1, identity))
+    evidence = rework._read_pm(stage, "evidence", expected.name, MAX_PM_RECORD)
+    return (record.get("state") == "failed" and record.get("attempt") == 1
+            and record.get("evidence_path") == str(expected)
+            and receipt.get("terminal_sha256") == automation._digest(record)
+            and dispatch._decode_record(evidence, "nested reviewer outcome") == record
+            and _permission_denied(record.get("command_result", {})))
+
+
+def request_review(source, outer, home, issue, base, head, argv, *, separate=False, timeout=120):
+    """Start one caller-authorized reviewer per stage, never authorize a merge."""
+    args = source, outer, home, issue, base, head
+    runner._argv(argv, "review command")
+    if type(timeout) is not int or not 1 <= timeout <= runner.MAX_TIMEOUT:
+        raise ValueError("invalid review timeout")
+    observed = inspect_candidate(*args)
+    if observed["reason"] != "independent_pm_review_unavailable":
+        return observed
+    proof = automation.read_dispatch_review(outer, issue)
+    if not proof or proof["id"] != observed["review_id"] or not proof["worker_report_sha256"]:
+        return dict(observed, status="blocked", reason="implementation_report_unavailable")
+    # Deduplicate even when another commit has the same content. The exact head
+    # remains part of the receipt and cannot inherit the earlier review.
+    key = proof["id"]
+    root = Path(home) / "pm-review-starts"
+    directory = root / key
+    binding = {name: proof[name] for name in ("base", "issue", "input_identity", "scopes",
+               "implementation_state", "terminal_evidence_sha256", "worker_report_sha256")}
+    binding.update(head=head, review_id=key, changes_sha256=automation._digest(proof["changes"]))
+    stage = "separate" if separate else "nested"
+    with dispatch._pinned_directory(root, "review starts", create=True) as fd:
+        if not rework._owned(os.fstat(fd)):
+            raise ValueError("unsafe review start directory")
+        if not separate:
+            try:
+                os.mkdir(key, 0o700, dir_fd=fd)
+            except FileExistsError:
+                pass
+    if separate:
+        raw = rework._read_pm(root, key, "nested.json", MAX_PM_RECORD)
+        if raw is None:
+            return dict(observed, reason="nested_outcome_unknown")
+        receipt = dispatch._decode_record(raw, "nested review attempt")
+        if not _denial_matches(directory, receipt, binding):
+            return dict(observed, reason="no_matching_review_handoff")
+    with dispatch._pinned_directory(directory, "review start") as fd:
+        if not rework._owned(os.fstat(fd)):
+            raise ValueError("unsafe review attempt directory")
+        try:
+            os.mkdir(stage, 0o700, dir_fd=fd)
+        except FileExistsError:
+            return dict(observed, reason="review_already_requested")
+    if inspect_candidate(*args) != observed:
+        return dict(observed, status="blocked", reason="review_input_changed")
+    attempt = directory / stage
+    manifest = attempt / "manifest.json"
+    task = _task(key, 0, argv, timeout)
+    runner._atomic_write(manifest, {"schema": runner.SCHEMA, "tasks": [task]})
+    # A caller supplies a trusted local command. Only pass a descriptor for the
+    # already sealed implementation, never a command sourced from the ticket.
+    runner._atomic_write(attempt / "binding.json", binding)
+    env = dict(PATH=os.defpath, PYTHONDONTWRITEBYTECODE="1", JJAMTONG_REVIEW_BINDING=str(attempt / "binding.json"))
+    result = runner.run(manifest, attempt, cwd=directory, env=env)
+    record = result["tasks"][task["id"]]
+    command = record.get("command_result", {})
+    reason = "review_command_finished" if record["state"] == "succeeded" else "review_command_failed"
+    if not separate and _permission_denied(command):
+        reason = "nested_permission_denied"
+    runner._atomic_write(directory / (stage + ".json"),
+                         dict(binding=binding, reason=reason, terminal_sha256=automation._digest(record)))
+    current = inspect_candidate(*args)
+    if current != observed:
+        return current
+    return dict(observed, reason=reason)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True)
@@ -378,13 +472,21 @@ def main(argv=None):
     parser.add_argument("--issue", type=int, required=True)
     parser.add_argument("--base", required=True)
     parser.add_argument("--head", required=True)
-    parser.add_argument("--verify-argv", action="append", type=json.loads, help="trusted command as a JSON array, repeated in order")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--nested-review", type=json.loads, help="trusted reviewer argv as JSON")
+    action.add_argument("--separate-review", type=json.loads, help="trusted fallback reviewer argv as JSON")
+    action.add_argument("--verify-argv", action="append", type=json.loads, help="trusted command as a JSON array, repeated in order")
     parser.add_argument("--timeout", type=int, default=120)
     args = parser.parse_args(argv)
     try:
         candidate = args.source, args.outer_state, args.pm_home, args.issue, args.base, args.head
-        result = (verify_candidate(*candidate, args.verify_argv, timeout=args.timeout)
-                  if args.verify_argv else inspect_candidate(*candidate))
+        if args.nested_review is not None or args.separate_review is not None:
+            separate = args.separate_review is not None
+            result = request_review(*candidate, args.separate_review if separate else args.nested_review,
+                                    separate=separate, timeout=args.timeout)
+        else:
+            result = (verify_candidate(*candidate, args.verify_argv, timeout=args.timeout)
+                      if args.verify_argv else inspect_candidate(*candidate))
     except (OSError, ValueError, RuntimeError):
         result = {"status": "blocked", "reason": "invalid_candidate_review_arguments"}
     print(json.dumps(result, sort_keys=True))

@@ -13,6 +13,7 @@ from urllib.parse import unquote_to_bytes
 
 from tools.service_analysis.catalog import CatalogSnapshot
 from tools.service_analysis.history import AnalysisSnapshot, HistorySnapshot, ServiceHistoryReader
+from tools.service_analysis.history_public import PROFILE, PublicHistoryReader
 from tools.service_analysis.history_http import HistoryHttpBoundary, HostLocalScope
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
@@ -26,6 +27,11 @@ _OPTIONAL = frozenset(("pageSize", "sort", "cursor", "filter"))
 _PATHS = ((re.compile(r"^/api/history/changes/([A-Za-z0-9][A-Za-z0-9_.:-]{0,127})/builds$"), "change-builds"),
           (re.compile(r"^/api/history/builds/([A-Za-z0-9][A-Za-z0-9_.:-]{0,127})/analyses$"), "build-analyses"),
           (re.compile(r"^/api/history/traces/([A-Za-z0-9][A-Za-z0-9_.:-]{0,127})$"), "trace"))
+
+
+_PUBLIC_PATHS = ((re.compile(r"^/api/history/(services)$"), "services"),
+                 (re.compile(r"^/api/history/services/([A-Za-z0-9][A-Za-z0-9_.:-]{0,127})/changes$"), "service-changes"),
+                 (re.compile(r"^/api/history/analyses/([A-Za-z0-9][A-Za-z0-9_.:-]{0,127})/entries$"), "analysis-entries"))
 
 
 class HistoryTransportError(ValueError):
@@ -175,7 +181,9 @@ def load_history_transport(manifest_path, *, clock=time.monotonic):
     try:
         manifest_raw = _read_fd(parent_fd, manifest_name, _MANIFEST_CAP)
         manifest = _json(manifest_raw, "INVALID_HISTORY_HTTP_MANIFEST")
-        if not isinstance(manifest, Mapping) or set(manifest) != {"schema", "scope", "snapshots"} or manifest.get("schema") != _MANIFEST_SCHEMA:
+        public = isinstance(manifest, Mapping) and manifest.get("profile") == PROFILE
+        keys = {"schema", "scope", "snapshots"} | ({"profile"} if public else set())
+        if not isinstance(manifest, Mapping) or set(manifest) != keys or manifest.get("schema") != _MANIFEST_SCHEMA:
             _fail("INVALID_HISTORY_HTTP_MANIFEST")
         scope, snapshots = manifest["scope"], manifest["snapshots"]
         if not isinstance(scope, Mapping) or set(scope) != {"tenantId", "authorizationContextRef"} or not all(_identity(scope.get(key)) for key in scope):
@@ -188,18 +196,22 @@ def load_history_transport(manifest_path, *, clock=time.monotonic):
             if not isinstance(ref, Mapping) or set(ref) != {"path", "snapshotId", "sha256"} or not _safe_relative(ref.get("path")) or not _identity(ref.get("snapshotId")) or not isinstance(ref.get("sha256"), str) or not _SHA.fullmatch(ref["sha256"]):
                 _fail("INVALID_HISTORY_HTTP_MANIFEST")
             raw[name] = _read_relative(parent_fd, ref["path"])
-        _validate_public_records(raw["history"], raw["analysis"])
+        if public:
+            for key in ("history", "analysis"):
+                _json(raw[key], "UNSUPPORTED_HISTORY_PUBLIC_EXTENSION")
+        else:
+            _validate_public_records(raw["history"], raw["analysis"])
         tenant = scope["tenantId"]
         try:
             catalog = CatalogSnapshot(raw["catalog"], snapshots["catalog"]["snapshotId"], snapshots["catalog"]["sha256"], tenant)
             history = HistorySnapshot(raw["history"], snapshots["history"]["snapshotId"], snapshots["history"]["sha256"], tenant)
             analysis = AnalysisSnapshot(raw["analysis"], snapshots["analysis"]["snapshotId"], snapshots["analysis"]["sha256"], tenant)
-            reader = ServiceHistoryReader(catalog, history, analysis)
+            reader = (PublicHistoryReader if public else ServiceHistoryReader)(catalog, history, analysis)
             scope = HostLocalScope(tenant, scope["authorizationContextRef"])
         except HistoryTransportError:
             raise
-        except (ValueError, TypeError):
-            _fail("INVALID_HISTORY_HTTP_CONFIGURATION")
+        except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            _fail("UNSUPPORTED_HISTORY_PUBLIC_EXTENSION" if public else "INVALID_HISTORY_HTTP_CONFIGURATION")
         return HistoryHttpBoundary(reader, scope, clock=clock)
     finally:
         os.close(parent_fd)
@@ -211,16 +223,21 @@ def _transport_error(code):
 
 class HistoryRouteAdapter:
     """Raw origin-form history hook for :class:`WorkspaceServer`."""
-    def __init__(self, boundary): self.boundary = boundary
+    def __init__(self, boundary, *, browse=False):
+        self.boundary = boundary
+        self.paths = _PATHS + (_PUBLIC_PATHS if boundary.public_profile else ())
+        self.browse = browse and boundary.public_profile == PROFILE
 
     def __call__(self, target):
         if not isinstance(target, str) or not target.startswith("/api/history"):
             return None
         if not target.isascii() or len(target) > 8192 or "#" in target or "\\" in target or target.count("?") > 1:
             return _transport_error("INVALID_HISTORY_TRANSPORT")
+        if self.browse and target == "/api/history/context":
+            return 200, self.boundary.browser_context()
         path, sep, query = target.partition("?")
         if not sep: query = ""
-        matched = next(((match, endpoint) for pattern, endpoint in _PATHS if (match := pattern.fullmatch(path))), None)
+        matched = next(((match, endpoint) for pattern, endpoint in self.paths if (match := pattern.fullmatch(path))), None)
         if matched is None:
             if path.startswith(("/api/history/changes/", "/api/history/builds/", "/api/history/traces/")):
                 return _transport_error("INVALID_HISTORY_TRANSPORT")

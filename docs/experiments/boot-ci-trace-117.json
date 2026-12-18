@@ -1,0 +1,40 @@
+{
+  "revision": "0702337b8254d35a076aa799e04b5467f1712a2d",
+  "build": "ci-evidence-117",
+  "artifact": "a12667cd7e6151e1ba7e659b9595ffd26310787e4e25e8d944babb9bc6fc6393",
+  "index": "ef423a92adc3015ec486687e2c6b8260a988edf54dc237afcfe17c9ae9212234",
+  "config": "5f2ce6cb0df2f548ccced37de9ffbd82b1705137c869b4c385e68b2b7cff5f9e",
+  "changes": [
+    "IMPACTED",
+    "ADDED",
+    "REMOVED"
+  ],
+  "post201Spans": 10,
+  "get200Spans": 2,
+  "removed404": true,
+  "traceBasis": "HTTP_ROUTE_OBSERVED",
+  "browser": [
+    1440,
+    390
+  ],
+  "run": 50217213057,
+  "artifactId": 17192201511,
+  "apiContracts": [
+    "jjamtong.service-query.v1",
+    "jjamtong.service-query.v2"
+  ],
+  "screens": [
+    1440,
+    390
+  ],
+  "scope": "local-synthetic-Playground",
+  "agent": "2.33.1",
+  "collection": "PARTIAL",
+  "rebuild": false,
+  "codeHashes": {
+    "tools/evidence_web/static/service.js": "e9bf27efb641e3bb55185e456f89e486d937d0807f91578a10db29a0dd98b35f",
+    "tools/service_analysis/__main__.py": "35f4f05458584ac1aafb8712b1ec4bc3cd6c1b6181321f1510cf8c0c2c9672bc",
+    "tools/trace_ingest/ingest.py": "e51527fc2136c7a811245a8564315713d739f02c2450ca69e7c1cc4b551d43de",
+    "tools/service_analysis/runtime.py": "dcf13771ec50b3d5b6721ee8cdfa20817f0dc4a31214371fbdede358710e3eb0"
+  }
+}

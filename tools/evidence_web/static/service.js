@@ -22,9 +22,13 @@
         (serverContract?'같은 버전의 화면과 서버를 사용하세요.':'서버가 조회 계약 버전을 알려 주는지 확인하세요.'));
     }
   }
+  class AccessError extends Error {
+    constructor(status) {
+      super(status===401?'인증이 필요합니다. 로그인 상태를 확인하세요.':'조회 권한이 제한되어 근거를 표시할 수 없습니다.');
+    }
+  }
   async function api(route, params, slot) {
-    const queryContractHeader='X-JJAM-TONG-Query-Contract', queryContract='jjamtong.service-query.v1';
-    const contracted=/^\/api\/service\/(summary|endpoints|methods|method|graph)$/.test(route);
+    const queryContractHeader='X-JJAM-TONG-Query-Contract', queryContract='jjamtong.service-query.v2';
     const generation=slot==='summary'?params.workspace_generation:state.workspaceGeneration;
     if (generation&&route!=='/api/service/summary'&&route!=='/api/service/pipeline-status')
       params={workspace_generation:generation,...params};
@@ -35,7 +39,8 @@
       headers:{Accept:'application/json',[queryContractHeader]:queryContract},signal:controller.signal,
     });
     const serverContract=response.headers?.get(queryContractHeader);
-    if (contracted&&serverContract!==queryContract) throw new QueryContractError(serverContract);
+    if ([401,403].includes(response.status)) throw new AccessError(response.status);
+    if (serverContract!==queryContract) throw new QueryContractError(serverContract);
     let data;
     try { data=await response.json(); } catch { throw new Error('서버 응답을 읽을 수 없습니다.'); }
     if (!response.ok) {
@@ -65,7 +70,7 @@
   function status(item){return changeLabels[item.changeStatus]?item.changeStatus:'UNKNOWN';}
   function badge(s){return el('span',{class:'change-badge change-'+s.toLowerCase(),title:s,text:changeLabels[s]||s});}
   function version(item){return item.snapshotVersion==='baseline'?'baseline':'current';}
-  function clearSelection(message='목록에서 메서드 또는 API를 선택하세요.'){begin('methodDetail');begin('graph');begin('impactEvidence');begin('runtimeList');begin('runtimeTrace');begin('evidenceInputs');state.selected=null;state.selectedRoute=null;state.changedMethodIds=new Map();state.graph=null;$('privateGraphLegend').hidden=true;state.graphMethodId=null;state.selectedEdge=null;state.runtimeSelection=null;state.runtimeTraces=[];state.runtimeOffset=0;state.runtimeMore=false;state.selectedTrace=null;$('detailTitle').textContent='아직 선택되지 않음';$('detailSummary').textContent=message;$('detailBody').hidden=true;$('detailCauseSummary').textContent='';$('impactEvidence').hidden=true;$('impactEvidenceList').replaceChildren();$('graphTitle').textContent='메서드를 선택하세요';setState('graphState',message);$('graphNodes').replaceChildren();$('graphEdges').replaceChildren();$('graphNotes').replaceChildren();$('callsiteList').replaceChildren();$('callsiteCauseSummary').textContent='';$('callsiteDetail').replaceChildren();$('callsiteDetail').hidden=true;$('retryGraph').hidden=true;resetRuntimePanel();}
+  function clearSelection(message='목록에서 메서드 또는 API를 선택하세요.'){begin('methodDetail');begin('graph');begin('impactEvidence');begin('runtimeList');begin('runtimeTrace');begin('evidenceInputs');state.selected=null;state.selectedRoute=null;state.changedMethodIds=new Map();state.graph=null;$('privateGraphLegend').hidden=true;state.graphMethodId=null;state.selectedEdge=null;state.runtimeSelection=null;state.runtimeResponse=null;state.runtimeTraces=[];state.runtimeOffset=0;state.runtimeMore=false;state.selectedTrace=null;$('detailTitle').textContent='아직 선택되지 않음';$('detailSummary').textContent=message;$('detailBody').hidden=true;$('detailCauseSummary').textContent='';$('impactEvidence').hidden=true;$('impactEvidenceList').replaceChildren();$('graphTitle').textContent='메서드를 선택하세요';setState('graphState',message);$('graphNodes').replaceChildren();$('graphEdges').replaceChildren();$('graphNotes').replaceChildren();$('callsiteList').replaceChildren();$('callsiteCauseSummary').textContent='';$('callsiteDetail').replaceChildren();$('callsiteDetail').hidden=true;$('retryGraph').hidden=true;resetRuntimePanel();}
   function retry(kind,visible){$(kind==='graph'?'retryGraph':kind==='methods'?'retryMethods':kind==='classes'?'retryClasses':'retryEndpoints').hidden=!visible;}
   async function loadComparison(){const rev=begin('comparison'),comparison=await optionalComparison(rev);if(current('comparison',rev))renderComparison(comparison);}
   async function loadSummary() {
@@ -85,7 +90,10 @@
       const generation={workspace_generation:data.workspaceGeneration};
       const [comparison,context]=await Promise.all([
         data.comparison||api('/api/service/comparison',generation,'summary').catch(error=>({error:message(error)})),
-        api('/api/service/runtime-context',generation,'summary').catch(()=>({bindings:[]})),
+        api('/api/service/runtime-context',generation,'summary').catch(error=>{
+          if (error instanceof QueryContractError) throw error;
+          return {bindings:[],error:message(error)};
+        }),
       ]);
       if (!current('summary',revision)||!viewUnchanged()) return;
       loadingList=true;
@@ -194,6 +202,7 @@
       invalidateApplications();
       const {data,comparison,context}=refresh;
       state.runtimeContext=context;
+      state.summaryIdentity=methodSnapshotIdentity(data);
       state.workspaceGeneration=data.workspaceGeneration||null;
       $('autoRefreshWrap').hidden=!state.workspaceGeneration;
       renderPipelineState(data.workspaceStatus);
@@ -236,7 +245,18 @@
       const data=await api(listRoute(kind),params,slot);
       if (!active()) return;
       const items=(data.items??[]).map(item=>({...item,snapshotVersion:item.snapshotVersion||data.snapshotVersion||params.version}));
-      const first=kind==='endpoints'&&reset ? JjamPresentation.initialEndpointSelection(items,refresh?.context||state.runtimeContext,{snapshotVersion:params.version,role:state.apiRole}).item : null;
+      let first=null;
+      if (kind==='endpoints'&&reset) {
+        const previous=state.selectedRoute;
+        const sameSnapshot=refresh&&previous&&state.summaryIdentity&&
+          methodSnapshotIdentity(refresh.data)===state.summaryIdentity&&
+          (refresh.data.workspaceGeneration||null)===state.workspaceGeneration&&
+          version(previous)==='current'&&params.version==='current';
+        const retained=sameSnapshot&&JjamPresentation.view(items,state.apiRole).shown.find(item=>
+          item.id===previous.id&&item.module===previous.module&&version(item)==='current');
+        first=retained||JjamPresentation.initialEndpointSelection(items,refresh?.context||state.runtimeContext,
+          {snapshotVersion:params.version,role:state.apiRole}).item;
+      }
       const selection=first&&refresh ? await readSelection(first,slot,active,params.workspace_generation) : null;
       if (!active()) return;
       commitSummary();
@@ -396,7 +416,14 @@
       if(!['MATCHED','PARTIAL'].includes(logs.status))Object.assign(state,{evidenceLogData:logs,evidenceLogs:[],evidenceLogOffset:0,evidenceLogMore:false});
       if(!['MATCHED','PARTIAL'].includes(sbom.status))Object.assign(state,{sbomData:sbom,sbomItems:[],sbomOffset:0,sbomMore:false,sbomRelationships:[],sbomRelationshipOffset:0,sbomRelationshipMore:false,sbomDetail:state.sbomComponentId?{status:'UNRESOLVED',reasons:sbom.reasons||[],component:null}:null});
       renderAdditionalEvidence(data,selection);
-    }catch(error){if(current('evidenceInputs',rev)&&state.runtimeSelection===selection&&state.evidenceSelectionKey===key&&error.name!=='AbortError'){setState('additionalEvidenceState',error.message+' 선택·검색·구성요소를 유지합니다. 다시 시도하세요.','error');$('retryAdditionalEvidence').hidden=false;}}
+    }catch(error){if(current('evidenceInputs',rev)&&state.runtimeSelection===selection&&state.evidenceSelectionKey===key&&error.name!=='AbortError'){if(error instanceof AccessError){
+        resetAdditionalEvidence();
+        $('sbomComponentSummary').textContent='';
+        $('additionalEvidenceSummary').textContent=error.message;
+        setState('additionalEvidenceState',error.message,'error');
+        return;
+      }
+      setState('additionalEvidenceState',error.message+' 선택·검색·구성요소를 유지합니다. 다시 시도하세요.','error');$('retryAdditionalEvidence').hidden=false;}}
     finally{if(current('evidenceInputs',rev))for(const id of ['moreLogEvidence','moreSbomEvidence','moreSbomRelationships'])$(id).disabled=false;}
   }
   const runtimeReasonLabels={NOT_RESOURCE_SPANS:'수집 파일에 span 형식이 아닌 행이 포함됨',PARENT_EXTERNAL_OR_NOT_COLLECTED:'관측 범위 밖이거나 수집하지 못한 부모 span 있음',SOURCE_METHOD_NOT_IN_EXACT_INDEX:'선택 메서드가 연결한 빌드 색인에 없음',OVERLOAD_AMBIGUITY:'동명 메서드의 시그니처를 구분하지 못함',RUNTIME_BINDING_NOT_CONFIGURED:'선택한 버전의 실행 연결 설정 없음',RUNTIME_BINDING_MISMATCH:'소스·빌드·색인의 일치 여부를 확인하지 못함',TRACE_NOT_OBSERVED_FOR_SELECTION:'선택한 메서드가 관측된 Trace가 아님','SERVER method and route template are observed; the source route-to-handler mapping is static.':'HTTP 메서드·경로를 직접 관측했고 핸들러 연결은 정적 분석 결과임','Missing spans do not prove non-execution; overload descriptors are not collected.':'span이 없다고 미실행은 아니며 오버로드 시그니처는 수집하지 않음','A SERVER span records HTTP method and route; source-to-handler mapping is static.':'SERVER span의 HTTP 메서드·경로를 직접 관측했고 핸들러 연결은 정적 분석 결과임','No result does not prove non-execution, complete collection, or complete route coverage.':'빈 결과로 미실행·전체 수집·전체 경로 지원을 판단할 수 없음','A handler is an execution candidate, not direct HTTP-route observation.':'핸들러 실행 후보이며 HTTP 경로의 직접 관측은 아님','OTLP namespace/function lacks a JVM descriptor; overloads are not selected automatically.':'현재 기록으로 오버로드를 자동 확정하지 않음','Observed context is not a method-execution proof.':'부모·링크 문맥만으로 메서드 실행을 확정하지 않음','No result does not prove non-execution or complete collection.':'빈 결과는 미실행이나 전체 수집을 증명하지 않음'};
@@ -404,10 +431,66 @@
   function runtimeBinding(context,version=state.snapshotVersion){return (context?.bindings||[]).find(item=>item.snapshotVersion===version)||null;}
   function identityLabel(value){if(!value||typeof value!=='object')return text(value);const parts=[value.module&&'module '+value.module,(value.build||value.buildId)&&'build '+(value.build||value.buildId),value.revision&&'revision '+String(value.revision).slice(0,12),value.artifactSha256&&'artifact '+String(value.artifactSha256).slice(0,12),value.sourceSha256&&'source '+String(value.sourceSha256).slice(0,12)].filter(Boolean);return parts.join(' · ')||'상세 식별자 보기';}
   function identityFoldout(label,value){if(!value||typeof value!=='object')return value?el('span',{text:label+': '+text(value)}):null;return el('details',{},[el('summary',{text:label+': '+identityLabel(value)}),el('pre',{text:JSON.stringify(value,null,2)})]);}
-  function renderRuntimeContext(data,selection){renderSelectionWorkspaceState();const box=$('runtimeContext');box.replaceChildren();const binding=runtimeBinding(state.runtimeContext,selection.version),availability=data?.availability||binding?.availability||'NOT_CONFIGURED',identity=data?.buildIdentity||data?.snapshotIdentity||binding?.buildIdentity,ref=data?.ref||binding?.ref;box.className='runtime-context'+(availability==='MISMATCH'||availability==='NOT_CONFIGURED'||availability==='UNRESOLVED'?' error':'');box.append(el('strong',{text:'런타임 연결 · '+runtimeAvailability(availability)}),el('span',{text:'선택: '+selection.label+' · '+selection.version}),el('span',{text:'근거 기준: '+runtimeBasis(data?.basis)}));const identityDetail=identityFoldout('빌드·스냅샷',identity);if(identityDetail)box.append(identityDetail);const refDetail=identityFoldout('ref',ref);if(refDetail)box.append(refDetail);if(data?.source){box.append(el('span',{text:'수집 상태: '+text(data.source.freshness||'미확인')+' · 갱신: '+formatDate(data.source.updatedAt||data.source.updated_at||data.source.collectedAt)}));const sourceNotes=runtimeNotices(data.source);if(sourceNotes.length)box.append(el('span',{text:'수집 사유: '+sourceNotes.join(' · ')}));}const notes=runtimeNotices(data||binding);if(notes.length)box.append(el('span',{text:'사유·제한: '+notes.join(' · ')}));if((data?.candidates||[]).length)box.append(el('details',{},[el('summary',{text:'해결되지 않은 overload 후보 '+data.candidates.length+'개'}),el('pre',{text:JSON.stringify(data.candidates,null,2)})]));}
-  function renderRuntimeScope(context){const binding=runtimeBinding(context),availability=binding?.availability||'NOT_CONFIGURED',scope=state.snapshotVersion==='baseline'?'기준 스냅샷':'현재 스냅샷';$('runtimeScope').textContent=availability==='LINKED'?scope+' · 같은 버전의 저장 Trace 연결':availability==='MISMATCH'?scope+'의 런타임 연결은 있으나 빌드·소스 일치가 확인되지 않았습니다.':scope+'의 런타임 Trace 연결은 설정되지 않았습니다. 소스 탐색은 계속 사용할 수 있습니다.';}
-  async function loadRuntimeContext(){const rev=begin('runtimeContext');try{const data=await api('/api/service/runtime-context',{},'runtimeContext');if(current('runtimeContext',rev)){state.runtimeContext=data;renderRuntimeScope(data);}return data;}catch(error){if(current('runtimeContext',rev)&&error.name!=='AbortError'){state.runtimeContext={bindings:[]};renderRuntimeScope(state.runtimeContext);}return state.runtimeContext;}}
-  async function loadRuntime(selection,reset=true){if(!selection?.endpoint_id&&!selection?.method_id)return;const rev=begin('runtimeList');state.runtimeSelection=selection;$('runtimeMatchWrap').hidden=!selection.endpoint_id;$('runtimePanel').hidden=false;bindAdditionalEvidence();if(reset){begin('runtimeTrace');resetIntegrityPanel();state.runtimeTraces=[];state.runtimeOffset=0;state.runtimeMore=false;state.selectedTrace=null;$('runtimeList').replaceChildren();$('traceDetail').hidden=true;$('traceSpans').replaceChildren();void loadAdditionalEvidence(selection,true);}$('retryRuntime').hidden=true;setState('runtimeState','선택한 버전의 저장 Trace 후보를 조회하는 중…','loading');renderRuntimeContext(state.runtimeContext,selection);try{const data=await api('/api/service/runtime',runtimeParams(selection,state.runtimeOffset),'runtimeList');if(!current('runtimeList',rev)||state.runtimeSelection!==selection)return;state.runtimeResponse=data;state.runtimeTraces.push(...(data.traces||[]));state.runtimeOffset=(data.offset||0)+(data.traces||[]).length;state.runtimeMore=!!data.hasMore;renderRuntimeContext(data,selection);renderRuntimeList(data);const availability=data.availability||'UNRESOLVED';const traces=data.traces||[];setState('runtimeState',availability==='LINKED'?(traces.length?runtimeBasis(data.basis):'같은 선택·버전으로 연결된 저장 Trace 후보가 없습니다. 미실행을 증명하지 않습니다.'):runtimeAvailability(availability)+' · '+runtimeNotices(data).join(' · '),availability==='LINKED'?'':'error');}catch(error){if(current('runtimeList',rev)&&error.name!=='AbortError'){setState('runtimeState',error.message+' 선택·버전은 유지됩니다. 다시 시도하세요.','error');$('retryRuntime').hidden=false;}}}
+  function renderRuntimeContext(data,selection){renderSelectionWorkspaceState();const box=$('runtimeContext');box.replaceChildren();if(data?.error){box.textContent=data.error;return;}const binding=runtimeBinding(state.runtimeContext,selection.version),availability=data?.availability||binding?.availability||'NOT_CONFIGURED',identity=data?.buildIdentity||data?.snapshotIdentity||binding?.buildIdentity,ref=data?.ref||binding?.ref;box.className='runtime-context'+(availability==='MISMATCH'||availability==='NOT_CONFIGURED'||availability==='UNRESOLVED'?' error':'');box.append(el('strong',{text:'런타임 연결 · '+runtimeAvailability(availability)}),el('span',{text:'선택: '+selection.label+' · '+selection.version}),el('span',{text:'근거 기준: '+runtimeBasis(data?.basis)}));const identityDetail=identityFoldout('빌드·스냅샷',identity);if(identityDetail)box.append(identityDetail);const refDetail=identityFoldout('ref',ref);if(refDetail)box.append(refDetail);if(data?.source){box.append(el('span',{text:'수집 상태: '+text(data.source.freshness||'미확인')+' · 갱신: '+formatDate(data.source.updatedAt||data.source.updated_at||data.source.collectedAt)}));const sourceNotes=runtimeNotices(data.source);if(sourceNotes.length)box.append(el('span',{text:'수집 사유: '+sourceNotes.join(' · ')}));}const notes=runtimeNotices(data||binding);if(notes.length)box.append(el('span',{text:'사유·제한: '+notes.join(' · ')}));if((data?.candidates||[]).length)box.append(el('details',{},[el('summary',{text:'해결되지 않은 overload 후보 '+data.candidates.length+'개'}),el('pre',{text:JSON.stringify(data.candidates,null,2)})]));}
+  function renderRuntimeScope(context){if(context?.error){$('runtimeScope').textContent=context.error;return;}const binding=runtimeBinding(context),availability=binding?.availability||'NOT_CONFIGURED',scope=state.snapshotVersion==='baseline'?'기준 스냅샷':'현재 스냅샷';$('runtimeScope').textContent=availability==='LINKED'?scope+' · 같은 버전의 저장 Trace 연결':availability==='MISMATCH'?scope+'의 런타임 연결은 있으나 빌드·소스 일치가 확인되지 않았습니다.':scope+'의 런타임 Trace 연결은 설정되지 않았습니다. 소스 탐색은 계속 사용할 수 있습니다.';}
+  async function loadRuntimeContext(){const rev=begin('runtimeContext');try{const data=await api('/api/service/runtime-context',{},'runtimeContext');if(current('runtimeContext',rev)){state.runtimeContext=data;renderRuntimeScope(data);}return data;}catch(error){if(current('runtimeContext',rev)&&error.name!=='AbortError'){state.runtimeContext={bindings:[],error:message(error)};renderRuntimeScope(state.runtimeContext);}return state.runtimeContext;}}
+  function discardRuntimeEvidence() {
+    begin('runtimeTrace'); begin('evidenceInputs');
+    state.runtimeTraces=[]; state.runtimeOffset=0; state.runtimeMore=false;
+    state.selectedTrace=null; state.requestedTrace=null; state.runtimeResponse=null;
+    state.runtimeContext={bindings:[],error:'조회 권한을 확인하세요.'};
+    renderRuntimeScope(state.runtimeContext);
+    resetRuntimePanel();
+    $('federationPanel').replaceChildren();
+    $('traceIntegrityPanel').replaceChildren();
+    $('sbomComponentSummary').textContent='';
+    setState('traceState','');
+    $('traceTitle').textContent=''; $('traceSummary').textContent='';
+    $('traceCheckedAt').textContent=''; $('runtimePanel').hidden=false;
+    $('runtimeContext').textContent='조회 권한을 확인하세요.';
+  }
+  async function loadRuntime(selection,reset=true) {
+    if(!selection?.endpoint_id&&!selection?.method_id)return;
+    const rev=begin('runtimeList');
+    const previous=state.runtimeSelection===selection&&state.runtimeResponse;
+    state.runtimeSelection=selection;
+    $('runtimeMatchWrap').hidden=!selection.endpoint_id;
+    $('runtimePanel').hidden=false;
+    bindAdditionalEvidence();
+    if(reset)begin('runtimeTrace');
+    $('retryRuntime').hidden=true;
+    setState('runtimeState','선택한 버전의 저장 Trace 후보를 조회하는 중…','loading');
+    if(!previous)renderRuntimeContext(state.runtimeContext,selection);
+    try {
+      const data=await api('/api/service/runtime',runtimeParams(selection,reset?0:state.runtimeOffset),'runtimeList');
+      if(!current('runtimeList',rev)||state.runtimeSelection!==selection)return;
+      if(reset){
+        begin('runtimeTrace'); resetIntegrityPanel();
+        state.runtimeTraces=[]; state.selectedTrace=null;
+        $('traceDetail').hidden=true; $('traceSpans').replaceChildren();
+        $('federationPanel').hidden=true;
+        void loadAdditionalEvidence(selection,true);
+      }
+      state.runtimeResponse=data; state.confirmedMatch=state.runtimeMatch;
+      state.runtimeTraces.push(...(data.traces||[]));
+      state.runtimeOffset=(data.offset||0)+(data.traces||[]).length;
+      state.runtimeMore=!!data.hasMore;
+      renderRuntimeContext(data,selection);
+      renderRuntimeList(data);
+      const availability=data.availability||'UNRESOLVED';
+      const traces=data.traces||[];
+      setState('runtimeState',availability==='LINKED'?(traces.length?runtimeBasis(data.basis):'같은 선택·버전으로 연결된 저장 Trace 후보가 없습니다. 미실행을 증명하지 않습니다.'):runtimeAvailability(availability)+' · '+runtimeNotices(data).join(' · '),availability==='LINKED'?'':'error');
+    } catch(error) {
+      if(!current('runtimeList',rev)||error.name==='AbortError')return;
+      if(error instanceof AccessError)discardRuntimeEvidence();
+      else if(previous){
+        state.runtimeMatch=state.confirmedMatch;
+        $('runtimeMatch').value=state.runtimeMatch;
+      }
+      setState('runtimeState',error.message+(previous&&!(error instanceof AccessError)?' 마지막으로 확인한 근거를 표시합니다.':'')+' 선택·버전은 유지됩니다. 다시 시도하세요.','error');
+      $('retryRuntime').hidden=false;
+    }
+  }
   function traceSpans(trace){return Array.isArray(trace?.spans)?trace.spans:[];}
   function renderRuntimeList(data){const list=$('runtimeList');list.replaceChildren(...state.runtimeTraces.map(trace=>{const count=Number.isInteger(trace.spanRecords)?trace.spanRecords:'수집 span 수 미확인',id=trace.traceId||trace.trace_id||'trace id 없음',b=el('button',{type:'button',class:'runtime-row'+(state.selectedTrace?.traceId===id?' selected':'')},[el('b',{text:'저장 Trace '+id}),el('small',{text:(data.basis==='HTTP_ROUTE_OBSERVED'?'일치하는 HTTP SERVER 기록 ':'선택한 메서드 기록 ')+count+'건 · 전체 수집 기록 보기'})]);b.addEventListener('click',()=>loadRuntimeTrace(trace));return b;}));$('moreRuntime').hidden=!state.runtimeMore;}
   function formatDuration(start,end){try{if(!/^\d+$/.test(String(start))||!/^\d+$/.test(String(end)))return '시간 미수집';const nanos=BigInt(end)-BigInt(start);if(nanos<0n)return '시간 역전';if(nanos<1000n)return nanos+' ns';if(nanos<1000000n)return (Number(nanos)/1000).toFixed(2)+' µs';if(nanos<1000000000n)return (Number(nanos)/1000000).toFixed(2)+' ms';const seconds=nanos/1000000000n,fraction=((nanos%1000000000n)/1000000n).toString().padStart(3,'0');return seconds+'.'+fraction+' s';}catch{return '시간 형식 오류';}}
@@ -442,7 +525,36 @@
     return true;
   }
   async function loadTraceIntegrity(selection,id,refresh=false){const key=evidenceSelectionKey(selection,id),revision=begin('traceIntegrity'),requestRevision=integrityRequests.begin(key),panel=$('traceIntegrityPanel');if(!refresh||panel.hidden){delete panel.dataset.querySignature;panel.hidden=false;panel.className='trace-integrity loading';panel.replaceChildren(el('p',{text:'선택한 Trace의 원본 대조 범위를 확인하는 중…'}));}$('retryTraceIntegrity').hidden=true;try{const data=await api('/api/service/trace-integrity',runtimeDetailParams(selection,id),'traceIntegrity');if(!current('traceIntegrity',revision)||!integrityRequests.current(requestRevision,key)||state.runtimeSelection!==selection||state.selectedTrace?.traceId!==id)return;renderTraceIntegrity(data,id);}catch(error){if(current('traceIntegrity',revision)&&integrityRequests.current(requestRevision,key)&&state.runtimeSelection===selection&&state.selectedTrace?.traceId===id&&error.name!=='AbortError'){delete panel.dataset.querySignature;panel.hidden=false;panel.className='trace-integrity error';panel.replaceChildren(el('h4',{text:'원본 대조 결과를 불러올 수 없음'}),el('p',{text:error.message+' 현재 Trace·버전을 유지합니다.'}));$('retryTraceIntegrity').hidden=false;}}}
-  async function loadRuntimeTrace(trace){const selection=state.runtimeSelection,id=trace?.traceId||trace?.trace_id;if(!selection||!id)return;const rev=begin('runtimeTrace');begin('evidenceInputs');resetAdditionalEvidence();resetIntegrityPanel();state.evidenceSelectionKey=evidenceSelectionKey(selection,id);$('additionalEvidenceSummary').textContent='선택한 Trace를 확인한 뒤 로그 문맥을 조회합니다.';setState('additionalEvidenceState','선택한 Trace 연결을 검증하는 중…','loading');state.selectedTrace={traceId:id};renderRuntimeList(state.runtimeResponse||{});$('traceDetail').hidden=false;$('traceTitle').textContent=id;$('traceSummary').textContent='선택한 Trace를 같은 선택·버전 범위에서 검증하는 중…';setState('traceState','선택한 저장 Trace를 조회하는 중…','loading');$('traceSpans').replaceChildren();$('federationPanel').hidden=true;$('retryTrace').hidden=true;try{const data=await api('/api/service/runtime-trace',runtimeDetailParams(selection,id),'runtimeTrace');if(!current('runtimeTrace',rev)||state.runtimeSelection!==selection)return;renderRuntimeContext(data,selection);renderTrace(data.trace||{},data);renderFederation(data,selection);if(data.availability==='LINKED'&&data.trace){void loadAdditionalEvidence(selection,true,id);void loadTraceIntegrity(selection,id);}else setState('additionalEvidenceState','선택한 Trace의 연결을 확인하지 못했습니다. 다른 Trace나 실행 근거를 선택하세요.','error');}catch(error){if(current('runtimeTrace',rev)&&error.name!=='AbortError'){resetIntegrityPanel();setState('traceState',error.message+' 다른 Trace나 버전으로 대체하지 않았습니다.','error');setState('additionalEvidenceState','선택한 Trace 확인에 실패했습니다. Trace를 다시 시도하세요.','error');$('retryTrace').hidden=false;}}}
+  async function loadRuntimeTrace(trace) {
+    const selection=state.runtimeSelection,id=trace?.traceId||trace?.trace_id;
+    if(!selection||!id)return;
+    const rev=begin('runtimeTrace');
+    state.requestedTrace=trace;
+    $('retryTrace').hidden=true;
+    setState('runtimeState','선택한 저장 Trace를 조회하는 중…','loading');
+    try {
+      const data=await api('/api/service/runtime-trace',runtimeDetailParams(selection,id),'runtimeTrace');
+      if(!current('runtimeTrace',rev)||state.runtimeSelection!==selection)return;
+      begin('evidenceInputs'); resetAdditionalEvidence(); resetIntegrityPanel();
+      state.evidenceSelectionKey=evidenceSelectionKey(selection,id);
+      state.selectedTrace={traceId:id};
+      renderRuntimeList(state.runtimeResponse||{});
+      setState('runtimeState',runtimeBasis(state.runtimeResponse?.basis));
+      renderRuntimeContext(data,selection);
+      renderTrace(data.trace||{},data);
+      renderFederation(data,selection);
+      if(data.availability==='LINKED'&&data.trace){
+        void loadAdditionalEvidence(selection,true,id);
+        void loadTraceIntegrity(selection,id);
+      }else setState('additionalEvidenceState','선택한 Trace의 연결을 확인하지 못했습니다. 다른 Trace나 실행 근거를 선택하세요.','error');
+    } catch(error) {
+      if(!current('runtimeTrace',rev)||error.name==='AbortError')return;
+      if(error instanceof AccessError)discardRuntimeEvidence();
+      setState('runtimeState',error.message+(state.selectedTrace?' 마지막으로 확인한 근거를 표시합니다.':' 다른 Trace나 버전으로 대체하지 않았습니다.'),'error');
+      if(state.selectedTrace)$('retryTrace').hidden=false;
+      else $('retryRuntime').hidden=false;
+    }
+  }
   function renderImpactEvidence(route){
     const panel=$('impactEvidence'),list=$('impactEvidenceList'),evidence=(route?.impactEvidence||[]).slice(0,3),rev=begin('impactEvidence');
     list.replaceChildren();state.changedMethodIds=new Map();
@@ -660,8 +772,9 @@
     if(!state.workspaceGeneration||!$('autoRefresh').checked||document.hidden||state.polling)return;
     state.polling=true;
     try{
-      void loadCollectionStatus();const data=await api('/api/service/pipeline-status',{},'pipelinePoll');renderPipelineState(data);
+      void loadCollectionStatus();const data=await api('/api/service/pipeline-status',{},'pipelinePoll');
       if(data.generation!==state.workspaceGeneration){await loadSummary();return;}
+      renderPipelineState(data);
       const selection=state.runtimeSelection,listRevision=state.revisions.runtimeList,mode=state.runtimeMatch;
       if(!selection)return;
       if(state.runtimeOffset<=30){
@@ -677,9 +790,9 @@
       const detail=await api('/api/service/runtime-trace',runtimeDetailParams(selection,opened.traceId),'runtimeDetailPoll');
       if(state.runtimeSelection!==selection||state.selectedTrace!==opened||!current('runtimeTrace',traceRevision)||mode!==state.runtimeMatch)return;
       renderRuntimeContext(detail,selection);renderTrace({traceId:opened.traceId,...(detail.trace||{})},detail);renderFederation(detail,selection);if(detail.availability==='LINKED'&&detail.trace)void loadTraceIntegrity(selection,opened.traceId,true);else resetIntegrityPanel();
-    }catch(error){if(error.name!=='AbortError'){$('pipelineState').hidden=false;$('pipelineState').textContent='자동 확인 실패 · 현재 결과를 유지합니다. 마지막 성공 확인은 Trace 상세에 표시합니다. 다시 불러오기로 재시도할 수 있습니다.';}}
+    }catch(error){if(error.name!=='AbortError'){$('pipelineState').hidden=false;if(error instanceof AccessError){discardRuntimeEvidence();$('pipelineState').textContent=error.message;return;}$('pipelineState').textContent=error.message+' 자동 확인 실패 · 현재 결과를 유지합니다. 마지막 성공 확인은 Trace 상세에 표시합니다. 다시 불러오기로 재시도할 수 있습니다.';}}
     finally{state.polling=false;}
   }
-  function bind(){$('applicationPanel').addEventListener('toggle',()=>{if($('applicationPanel').open&&!state.applicationLoaded&&!$('workspace').hidden)void loadApplications(true);});$('retryApplications').addEventListener('click',()=>loadApplications(true));$('moreApplications').addEventListener('click',()=>loadApplications(false));$('retryAll').addEventListener('click',loadSummary);$('retryEndpoints').addEventListener('click',()=>loadList('endpoints',true));$('retryClasses').addEventListener('click',()=>loadList('classes',true));$('retryMethods').addEventListener('click',()=>loadList('methods',true));$('retryGraph').addEventListener('click',()=>state.graphMethodId&&loadGraph(state.graphMethodId,state.selected?.snapshotVersion||'current'));$('retryRuntime').addEventListener('click',()=>state.runtimeSelection&&loadRuntime(state.runtimeSelection,true));$('refreshRuntime').addEventListener('click',()=>state.runtimeSelection&&loadRuntime(state.runtimeSelection,true));$('moreRuntime').addEventListener('click',()=>state.runtimeSelection&&loadRuntime(state.runtimeSelection,false));$('retryTrace').addEventListener('click',()=>state.selectedTrace&&loadRuntimeTrace(state.selectedTrace));$('moduleFilter').addEventListener('change',e=>{state.module=e.target.value;state.className='';reset('모듈 범위가 바뀌었습니다. 목록에서 다시 선택하세요.');refreshApplications();});$('impactFilter').addEventListener('change',e=>{state.impact=e.target.value;clearSelection('변경 영향 범위가 바뀌었습니다. 목록에서 다시 선택하세요.');loadList('endpoints',true);});$('apiRoleFilter').addEventListener('change',e=>{state.apiRole=e.target.value;renderList('endpoints');});$('search').addEventListener('input',queueSearch);$('includePrivate').addEventListener('change',e=>{state.includePrivate=e.target.checked;if(state.graph)renderGraph(state.graph);if(state.tab==='methods')loadList('methods',true);});document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>activateTab(b.dataset.tab)));document.querySelectorAll('[data-focus]').forEach(b=>b.addEventListener('click',()=>{state.focus=b.dataset.focus;state.className='';$('methodsHeading').textContent='메서드';document.querySelectorAll('[data-focus]').forEach(c=>c.setAttribute('aria-pressed',String(c===b)));clearSelection('메서드 범위가 바뀌었습니다. 목록에서 다시 선택하세요.');loadList('methods',true);}));$('moreEndpoints').addEventListener('click',()=>loadList('endpoints',false));$('moreClasses').addEventListener('click',()=>loadList('classes',false));$('moreMethods').addEventListener('click',()=>loadList('methods',false));$('zoomIn').addEventListener('click',()=>applyScale(state.scale+.1));$('zoomOut').addEventListener('click',()=>applyScale(state.scale-.1));$('fitGraph').addEventListener('click',fitGraph);$('rootGraph').addEventListener('click',()=>document.querySelector('.graph-node.root')?.scrollIntoView({behavior:'smooth',block:'center',inline:'center'}));$('navigateMethod').addEventListener('click',()=>{$('graphViewport').focus();$('graphViewport').scrollIntoView({behavior:'smooth',block:'center'});});$('navigateRuntime').addEventListener('click',()=>{$('runtimePanel').scrollIntoView({behavior:'smooth',block:'start'});$('refreshRuntime').focus();});$('runtimeMatch').addEventListener('change',e=>{state.runtimeMatch=e.target.value;if(state.runtimeSelection)void loadRuntime(state.runtimeSelection,true);});const v=$('graphViewport');let drag;const stop=()=>{drag=null;v.classList.remove('dragging');};v.addEventListener('pointerdown',e=>{if(e.target!==v&&e.target!==$('graphPlane')&&e.target!==$('graphEdges'))return;drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:v.scrollLeft,top:v.scrollTop};v.classList.add('dragging');v.setPointerCapture(e.pointerId);});v.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;v.scrollLeft=drag.left-(e.clientX-drag.x);v.scrollTop=drag.top-(e.clientY-drag.y);});v.addEventListener('pointerup',stop);v.addEventListener('pointercancel',stop);}
+  function bind(){$('applicationPanel').addEventListener('toggle',()=>{if($('applicationPanel').open&&!state.applicationLoaded&&!$('workspace').hidden)void loadApplications(true);});$('retryApplications').addEventListener('click',()=>loadApplications(true));$('moreApplications').addEventListener('click',()=>loadApplications(false));$('retryAll').addEventListener('click',loadSummary);$('retryEndpoints').addEventListener('click',()=>loadList('endpoints',true));$('retryClasses').addEventListener('click',()=>loadList('classes',true));$('retryMethods').addEventListener('click',()=>loadList('methods',true));$('retryGraph').addEventListener('click',()=>state.graphMethodId&&loadGraph(state.graphMethodId,state.selected?.snapshotVersion||'current'));$('retryRuntime').addEventListener('click',()=>state.runtimeSelection&&loadRuntime(state.runtimeSelection,true));$('refreshRuntime').addEventListener('click',()=>state.runtimeSelection&&loadRuntime(state.runtimeSelection,true));$('moreRuntime').addEventListener('click',()=>state.runtimeSelection&&loadRuntime(state.runtimeSelection,false));$('retryTrace').addEventListener('click',()=>state.requestedTrace&&loadRuntimeTrace(state.requestedTrace));$('moduleFilter').addEventListener('change',e=>{state.module=e.target.value;state.className='';reset('모듈 범위가 바뀌었습니다. 목록에서 다시 선택하세요.');refreshApplications();});$('impactFilter').addEventListener('change',e=>{state.impact=e.target.value;clearSelection('변경 영향 범위가 바뀌었습니다. 목록에서 다시 선택하세요.');loadList('endpoints',true);});$('apiRoleFilter').addEventListener('change',e=>{state.apiRole=e.target.value;renderList('endpoints');});$('search').addEventListener('input',queueSearch);$('includePrivate').addEventListener('change',e=>{state.includePrivate=e.target.checked;if(state.graph)renderGraph(state.graph);if(state.tab==='methods')loadList('methods',true);});document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>activateTab(b.dataset.tab)));document.querySelectorAll('[data-focus]').forEach(b=>b.addEventListener('click',()=>{state.focus=b.dataset.focus;state.className='';$('methodsHeading').textContent='메서드';document.querySelectorAll('[data-focus]').forEach(c=>c.setAttribute('aria-pressed',String(c===b)));clearSelection('메서드 범위가 바뀌었습니다. 목록에서 다시 선택하세요.');loadList('methods',true);}));$('moreEndpoints').addEventListener('click',()=>loadList('endpoints',false));$('moreClasses').addEventListener('click',()=>loadList('classes',false));$('moreMethods').addEventListener('click',()=>loadList('methods',false));$('zoomIn').addEventListener('click',()=>applyScale(state.scale+.1));$('zoomOut').addEventListener('click',()=>applyScale(state.scale-.1));$('fitGraph').addEventListener('click',fitGraph);$('rootGraph').addEventListener('click',()=>document.querySelector('.graph-node.root')?.scrollIntoView({behavior:'smooth',block:'center',inline:'center'}));$('navigateMethod').addEventListener('click',()=>{$('graphViewport').focus();$('graphViewport').scrollIntoView({behavior:'smooth',block:'center'});});$('navigateRuntime').addEventListener('click',()=>{$('runtimePanel').scrollIntoView({behavior:'smooth',block:'start'});$('refreshRuntime').focus();});$('runtimeMatch').addEventListener('change',e=>{state.runtimeMatch=e.target.value;if(state.runtimeSelection)void loadRuntime(state.runtimeSelection,true);});const v=$('graphViewport');let drag;const stop=()=>{drag=null;v.classList.remove('dragging');};v.addEventListener('pointerdown',e=>{if(e.target!==v&&e.target!==$('graphPlane')&&e.target!==$('graphEdges'))return;drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:v.scrollLeft,top:v.scrollTop};v.classList.add('dragging');v.setPointerCapture(e.pointerId);});v.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;v.scrollLeft=drag.left-(e.clientX-drag.x);v.scrollTop=drag.top-(e.clientY-drag.y);});v.addEventListener('pointerup',stop);v.addEventListener('pointercancel',stop);}
   bind();document.querySelectorAll('.tab').forEach((tab,index,tabs)=>tab.addEventListener('keydown',e=>{const key=e.key;if(!['ArrowLeft','ArrowRight','Home','End'].includes(key))return;e.preventDefault();const next=key==='Home'?0:key==='End'?tabs.length-1:(index+(key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;tabs[next].focus();activateTab(tabs[next].dataset.tab);}));$('autoRefresh').addEventListener('change',()=>{renderPipelineState(state.pipelineStatus);if($('autoRefresh').checked)void pollWorkspace();});$('snapshotFilter').addEventListener('change',e=>{state.snapshotVersion=e.target.value;renderExplorationScope();state.module='';state.className='';$('moduleFilter').value='';refreshApplications();$('methodsHeading').textContent='메서드';clearSelection('스냅샷 범위가 바뀌었습니다. 목록에서 다시 선택하세요.');loadList(state.tab,true);void loadRuntimeContext();});new ResizeObserver(()=>{if(state.graph)fitGraph();}).observe($('graphViewport'));loadSummary();setInterval(pollWorkspace,5000);
 })();

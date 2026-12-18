@@ -16,7 +16,7 @@ from .source_link import SourceLink
 from .service import EvidenceWorkspace
 from .server import ASSETS, ROUTES, WorkspaceServer, QUERY_CONTRACT_HEADER
 
-SOURCE_CONTRACT = "jjamtong.service-query.v1"
+SOURCE_CONTRACT = "jjamtong.service-query.v2"
 LOCAL_ROUTES = {"/api/platform/" + name: "local_" + name
                 for name in ("summary", "catalog", "graph", "runtime", "activity")}
 MAX_BYTES = 512 * 1024
@@ -59,12 +59,12 @@ def read_local(port, path, params):
         response = connection.getresponse()
         if response.status in (401, 403):
             return {"problem": "restricted"}
+        if response.getheader(QUERY_CONTRACT_HEADER) != SOURCE_CONTRACT:
+            return {"problem": "contract"}
         if response.status == 409:
             return {"problem": "changed"}
         if response.status != 200:
             return {"problem": "unavailable"}
-        if response.getheader(QUERY_CONTRACT_HEADER) not in (None, SOURCE_CONTRACT):
-            return {"problem": "contract"}
         body = response.read(MAX_BYTES + 1)
         if len(body) > MAX_BYTES:
             return {"problem": "too_large"}

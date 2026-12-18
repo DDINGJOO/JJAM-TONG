@@ -305,7 +305,7 @@ class SourceWorkspaceTest(unittest.TestCase):
                     + "".join(f"{key}: {value}\r\n" for key, value in headers) + "\r\n")
             connection = Connection(wire.encode("ascii"))
             server = SimpleNamespace(workspace=workspace, query_contract=contract, assets={},
-                                     scheme="http", accounts=None, history_hook=None,
+                                     scheme="http", accounts=None, history_hook=None, query_for=None,
                                      routes={"/api/service/methods": "methods"},
                                      authorities={"localhost:8111"})
             Handler(connection, ("127.0.0.1", 40000), server)

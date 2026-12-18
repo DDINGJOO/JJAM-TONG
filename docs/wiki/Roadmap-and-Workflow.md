@@ -75,3 +75,6 @@ launchd에서, 실제 작업 결과는 실행기의 기록에서 확인한다. �
 검토 대기 체크포인트, 현재 소유 파일 해시가 모두 일치할 때만 후보가 된다.
 
 [공통 입력 #118](https://github.com/DDINGJOO/JJAM-TONG/issues/118)·[소스 배치 #119](https://github.com/DDINGJOO/JJAM-TONG/issues/119)·[다른 앱의 실행 검증 #121](https://github.com/DDINGJOO/JJAM-TONG/issues/121)은 대상별 가정을 공통 계약으로 바꾸는 작업을 추적한다. [재사용 기능의 검토 기준](../engineering/AGENT-ORCHESTRATION.md#재사용-기능의-검토-기준)에 따라 구조가 다른 입력과 실패 상태를 독립 검토한다. 한 대상의 통과를 전체 지원으로 확대하지 않는다.
+
+[독립 이슈의 병렬 예약 실행](../engineering/ISSUE-AUTOMATION.md#독립-이슈의-병렬-예약-실행)은 소유 범위와 선행 작업을 확인한 뒤 최대 세 작업을 격리한다.
+[독립 검토를 시작하지 못한 경우](../engineering/ISSUE-AUTOMATION.md#독립-검토-시작-실패와-별도-검토-인계)에는 구현 결과를 보존한다. 검토 명령의 종료 근거와 후보 변경이 일치해야 병합 적격으로 판정한다.

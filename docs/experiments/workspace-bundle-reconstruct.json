@@ -1,0 +1,1692 @@
+{
+  "strategy": "reconstruct",
+  "python": "3.9.6",
+  "host": "Darwin-arm64",
+  "sizes": {
+    "current": 1377,
+    "current-log": 902,
+    "current-sbom": 2168,
+    "baseline": 1378,
+    "baseline-log": 903,
+    "baseline-sbom": 2169,
+    "runtime": 1465,
+    "evidence_inputs": 1169
+  },
+  "pointerBytes": 1052,
+  "experimentSha256": "9db88f6b59f81592fc696f4e6a9043ce8d5c39645e603cfc0c62ce3b6021d974",
+  "readerSha256": "c6f25a22cf2496f5c7378466db6b6bea59715c464f4ff81501798912f7ef5789",
+  "phases": {
+    "normal": {
+      "wallSeconds": 1.82739,
+      "cpuSeconds": 1.19544,
+      "maxRssBytes": 38944768,
+      "requestsPerSecond": 70.05,
+      "overhead": {
+        "lockWaitNs": 36616125,
+        "locks": 128,
+        "reads": 1152,
+        "readBytes": 1610624,
+        "hashes": 1280,
+        "hashBytes": 1745280,
+        "parses": 512,
+        "parseBytes": 674816,
+        "constructs": 128
+      },
+      "outcome": {
+        "CURRENT": 128
+      },
+      "generations": {
+        "alpha": 128
+      },
+      "latencyMs": {
+        "p50": 43.691,
+        "p95": 53.315,
+        "p99": 55.534
+      },
+      "samplesMs": [
+        [
+          43.691,
+          35.639,
+          44.739,
+          36.85,
+          41.183,
+          39.767,
+          38.622,
+          37.063,
+          41.079,
+          45.828,
+          38.902,
+          38.142,
+          38.561,
+          36.461,
+          37.589,
+          37.39,
+          44.668,
+          55.534,
+          48.486,
+          44.36,
+          45.259,
+          51.047,
+          43.454,
+          42.341,
+          45.219,
+          49.567,
+          54.859,
+          48.89,
+          46.867,
+          47.766,
+          49.733,
+          49.448
+        ],
+        [
+          50.088,
+          41.61,
+          53.315,
+          46.682,
+          40.274,
+          45.544,
+          39.587,
+          39.181,
+          42.344,
+          39.68,
+          36.919,
+          38.374,
+          36.727,
+          37.529,
+          41.493,
+          37.062,
+          45.841,
+          49.044,
+          48.816,
+          45.637,
+          48.384,
+          44.621,
+          41.858,
+          51.908,
+          42.723,
+          44.722,
+          42.709,
+          48.869,
+          47.248,
+          48.08,
+          48.661,
+          43.869
+        ],
+        [
+          52.493,
+          40.592,
+          51.178,
+          43.581,
+          42.652,
+          43.343,
+          39.904,
+          39.139,
+          41.452,
+          36.688,
+          38.218,
+          37.009,
+          36.493,
+          35.477,
+          41.583,
+          41.668,
+          39.894,
+          52.093,
+          46.432,
+          45.916,
+          43.696,
+          50.132,
+          41.402,
+          43.997,
+          44.017,
+          49.055,
+          54.51,
+          45.195,
+          54.453,
+          54.355,
+          52.701,
+          43.403
+        ],
+        [
+          45.886,
+          38.216,
+          44.327,
+          39.369,
+          39.505,
+          35.912,
+          43.404,
+          40.149,
+          40.323,
+          42.401,
+          35.477,
+          38.752,
+          37.121,
+          37.953,
+          36.213,
+          44.041,
+          43.471,
+          49.761,
+          47.966,
+          44.768,
+          43.957,
+          46.278,
+          45.248,
+          39.339,
+          46.543,
+          40.349,
+          49.232,
+          47.222,
+          48.699,
+          56.23,
+          49.99,
+          51.096
+        ]
+      ],
+      "budgetMet": true
+    },
+    "current/replace": {
+      "wallSeconds": 0.05394,
+      "cpuSeconds": 0.03946,
+      "maxRssBytes": 38977536,
+      "requestsPerSecond": 74.16,
+      "overhead": {
+        "lockWaitNs": 2754084,
+        "locks": 4,
+        "reads": 8,
+        "readBytes": 9720,
+        "hashes": 12,
+        "hashBytes": 13928,
+        "parses": 4,
+        "parseBytes": 4208,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 51.982,
+        "p95": 53.393,
+        "p99": 53.393
+      },
+      "samplesMs": [
+        [
+          51.982
+        ],
+        [
+          52.781
+        ],
+        [
+          53.393
+        ],
+        [
+          45.873
+        ]
+      ],
+      "budgetMet": true
+    },
+    "current/delete": {
+      "wallSeconds": 0.04832,
+      "cpuSeconds": 0.03528,
+      "maxRssBytes": 38977536,
+      "requestsPerSecond": 82.79,
+      "overhead": {
+        "lockWaitNs": 2021209,
+        "locks": 4,
+        "reads": 8,
+        "readBytes": 4208,
+        "hashes": 8,
+        "hashBytes": 8416,
+        "parses": 4,
+        "parseBytes": 4208,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 44.575,
+        "p95": 47.764,
+        "p99": 47.764
+      },
+      "samplesMs": [
+        [
+          47.707
+        ],
+        [
+          42.16
+        ],
+        [
+          47.764
+        ],
+        [
+          44.575
+        ]
+      ],
+      "budgetMet": true
+    },
+    "current/corrupt": {
+      "wallSeconds": 0.04497,
+      "cpuSeconds": 0.02949,
+      "maxRssBytes": 38977536,
+      "requestsPerSecond": 88.95,
+      "overhead": {
+        "lockWaitNs": 2108958,
+        "locks": 4,
+        "reads": 8,
+        "readBytes": 4212,
+        "hashes": 12,
+        "hashBytes": 8420,
+        "parses": 4,
+        "parseBytes": 4208,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 42.194,
+        "p95": 44.471,
+        "p99": 44.471
+      },
+      "samplesMs": [
+        [
+          42.194
+        ],
+        [
+          44.471
+        ],
+        [
+          41.222
+        ],
+        [
+          43.888
+        ]
+      ],
+      "budgetMet": true
+    },
+    "current-log/replace": {
+      "wallSeconds": 0.05446,
+      "cpuSeconds": 0.03609,
+      "maxRssBytes": 38977536,
+      "requestsPerSecond": 73.44,
+      "overhead": {
+        "lockWaitNs": 6024334,
+        "locks": 4,
+        "reads": 24,
+        "readBytes": 29376,
+        "hashes": 28,
+        "hashBytes": 33584,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 52.667,
+        "p95": 53.989,
+        "p99": 53.989
+      },
+      "samplesMs": [
+        [
+          53.77
+        ],
+        [
+          53.989
+        ],
+        [
+          52.667
+        ],
+        [
+          48.589
+        ]
+      ],
+      "budgetMet": true
+    },
+    "current-log/delete": {
+      "wallSeconds": 0.05265,
+      "cpuSeconds": 0.03525,
+      "maxRssBytes": 38977536,
+      "requestsPerSecond": 75.97,
+      "overhead": {
+        "lockWaitNs": 6057917,
+        "locks": 4,
+        "reads": 24,
+        "readBytes": 25764,
+        "hashes": 24,
+        "hashBytes": 29972,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 48.211,
+        "p95": 52.372,
+        "p99": 52.372
+      },
+      "samplesMs": [
+        [
+          51.263
+        ],
+        [
+          48.211
+        ],
+        [
+          44.981
+        ],
+        [
+          52.372
+        ]
+      ],
+      "budgetMet": true
+    },
+    "current-log/corrupt": {
+      "wallSeconds": 0.05677,
+      "cpuSeconds": 0.03879,
+      "maxRssBytes": 38977536,
+      "requestsPerSecond": 70.46,
+      "overhead": {
+        "lockWaitNs": 6597416,
+        "locks": 4,
+        "reads": 24,
+        "readBytes": 25768,
+        "hashes": 28,
+        "hashBytes": 29976,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 48.327,
+        "p95": 56.439,
+        "p99": 56.439
+      },
+      "samplesMs": [
+        [
+          56.397
+        ],
+        [
+          48.327
+        ],
+        [
+          45.395
+        ],
+        [
+          56.439
+        ]
+      ],
+      "budgetMet": true
+    },
+    "current-sbom/replace": {
+      "wallSeconds": 0.04923,
+      "cpuSeconds": 0.03341,
+      "maxRssBytes": 38977536,
+      "requestsPerSecond": 81.25,
+      "overhead": {
+        "lockWaitNs": 7481917,
+        "locks": 4,
+        "reads": 28,
+        "readBytes": 38048,
+        "hashes": 32,
+        "hashBytes": 42256,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 44.121,
+        "p95": 48.844,
+        "p99": 48.844
+      },
+      "samplesMs": [
+        [
+          41.3
+        ],
+        [
+          48.844
+        ],
+        [
+          47.837
+        ],
+        [
+          44.121
+        ]
+      ],
+      "budgetMet": true
+    },
+    "current-sbom/delete": {
+      "wallSeconds": 0.0564,
+      "cpuSeconds": 0.04046,
+      "maxRssBytes": 38977536,
+      "requestsPerSecond": 70.92,
+      "overhead": {
+        "lockWaitNs": 13704626,
+        "locks": 4,
+        "reads": 28,
+        "readBytes": 29372,
+        "hashes": 28,
+        "hashBytes": 33580,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 49.076,
+        "p95": 56.115,
+        "p99": 56.115
+      },
+      "samplesMs": [
+        [
+          55.89
+        ],
+        [
+          46.814
+        ],
+        [
+          49.076
+        ],
+        [
+          56.115
+        ]
+      ],
+      "budgetMet": true
+    },
+    "current-sbom/corrupt": {
+      "wallSeconds": 0.04571,
+      "cpuSeconds": 0.03044,
+      "maxRssBytes": 38977536,
+      "requestsPerSecond": 87.5,
+      "overhead": {
+        "lockWaitNs": 6984707,
+        "locks": 4,
+        "reads": 28,
+        "readBytes": 29376,
+        "hashes": 32,
+        "hashBytes": 33584,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 41.313,
+        "p95": 45.453,
+        "p99": 45.453
+      },
+      "samplesMs": [
+        [
+          39.149
+        ],
+        [
+          43.459
+        ],
+        [
+          41.313
+        ],
+        [
+          45.453
+        ]
+      ],
+      "budgetMet": true
+    },
+    "baseline/replace": {
+      "wallSeconds": 0.04399,
+      "cpuSeconds": 0.02876,
+      "maxRssBytes": 38977536,
+      "requestsPerSecond": 90.94,
+      "overhead": {
+        "lockWaitNs": 3461375,
+        "locks": 4,
+        "reads": 12,
+        "readBytes": 15232,
+        "hashes": 16,
+        "hashBytes": 19440,
+        "parses": 4,
+        "parseBytes": 4208,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 40.263,
+        "p95": 43.707,
+        "p99": 43.707
+      },
+      "samplesMs": [
+        [
+          38.904
+        ],
+        [
+          42.442
+        ],
+        [
+          40.263
+        ],
+        [
+          43.707
+        ]
+      ],
+      "budgetMet": true
+    },
+    "baseline/delete": {
+      "wallSeconds": 0.04624,
+      "cpuSeconds": 0.03112,
+      "maxRssBytes": 38977536,
+      "requestsPerSecond": 86.5,
+      "overhead": {
+        "lockWaitNs": 2660541,
+        "locks": 4,
+        "reads": 12,
+        "readBytes": 9716,
+        "hashes": 12,
+        "hashBytes": 13924,
+        "parses": 4,
+        "parseBytes": 4208,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 42.4,
+        "p95": 45.761,
+        "p99": 45.761
+      },
+      "samplesMs": [
+        [
+          42.4
+        ],
+        [
+          45.761
+        ],
+        [
+          41.477
+        ],
+        [
+          44.805
+        ]
+      ],
+      "budgetMet": true
+    },
+    "baseline/corrupt": {
+      "wallSeconds": 0.04727,
+      "cpuSeconds": 0.03229,
+      "maxRssBytes": 38977536,
+      "requestsPerSecond": 84.62,
+      "overhead": {
+        "lockWaitNs": 3404417,
+        "locks": 4,
+        "reads": 12,
+        "readBytes": 9720,
+        "hashes": 16,
+        "hashBytes": 13928,
+        "parses": 4,
+        "parseBytes": 4208,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 43.918,
+        "p95": 46.744,
+        "p99": 46.744
+      },
+      "samplesMs": [
+        [
+          43.918
+        ],
+        [
+          46.351
+        ],
+        [
+          46.744
+        ],
+        [
+          41.254
+        ]
+      ],
+      "budgetMet": true
+    },
+    "baseline-log/replace": {
+      "wallSeconds": 0.28925,
+      "cpuSeconds": 0.04896,
+      "maxRssBytes": 38977536,
+      "requestsPerSecond": 13.83,
+      "overhead": {
+        "lockWaitNs": 7449083,
+        "locks": 4,
+        "reads": 32,
+        "readBytes": 41660,
+        "hashes": 36,
+        "hashBytes": 45868,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 273.868,
+        "p95": 288.689,
+        "p99": 288.689
+      },
+      "samplesMs": [
+        [
+          270.038
+        ],
+        [
+          273.868
+        ],
+        [
+          288.689
+        ],
+        [
+          282.475
+        ]
+      ],
+      "budgetMet": true
+    },
+    "baseline-log/delete": {
+      "wallSeconds": 0.0641,
+      "cpuSeconds": 0.04729,
+      "maxRssBytes": 38993920,
+      "requestsPerSecond": 62.4,
+      "overhead": {
+        "lockWaitNs": 9970834,
+        "locks": 4,
+        "reads": 32,
+        "readBytes": 38044,
+        "hashes": 32,
+        "hashBytes": 42252,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 55.96,
+        "p95": 63.471,
+        "p99": 63.471
+      },
+      "samplesMs": [
+        [
+          63.471
+        ],
+        [
+          62.77
+        ],
+        [
+          55.96
+        ],
+        [
+          55.327
+        ]
+      ],
+      "budgetMet": true
+    },
+    "baseline-log/corrupt": {
+      "wallSeconds": 0.04757,
+      "cpuSeconds": 0.03274,
+      "maxRssBytes": 39010304,
+      "requestsPerSecond": 84.08,
+      "overhead": {
+        "lockWaitNs": 9923208,
+        "locks": 4,
+        "reads": 32,
+        "readBytes": 38048,
+        "hashes": 36,
+        "hashBytes": 42256,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 41.349,
+        "p95": 47.086,
+        "p99": 47.086
+      },
+      "samplesMs": [
+        [
+          46.948
+        ],
+        [
+          47.086
+        ],
+        [
+          40.383
+        ],
+        [
+          41.349
+        ]
+      ],
+      "budgetMet": true
+    },
+    "baseline-sbom/replace": {
+      "wallSeconds": 0.04815,
+      "cpuSeconds": 0.03336,
+      "maxRssBytes": 39026688,
+      "requestsPerSecond": 83.07,
+      "overhead": {
+        "lockWaitNs": 10012583,
+        "locks": 4,
+        "reads": 36,
+        "readBytes": 50336,
+        "hashes": 40,
+        "hashBytes": 54544,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 41.214,
+        "p95": 47.642,
+        "p99": 47.642
+      },
+      "samplesMs": [
+        [
+          39.891
+        ],
+        [
+          47.074
+        ],
+        [
+          47.642
+        ],
+        [
+          41.214
+        ]
+      ],
+      "budgetMet": true
+    },
+    "baseline-sbom/delete": {
+      "wallSeconds": 0.04894,
+      "cpuSeconds": 0.03232,
+      "maxRssBytes": 39043072,
+      "requestsPerSecond": 81.74,
+      "overhead": {
+        "lockWaitNs": 10254209,
+        "locks": 4,
+        "reads": 36,
+        "readBytes": 41656,
+        "hashes": 36,
+        "hashBytes": 45864,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 41.2,
+        "p95": 48.678,
+        "p99": 48.678
+      },
+      "samplesMs": [
+        [
+          41.2
+        ],
+        [
+          40.219
+        ],
+        [
+          44.462
+        ],
+        [
+          48.678
+        ]
+      ],
+      "budgetMet": true
+    },
+    "baseline-sbom/corrupt": {
+      "wallSeconds": 0.04829,
+      "cpuSeconds": 0.03223,
+      "maxRssBytes": 39043072,
+      "requestsPerSecond": 82.83,
+      "overhead": {
+        "lockWaitNs": 9736834,
+        "locks": 4,
+        "reads": 36,
+        "readBytes": 41660,
+        "hashes": 40,
+        "hashBytes": 45868,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 40.442,
+        "p95": 47.906,
+        "p99": 47.906
+      },
+      "samplesMs": [
+        [
+          47.906
+        ],
+        [
+          39.083
+        ],
+        [
+          40.442
+        ],
+        [
+          44.954
+        ]
+      ],
+      "budgetMet": true
+    },
+    "runtime/replace": {
+      "wallSeconds": 0.04404,
+      "cpuSeconds": 0.02975,
+      "maxRssBytes": 39043072,
+      "requestsPerSecond": 90.83,
+      "overhead": {
+        "lockWaitNs": 4068459,
+        "locks": 4,
+        "reads": 16,
+        "readBytes": 21092,
+        "hashes": 20,
+        "hashBytes": 25300,
+        "parses": 4,
+        "parseBytes": 4208,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 40.466,
+        "p95": 43.774,
+        "p99": 43.774
+      },
+      "samplesMs": [
+        [
+          39.552
+        ],
+        [
+          40.466
+        ],
+        [
+          42.571
+        ],
+        [
+          43.774
+        ]
+      ],
+      "budgetMet": true
+    },
+    "runtime/delete": {
+      "wallSeconds": 0.04482,
+      "cpuSeconds": 0.03017,
+      "maxRssBytes": 39043072,
+      "requestsPerSecond": 89.24,
+      "overhead": {
+        "lockWaitNs": 4158376,
+        "locks": 4,
+        "reads": 16,
+        "readBytes": 15228,
+        "hashes": 16,
+        "hashBytes": 19436,
+        "parses": 4,
+        "parseBytes": 4208,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 40.958,
+        "p95": 44.413,
+        "p99": 44.413
+      },
+      "samplesMs": [
+        [
+          44.413
+        ],
+        [
+          40.958
+        ],
+        [
+          39.941
+        ],
+        [
+          43.778
+        ]
+      ],
+      "budgetMet": true
+    },
+    "runtime/corrupt": {
+      "wallSeconds": 0.04477,
+      "cpuSeconds": 0.03007,
+      "maxRssBytes": 39043072,
+      "requestsPerSecond": 89.35,
+      "overhead": {
+        "lockWaitNs": 4196751,
+        "locks": 4,
+        "reads": 16,
+        "readBytes": 15232,
+        "hashes": 20,
+        "hashBytes": 19440,
+        "parses": 4,
+        "parseBytes": 4208,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 40.647,
+        "p95": 44.502,
+        "p99": 44.502
+      },
+      "samplesMs": [
+        [
+          39.835
+        ],
+        [
+          40.647
+        ],
+        [
+          43.067
+        ],
+        [
+          44.502
+        ]
+      ],
+      "budgetMet": true
+    },
+    "evidence_inputs/replace": {
+      "wallSeconds": 0.04524,
+      "cpuSeconds": 0.03193,
+      "maxRssBytes": 39059456,
+      "requestsPerSecond": 88.43,
+      "overhead": {
+        "lockWaitNs": 5395125,
+        "locks": 4,
+        "reads": 20,
+        "readBytes": 25768,
+        "hashes": 24,
+        "hashBytes": 29976,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 42.053,
+        "p95": 44.827,
+        "p99": 44.827
+      },
+      "samplesMs": [
+        [
+          41.228
+        ],
+        [
+          44.085
+        ],
+        [
+          44.827
+        ],
+        [
+          42.053
+        ]
+      ],
+      "budgetMet": true
+    },
+    "evidence_inputs/delete": {
+      "wallSeconds": 0.04474,
+      "cpuSeconds": 0.03027,
+      "maxRssBytes": 39059456,
+      "requestsPerSecond": 89.41,
+      "overhead": {
+        "lockWaitNs": 5002458,
+        "locks": 4,
+        "reads": 20,
+        "readBytes": 21088,
+        "hashes": 20,
+        "hashBytes": 25296,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 41.803,
+        "p95": 44.284,
+        "p99": 44.284
+      },
+      "samplesMs": [
+        [
+          41.803
+        ],
+        [
+          44.284
+        ],
+        [
+          40.095
+        ],
+        [
+          43.258
+        ]
+      ],
+      "budgetMet": true
+    },
+    "evidence_inputs/corrupt": {
+      "wallSeconds": 0.04692,
+      "cpuSeconds": 0.033,
+      "maxRssBytes": 39059456,
+      "requestsPerSecond": 85.25,
+      "overhead": {
+        "lockWaitNs": 5097417,
+        "locks": 4,
+        "reads": 20,
+        "readBytes": 21092,
+        "hashes": 24,
+        "hashBytes": 25300,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "STALE": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 45.302,
+        "p95": 46.66,
+        "p99": 46.66
+      },
+      "samplesMs": [
+        [
+          45.879
+        ],
+        [
+          45.302
+        ],
+        [
+          39.907
+        ],
+        [
+          46.66
+        ]
+      ],
+      "budgetMet": true
+    },
+    "external/index/replace": {
+      "wallSeconds": 0.00596,
+      "cpuSeconds": 0.00708,
+      "maxRssBytes": 39059456,
+      "requestsPerSecond": 670.98,
+      "overhead": {
+        "lockWaitNs": 6527290,
+        "locks": 4,
+        "reads": 36,
+        "readBytes": 50332,
+        "hashes": 40,
+        "hashBytes": 54540,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "RUNTIME_BINDING_MISMATCH": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 3.624,
+        "p95": 5.719,
+        "p99": 5.719
+      },
+      "samplesMs": [
+        [
+          4.859
+        ],
+        [
+          2.601
+        ],
+        [
+          3.624
+        ],
+        [
+          5.719
+        ]
+      ],
+      "budgetMet": true
+    },
+    "external/index/delete": {
+      "wallSeconds": 0.00544,
+      "cpuSeconds": 0.00609,
+      "maxRssBytes": 39059456,
+      "requestsPerSecond": 735.01,
+      "overhead": {
+        "lockWaitNs": 6226916,
+        "locks": 4,
+        "reads": 36,
+        "readBytes": 50332,
+        "hashes": 40,
+        "hashBytes": 54540,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "RUNTIME_BINDING_MISMATCH": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 3.112,
+        "p95": 5.195,
+        "p99": 5.195
+      },
+      "samplesMs": [
+        [
+          3.112
+        ],
+        [
+          1.958
+        ],
+        [
+          4.328
+        ],
+        [
+          5.195
+        ]
+      ],
+      "budgetMet": true
+    },
+    "external/manifest/replace": {
+      "wallSeconds": 0.00576,
+      "cpuSeconds": 0.00667,
+      "maxRssBytes": 39059456,
+      "requestsPerSecond": 693.94,
+      "overhead": {
+        "lockWaitNs": 6313709,
+        "locks": 4,
+        "reads": 36,
+        "readBytes": 50332,
+        "hashes": 40,
+        "hashBytes": 54540,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "RUNTIME_BINDING_MISMATCH": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 3.379,
+        "p95": 5.536,
+        "p99": 5.536
+      },
+      "samplesMs": [
+        [
+          3.379
+        ],
+        [
+          2.055
+        ],
+        [
+          4.66
+        ],
+        [
+          5.536
+        ]
+      ],
+      "budgetMet": true
+    },
+    "external/manifest/delete": {
+      "wallSeconds": 0.00481,
+      "cpuSeconds": 0.00534,
+      "maxRssBytes": 39059456,
+      "requestsPerSecond": 831.06,
+      "overhead": {
+        "lockWaitNs": 5725084,
+        "locks": 4,
+        "reads": 36,
+        "readBytes": 50332,
+        "hashes": 40,
+        "hashBytes": 54540,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "RUNTIME_BINDING_MISMATCH": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 2.733,
+        "p95": 4.586,
+        "p99": 4.586
+      },
+      "samplesMs": [
+        [
+          3.704
+        ],
+        [
+          2.733
+        ],
+        [
+          1.554
+        ],
+        [
+          4.586
+        ]
+      ],
+      "budgetMet": true
+    },
+    "external/artifact/replace": {
+      "wallSeconds": 0.02383,
+      "cpuSeconds": 0.02006,
+      "maxRssBytes": 39108608,
+      "requestsPerSecond": 167.87,
+      "overhead": {
+        "lockWaitNs": 10183832,
+        "locks": 4,
+        "reads": 36,
+        "readBytes": 50332,
+        "hashes": 40,
+        "hashBytes": 54540,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "RUNTIME_BINDING_MISMATCH": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 18.576,
+        "p95": 23.462,
+        "p99": 23.462
+      },
+      "samplesMs": [
+        [
+          15.998
+        ],
+        [
+          23.462
+        ],
+        [
+          18.576
+        ],
+        [
+          21.757
+        ]
+      ],
+      "budgetMet": true
+    },
+    "external/artifact/delete": {
+      "wallSeconds": 0.00608,
+      "cpuSeconds": 0.00703,
+      "maxRssBytes": 39108608,
+      "requestsPerSecond": 657.45,
+      "overhead": {
+        "lockWaitNs": 6302292,
+        "locks": 4,
+        "reads": 36,
+        "readBytes": 50332,
+        "hashes": 40,
+        "hashBytes": 54540,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "RUNTIME_BINDING_MISMATCH": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 3.745,
+        "p95": 5.743,
+        "p99": 5.743
+      },
+      "samplesMs": [
+        [
+          5.743
+        ],
+        [
+          4.814
+        ],
+        [
+          2.549
+        ],
+        [
+          3.745
+        ]
+      ],
+      "budgetMet": true
+    },
+    "external/recovered": {
+      "wallSeconds": 0.0473,
+      "cpuSeconds": 0.03319,
+      "maxRssBytes": 39124992,
+      "requestsPerSecond": 84.57,
+      "overhead": {
+        "lockWaitNs": 10147875,
+        "locks": 4,
+        "reads": 36,
+        "readBytes": 50332,
+        "hashes": 40,
+        "hashBytes": 54540,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "CURRENT": 4
+      },
+      "generations": {
+        "alpha": 4
+      },
+      "latencyMs": {
+        "p50": 41.814,
+        "p95": 46.846,
+        "p99": 46.846
+      },
+      "samplesMs": [
+        [
+          41.814
+        ],
+        [
+          46.327
+        ],
+        [
+          46.846
+        ],
+        [
+          38.57
+        ]
+      ],
+      "budgetMet": true
+    },
+    "overlap": {
+      "wallSeconds": 0.63383,
+      "cpuSeconds": 0.40943,
+      "maxRssBytes": 39239680,
+      "requestsPerSecond": 75.73,
+      "overhead": {
+        "lockWaitNs": 18572624,
+        "locks": 48,
+        "reads": 432,
+        "readBytes": 603984,
+        "hashes": 480,
+        "hashBytes": 654480,
+        "parses": 192,
+        "parseBytes": 253056,
+        "constructs": 48
+      },
+      "outcome": {
+        "CURRENT": 48
+      },
+      "generations": {
+        "alpha": 30,
+        "bravo": 18
+      },
+      "latencyMs": {
+        "p50": 38.432,
+        "p95": 45.148,
+        "p99": 50.25
+      },
+      "samplesMs": [
+        [
+          39.266,
+          40.892,
+          35.946,
+          38.278,
+          40.477,
+          43.751,
+          35.731,
+          38.432,
+          37.208,
+          36.796,
+          37.995,
+          37.091
+        ],
+        [
+          41.23,
+          43.81,
+          35.76,
+          38.491,
+          41.093,
+          45.148,
+          41.441,
+          35.689,
+          36.305,
+          35.929,
+          35.084,
+          38.389
+        ],
+        [
+          47.654,
+          39.53,
+          37.132,
+          40.994,
+          50.25,
+          39.416,
+          43.784,
+          37.195,
+          37.19,
+          40.4,
+          35.175,
+          32.993
+        ],
+        [
+          43.942,
+          41.31,
+          34.456,
+          39.629,
+          41.168,
+          43.666,
+          40.967,
+          37.156,
+          36.413,
+          38.091,
+          42.227,
+          35.179
+        ]
+      ],
+      "budgetMet": true
+    },
+    "switched": {
+      "wallSeconds": 0.04876,
+      "cpuSeconds": 0.03326,
+      "maxRssBytes": 39239680,
+      "requestsPerSecond": 82.03,
+      "overhead": {
+        "lockWaitNs": 11147584,
+        "locks": 4,
+        "reads": 36,
+        "readBytes": 50332,
+        "hashes": 40,
+        "hashBytes": 54540,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "CURRENT": 4
+      },
+      "generations": {
+        "bravo": 4
+      },
+      "latencyMs": {
+        "p50": 44.097,
+        "p95": 48.488,
+        "p99": 48.488
+      },
+      "samplesMs": [
+        [
+          46.762
+        ],
+        [
+          44.097
+        ],
+        [
+          39.983
+        ],
+        [
+          48.488
+        ]
+      ],
+      "budgetMet": true
+    },
+    "oldPin": {
+      "wallSeconds": 0.00559,
+      "cpuSeconds": 0.00625,
+      "maxRssBytes": 39239680,
+      "requestsPerSecond": 714.96,
+      "overhead": {
+        "lockWaitNs": 6292916,
+        "locks": 4,
+        "reads": 36,
+        "readBytes": 50332,
+        "hashes": 40,
+        "hashBytes": 54540,
+        "parses": 16,
+        "parseBytes": 21088,
+        "constructs": 4
+      },
+      "outcome": {
+        "409": 4
+      },
+      "generations": {},
+      "latencyMs": {
+        "p50": 3.017,
+        "p95": 5.348,
+        "p99": 5.348
+      },
+      "samplesMs": [
+        [
+          2.241
+        ],
+        [
+          3.017
+        ],
+        [
+          4.131
+        ],
+        [
+          5.348
+        ]
+      ],
+      "budgetMet": true
+    }
+  }
+}

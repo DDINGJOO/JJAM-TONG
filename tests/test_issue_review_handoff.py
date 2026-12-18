@@ -321,5 +321,56 @@ class ReviewHandoffTests(unittest.TestCase):
         self.assertEqual(self.inspect(head)["reason"], "independent_pm_review_invalid")
 
 
+    def start(self, head, option, argv):
+        cmd = [sys.executable, "-B", review.__file__, "--source", str(self.source), "--outer-state", str(self.outer),
+               "--pm-home", str(self.pm_home), "--issue", str(fixtures.FIRST), "--base", self.base, "--head", head,
+               option, json.dumps(argv)]
+        result = subprocess.run(cmd, cwd=self.fixture, capture_output=True)
+        self.assertEqual(result.returncode, 1, (result.stdout, result.stderr))
+        return json.loads(result.stdout)
+
+    def test_nested_denial_survives_restart_and_separate_review_is_bound_to_the_same_head_once(self):
+        self.seal()
+        head = self.commit()
+        denied = self.fixture / "not-executable"
+        denied.write_text("#!/bin/sh\nexit 0\n")
+        denied.chmod(0o600)
+        self.assertEqual(self.start(head, "--nested-review", [str(denied)])["reason"], "nested_permission_denied")
+        self.assertEqual(self.start(head, "--nested-review", [str(denied)])["reason"], "review_already_requested")
+        marker = self.fixture / "reviewed"
+        command = [sys.executable, "-c",
+                   "import os,pathlib,json;record=json.loads(pathlib.Path(os.environ['JJAMTONG_REVIEW_BINDING']).read_text());"
+                   f"assert record['head']=={head!r};pathlib.Path({str(marker)!r}).open('x').write(record['review_id'])"]
+        other = self.git("commit-tree", head + "^{tree}", "-p", self.base, "-m", "new head").strip()
+        self.assertEqual(self.start(other, "--separate-review", command)["reason"], "no_matching_review_handoff")
+        self.assertFalse(marker.exists())
+        directory = self.pm_home / "pm-review-starts" / self.proof["id"] / "nested"
+        evidence = next((directory / "evidence").glob("*.json"))
+        saved = evidence.read_bytes()
+        evidence.unlink()
+        self.assertEqual(self.start(head, "--separate-review", command)["reason"], "no_matching_review_handoff")
+        self.assertFalse(marker.exists())
+        evidence.write_bytes(saved)
+        self.assertEqual(self.start(head, "--separate-review", command)["reason"], "review_command_finished")
+        self.assertEqual(marker.read_text(), self.proof["id"])
+        self.assertEqual(self.start(head, "--separate-review", command)["reason"], "review_already_requested")
+        self.assertEqual(self.inspect(head)["status"], "pending")
+        checks = [["git", "diff", "--check", "HEAD^", "HEAD"]]
+        self.acknowledge(commands=[{"argv": checks[0], "exit_code": 0}])
+        self.assertEqual(self.verify(head, checks)["status"], "eligible")
+        self.assertEqual(self.proof, fixtures.automation.read_dispatch_review(self.outer, fixtures.FIRST))
+
+    def test_review_failure_or_interrupted_claim_does_not_launch_another_reviewer(self):
+        self.seal()
+        head = self.commit()
+        failed = [sys.executable, "-c", "raise SystemExit(2)"]
+        self.assertEqual(self.start(head, "--nested-review", failed)["reason"], "review_command_failed")
+        self.assertEqual(self.start(head, "--separate-review", failed)["reason"], "no_matching_review_handoff")
+        folder = self.pm_home / "pm-review-starts" / self.proof["id"]
+        (folder / "nested.json").unlink()
+        self.assertEqual(self.start(head, "--separate-review", failed)["reason"], "nested_outcome_unknown")
+        self.assertEqual(self.start(head, "--nested-review", failed)["reason"], "review_already_requested")
+
+
 if __name__ == "__main__":
     unittest.main()

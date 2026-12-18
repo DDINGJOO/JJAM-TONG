@@ -4,7 +4,10 @@ import hashlib
 import json
 from pathlib import Path
 
-from evaluator import evaluate, manifest_gate
+if __package__:
+    from .evaluator import evaluate, manifest_gate
+else:
+    from evaluator import evaluate, manifest_gate
 
 ROOT = Path(__file__).parent
 DENIAL_KEYS = {"sourceRef", "sourceRefs", "relation", "count", "exists", "content", "evidence"}
@@ -89,7 +92,30 @@ def main():
     assert evaluate(denied_malformed) == oracle["cases"]["S07"]["agentApi"]
     wrong_build = copy.deepcopy(fixture["scenarios"][3]); wrong_build["evidence"][0]["build"] = wrong_build["request"]["build"]
     assert evaluate(wrong_build) != oracle["cases"]["S04"]["agentApi"]
-    assert len(digest("fixture-v1.json")) == len(digest("oracle-v1.json")) == 64
+    empty = copy.deepcopy(direct)
+    empty["evidence"] = []
+    assert evaluate(empty)["status"] == "UNRESOLVED"
+    for malformed in (["trace"], {"name": "same-name"}, {"traceId": ""}, {"traceId": 42}):
+        bad = copy.deepcopy(direct)
+        bad["request"]["correlation"] = bad["evidence"][0]["link"] = malformed
+        assert evaluate(bad)["status"] == "UNRESOLVED"
+    absent = copy.deepcopy(direct)
+    del absent["request"]["tenant"]
+    del absent["request"]["authorization"]["tenant"]
+    assert set(evaluate(absent)) == {"access", "reason"} and evaluate(absent)["access"] == "DENIED"
+    plan = load("comparison-plan-v1.json")
+    assert digest("comparison-plan-v1.json") == "d89cbeb62721d3499fba02ddaab36b05bf2cb7f7f0ef417132e8ac0f9c40f86e"
+    assert plan["fixtureSha256"] == digest("fixture-v1.json")
+    assert plan["syntheticOracleSha256"] == digest("oracle-v1.json")
+    assert plan["humanOracleSha256"] is None
+    assert len(plan["candidates"]) == 4
+    for candidate in plan["candidates"]:
+        assert candidate["executionBlocked"] and candidate["blockedReasons"]
+        assert all(component in plan["images"] for component in candidate["components"])
+
+
+def test_preflight():
+    main()
 
 
 if __name__ == "__main__":

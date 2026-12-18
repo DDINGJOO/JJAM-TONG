@@ -2,17 +2,22 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path, PurePosixPath
 
 from tools.evidence_store.contracts import EvidenceTimeout
+from .evidence_inputs import _no_duplicates
 from .runtime import MAX_CONFIG_BYTES, SourceRuntimeWorkspace
 from .workspace import SourceWorkspace
 
 try:
     import psycopg
 except ModuleNotFoundError:  # The base local runtime has no PostgreSQL-backed store.
+    PEER_ACCESS_ERRORS = (PermissionError,)
     RECOVERABLE_PEER_STORE_ERRORS = (EvidenceTimeout,)
 else:
+    PEER_ACCESS_ERRORS = (PermissionError, psycopg.errors.InsufficientPrivilege,
+                          psycopg.errors.InvalidAuthorizationSpecification)
     RECOVERABLE_PEER_STORE_ERRORS = (EvidenceTimeout, psycopg.errors.QueryCanceled,
                                      psycopg.OperationalError, psycopg.InterfaceError)
 
@@ -45,6 +50,23 @@ class FederationWorkspace:
             runtime = SourceRuntimeWorkspace.from_bytes(source, json.dumps(v1, separators=(",", ":")).encode(), self.store)
             self.members.append({"id": member_id, "workspace": runtime, "binding": binding})
             seen_ids.add(member_id); seen_streams.add(stream)
+        self.tenant = tenant
+        # Expected streams describe a bounded coverage check, never a new read grant.
+        self.expected = self._expected(raw.get("expectedStreams", []))
+
+    @classmethod
+    def _expected(cls, items):
+        if not isinstance(items, list) or len(items) > MAX_MEMBERS:
+            raise ValueError("Invalid expected streams")
+        expected = {}
+        for item in items:
+            if (not isinstance(item, dict) or set(item) != {"id", "sourceId", "runId", "indexSha256"}
+                    or not all(cls._identifier(item[k]) for k in ("id", "sourceId", "runId"))
+                    or not isinstance(item["indexSha256"], str)
+                    or not re.fullmatch("[0-9a-f]{64}", item["indexSha256"]) or item["id"] in expected):
+                raise ValueError("Invalid expected stream")
+            expected[item["id"]] = (item["sourceId"], item["runId"], item["indexSha256"])
+        return expected
 
     @staticmethod
     def _identifier(value):
@@ -53,9 +75,9 @@ class FederationWorkspace:
 
     @classmethod
     def _read_config(cls, config):
-        try: raw = json.loads(SourceRuntimeWorkspace._read(config, MAX_CONFIG_BYTES))
+        try: raw = json.loads(SourceRuntimeWorkspace._read(config, MAX_CONFIG_BYTES), object_pairs_hook=_no_duplicates)
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as error: raise ValueError("Invalid federation configuration") from error
-        if (not isinstance(raw, dict) or set(raw) != {"schema", "environment", "members"} or raw.get("schema") != SCHEMA
+        if (not isinstance(raw, dict) or set(raw) - {"expectedStreams"} != {"schema", "environment", "members"} or raw.get("schema") != SCHEMA
                 or not cls._identifier(raw.get("environment")) or not isinstance(raw.get("members"), list) or not 1 <= len(raw["members"]) <= MAX_MEMBERS):
             raise ValueError("Invalid federation configuration")
         if any(not isinstance(item, dict) or set(item) != {"id", "sourceSnapshot", "runtimeBinding"} for item in raw["members"]): raise ValueError("Invalid federation member")
@@ -122,6 +144,10 @@ class FederationWorkspace:
     def _origin_member(self, result):
         matches = []
         for member in self.members:
+            binding = member["binding"]
+            if (result.get("runtimeScope") != {"tenant": binding["tenant"], "sourceId": binding["sourceId"]}
+                    or result.get("ref") != binding["ref"]):
+                continue
             verified, _ = member["workspace"]._verify("current")
             if self._same_origin(result, verified): matches.append((member, verified))
         return matches[0] if len(matches) == 1 else (None, None)
@@ -156,7 +182,28 @@ class FederationWorkspace:
         # the bounded method owns its federation-safe default cap.
         return bounded_trace(query), query
 
-    def federated_runtime_trace(self, params):
+    @staticmethod
+    def _relation_gaps(entries, trace_id):
+        # Correlate only observed span IDs within this exact trace. A link to
+        # another trace never acts as a parent or triggers another lookup.
+        owners = {}
+        for entry in entries:
+            for span in entry.get("trace", {}).get("spans", []):
+                if span.get("spanId"):
+                    owners.setdefault(span["spanId"], set()).add(entry["id"])
+        reasons = set()
+        for entry in entries:
+            trace = entry.get("trace", {})
+            for parent in trace.get("observedParents", []):
+                if len(owners.get(parent.get("parentSpanId"), ())) != 1:
+                    reasons.add("PARENT_TARGET_UNKNOWN")
+            for edge in trace.get("observedSpanLinks", []):
+                link = edge["link"]
+                if link.get("traceId") != trace_id or len(owners.get(link.get("spanId"), ())) != 1:
+                    reasons.add("SPAN_LINK_TARGET_UNKNOWN")
+        return reasons
+
+    def federated_runtime_trace(self, params, *, readable_peers=None):
         origin, query = self._live_origin(params); result = dict(origin); member, verified = self._origin_member(origin)
         asserted = params.get("member_id")
         if asserted is not None and not isinstance(asserted, str): raise ValueError("Invalid federation member ID")
@@ -167,31 +214,65 @@ class FederationWorkspace:
         source_methods, unresolved_methods = self._locator_evidence(member, trace)
         origin_entry = {"id": member["id"], "status": trace.get("status", "PARTIAL"), "reasons": list(trace.get("reasons", [])), "ref": self._ref(verified), "buildIdentity": verified["identity"], "trace": trace, "sourceMethods": source_methods, "unresolvedSourceMethods": unresolved_methods}
         entries, remaining = [], MAX_SPANS_TOTAL - MAX_SPANS_PER_MEMBER
+        reasons = set()
+        registered = {}
         for candidate in self.members:
-            if candidate is member: entries.append(origin_entry); continue
-            entry = self._member_trace(candidate, query["trace_id"], min(MAX_SPANS_PER_MEMBER, remaining)); remaining -= len(entry.get("trace", {}).get("spans", [])); entries.append(entry)
-        result["federation"] = {"environment": self.environment, "status": "OBSERVED" if all(item["status"] == "OBSERVED" for item in entries) else "PARTIAL", "members": entries, "observedParents": [{"memberId": item["id"], "observedParents": item["trace"].get("observedParents", [])} for item in entries if "trace" in item], "observedSpanLinks": [{"memberId": item["id"], "observedSpanLinks": item["trace"].get("observedSpanLinks", [])} for item in entries if "trace" in item], "limits": {"members": MAX_MEMBERS, "spansPerMember": MAX_SPANS_PER_MEMBER, "spansTotal": MAX_SPANS_TOTAL}}
+            key = candidate["id"]
+            if candidate is not member and readable_peers is not None and key not in readable_peers:
+                reasons.add("PEER_ACCESS_DENIED")
+                continue
+            binding = candidate["binding"]
+            registered[key] = (binding["sourceId"], binding["ref"]["runId"], binding["ref"]["indexSha256"])
+            if candidate is member:
+                entries.append(origin_entry)
+                continue
+            if key in self.expected and self.expected[key] != registered[key]:
+                # A registered alternative cannot stand in for a pinned build.
+                continue
+            try:
+                entry = self._member_trace(candidate, query["trace_id"], min(MAX_SPANS_PER_MEMBER, remaining))
+            except PEER_ACCESS_ERRORS:
+                reasons.add("PEER_ACCESS_DENIED")
+                continue
+            remaining -= len(entry.get("trace", {}).get("spans", []))
+            entries.append(entry)
+        for key, stream in self.expected.items():
+            if key != member["id"] and readable_peers is not None and key not in readable_peers:
+                reasons.add("PEER_ACCESS_DENIED")
+            elif key not in registered:
+                reasons.add("SERVICE_NOT_REGISTERED")
+            elif registered[key] != stream:
+                reasons.add("BUILD_NOT_REGISTERED")
+        reasons.update(self._relation_gaps(entries, query["trace_id"]))
+        observed = not reasons and all(item["status"] == "OBSERVED" for item in entries)
+        result["federation"] = {
+            "environment": self.environment, "status": "OBSERVED" if observed else "PARTIAL",
+            "outsideRegistry": "UNKNOWN", "reasons": sorted(reasons), "members": entries,
+            "observedParents": [{"memberId": item["id"], "observedParents": item["trace"].get("observedParents", [])}
+                                for item in entries if "trace" in item],
+            "observedSpanLinks": [{"memberId": item["id"], "observedSpanLinks": item["trace"].get("observedSpanLinks", [])}
+                                  for item in entries if "trace" in item],
+            "limits": {"members": MAX_MEMBERS, "spansPerMember": MAX_SPANS_PER_MEMBER, "spansTotal": MAX_SPANS_TOTAL}}
         return result
 
     runtime_trace = federated_runtime_trace
 
-    def _target(self, params):
+    def _target(self, params, readable_peers):
         self._base_params(params, True)
         origin_params = {key: value for key, value in params.items() if key not in {"target_member_id", "target_method_id"}}
-        result = self.federated_runtime_trace(origin_params); member_id, method_id = params.get("target_member_id"), params.get("target_method_id")
+        result = self.federated_runtime_trace(origin_params, readable_peers=readable_peers); member_id, method_id = params.get("target_member_id"), params.get("target_method_id")
         if not isinstance(member_id, str) or not isinstance(method_id, str): raise ValueError("target_member_id and target_method_id required")
         member = next((item for item in self.members if item["id"] == member_id), None)
-        if member is None: raise KeyError(member_id)
         entry = next((item for item in result["federation"]["members"] if item["id"] == member_id), None)
         return (member, result) if entry and method_id in {item["methodId"] for item in entry.get("sourceMethods", [])} else (None, result)
 
-    def federated_method(self, params):
-        member, result = self._target(params)
+    def federated_method(self, params, *, readable_peers=None):
+        member, result = self._target(params, readable_peers)
         if member is None: return {**result, "availability": "UNRESOLVED", "reasons": ["FEDERATION_TARGET_NOT_OBSERVED"]}
         return {"federation": result["federation"], "originTrace": result["trace"], "targetIdentity": member["workspace"].source_workspace.current.identity(), "method": member["workspace"].source_workspace.method({"id": params["target_method_id"], "version": "current"})}
 
-    def federated_graph(self, params):
-        member, result = self._target(params)
+    def federated_graph(self, params, *, readable_peers=None):
+        member, result = self._target(params, readable_peers)
         if member is None: return {**result, "availability": "UNRESOLVED", "reasons": ["FEDERATION_TARGET_NOT_OBSERVED"]}
         graph = member["workspace"].source_workspace.graph({"method_id": params["target_method_id"], "version": "current"})
         graph["executionCoverage"] = "STATIC_CANDIDATES_ONLY"

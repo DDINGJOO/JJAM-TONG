@@ -64,12 +64,15 @@ class WorkspaceServer(ThreadingHTTPServer):
     request_queue_size = 2 * MAX_CONCURRENT_REQUESTS
 
     def __init__(self, workspace, port=28740, *, assets=None, routes=None, inline_styles=(), query_contract=None,
-                 max_concurrent_requests=MAX_CONCURRENT_REQUESTS, accounts=None, tls_context=None, history_hook=None):
+                 max_concurrent_requests=MAX_CONCURRENT_REQUESTS, accounts=None, tls_context=None, history_hook=None, query_for=None):
         if (accounts is None) != (tls_context is None):
             raise ValueError("Local user authentication and TLS must be enabled together")
         if accounts is not None and (accounts.tenant != workspace.tenant
                                      or not isinstance(tls_context, ssl.SSLContext)):
             raise ValueError("Expected the workspace tenant and a server TLS context")
+        if query_for is not None and (accounts is None or history_hook is not None):
+            raise ValueError("Scoped queries require authenticated route dispatch")
+        self.query_for = query_for
         self.accounts, self.tls_context = accounts, tls_context
         self.scheme = "https" if tls_context is not None else "http"
         if type(max_concurrent_requests) is not int or not 1 <= max_concurrent_requests <= MAX_CONCURRENT_REQUESTS:
@@ -225,7 +228,12 @@ class Handler(BaseHTTPRequestHandler):
                                   demo=url.path == "/demo", inline_style=url.path in self.server.inline_styles)
             if url.path not in self.server.routes:
                 return self._error(404, "NOT_FOUND", "조회 경로를 찾을 수 없어요.")
-            result = getattr(self.server.workspace, self.server.routes[url.path])(params)
+            operation = self.server.routes[url.path]
+            query = (self.server.query_for(username, operation) if self.server.query_for is not None
+                     else getattr(self.server.workspace, operation))
+            if query is None:
+                return self._error(403, "ACCESS_DENIED", "근거를 조회할 권한이 없어요. 조회 계정의 권한을 확인해 주세요.")
+            result = query(params)
             if url.path == "/api/context" and username:
                 result = dict(result, authenticatedUser=username)
             self._json(200, result)

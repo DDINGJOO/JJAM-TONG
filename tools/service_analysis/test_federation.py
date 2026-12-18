@@ -85,6 +85,87 @@ class FederationWorkspaceTest(unittest.TestCase):
         path.write_text(json.dumps({"schema": "jjamtong.runtime-federation.v1", "environment": "local", "members": members}))
         return FederationWorkspace(self.workspace, path, self.store)
 
+    def test_coverage_is_bound_to_expected_stream_without_fallback(self):
+        workspace = self._workspace([self.member])
+        path = Path(self.tmp.name) / "federation.json"
+        data = json.loads(path.read_text())
+        expected = {"id": "origin", "sourceId": "source", **self.member["runtimeBinding"]["ref"]}
+        for changes, reason in (({"id": "unregistered"}, "SERVICE_NOT_REGISTERED"),
+                                ({"runId": "later"}, "BUILD_NOT_REGISTERED"),
+                                ({"indexSha256": "2" * 64}, "BUILD_NOT_REGISTERED"),
+                                ({"sourceId": "other-source"}, "BUILD_NOT_REGISTERED")):
+            data["expectedStreams"] = [{**expected, **changes}]
+            path.write_text(json.dumps(data))
+            workspace = FederationWorkspace(self.workspace, path, self.store)
+            result = workspace.runtime_trace({"method_id": "handler", "trace_id": "b" * 32})["federation"]
+            self.assertEqual(("PARTIAL", "UNKNOWN", [reason]),
+                             (result["status"], result["outsideRegistry"], result["reasons"]))
+            self.assertEqual(["origin"], [item["id"] for item in result["members"]])
+        self.assertEqual(["source"] * 4, [query[1] for query in self.store.queries])
+        for bad in (None, [{}], [expected, expected], [{**expected, "indexSha256": "not-a-digest"}]):
+            path.write_text(json.dumps({**data, "expectedStreams": bad}))
+            with self.assertRaises(ValueError):
+                FederationWorkspace(self.workspace, path, self.store)
+
+    def test_unregistered_peer_build_does_not_fall_back_to_the_registered_revision(self):
+        peer = self._valid_peer()
+        self._workspace([self.member, peer])
+        path = Path(self.tmp.name) / "federation.json"
+        data = json.loads(path.read_text())
+        data["expectedStreams"] = [{"id": "peer", "sourceId": "peer-source",
+                                    "runId": "other-run", "indexSha256": "7" * 64}]
+        path.write_text(json.dumps(data))
+        workspace = FederationWorkspace(self.workspace, path, self.store)
+        params = {"method_id": "handler", "trace_id": "b" * 32}
+        result = workspace.runtime_trace(params)["federation"]
+        self.assertEqual(["BUILD_NOT_REGISTERED"], result["reasons"])
+        self.assertEqual(["origin"], [item["id"] for item in result["members"]])
+        self.assertEqual(["source"], [query[1] for query in self.store.queries])
+        limited = workspace.runtime_trace(params, readable_peers=frozenset())["federation"]
+        self.assertEqual(["PEER_ACCESS_DENIED"], limited["reasons"])
+
+    def test_cross_service_parent_and_foreign_link_are_independent(self):
+        peer = self._valid_peer()
+        original = self.store.query_trace
+        def observed(tenant, source, ref, trace_id, max_spans=None):
+            trace = original(tenant, source, ref, trace_id, max_spans)
+            if source == "peer-source":
+                trace["spans"] = [{"spanId": "1" * 16}]
+            else:
+                trace["spans"] = [{"spanId": "2" * 16}]
+                trace["observedParents"] = [{"relation": "observed-span-parent",
+                                             "parentSpanId": "1" * 16, "childSpanId": "2" * 16}]
+                trace["observedSpanLinks"] = [{"relation": "observed-span-link", "sourceSpanId": "2" * 16,
+                                               "link": {"traceId": "c" * 32, "spanId": "1" * 16}}]
+            return trace
+        self.store.query_trace = observed
+        params = {"method_id": "handler", "trace_id": "b" * 32}
+        workspace = self._workspace([self.member, peer])
+        result = workspace.runtime_trace(params)["federation"]
+        self.assertEqual(["SPAN_LINK_TARGET_UNKNOWN"], result["reasons"])
+        self.assertEqual("observed-span-parent", result["observedParents"][0]["observedParents"][0]["relation"])
+        self.assertEqual("observed-span-link", result["observedSpanLinks"][0]["observedSpanLinks"][0]["relation"])
+        missing = self._workspace([self.member]).runtime_trace(params)["federation"]
+        self.assertEqual(["PARENT_TARGET_UNKNOWN", "SPAN_LINK_TARGET_UNKNOWN"], missing["reasons"])
+        self.assertEqual({"b" * 32}, {item[3] for item in self.store.queries})
+
+    def test_peer_permission_error_does_not_disclose_identity_or_grant_navigation(self):
+        workspace = self._workspace([self.member, self._valid_peer()])
+        original = self.store.query_trace
+        def denied(tenant, source, ref, trace_id, max_spans=None):
+            if source == "peer-source":
+                raise PermissionError("private peer-source")
+            return original(tenant, source, ref, trace_id, max_spans)
+        self.store.query_trace = denied
+        params = {"method_id": "handler", "trace_id": "b" * 32}
+        result = workspace.runtime_trace(params)["federation"]
+        self.assertEqual(("PARTIAL", ["PEER_ACCESS_DENIED"]), (result["status"], result["reasons"]))
+        self.assertNotIn("peer", json.dumps(result))
+        denied_params = dict(params, target_method_id="handler", target_member_id="peer")
+        hidden = workspace.federated_graph(denied_params)
+        self.assertEqual(hidden, workspace.federated_graph(dict(denied_params, target_member_id="absent")))
+        self.assertNotIn("graph", hidden)
+
     def test_selected_origin_is_revalidated_before_navigation(self):
         workspace = self._workspace([self.member])
         result = workspace.federated_runtime_trace({"member_id": "origin", "method_id": "handler", "trace_id": "b" * 32})

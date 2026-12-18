@@ -303,7 +303,7 @@ def _command(argv, timeout, deadline, cancel, registry, key, *, env=None, cwd=No
             if _mono() - started >= left:
                 _terminate_group(process); return {"outcome": "timeout", "exit_code": None, "seconds": round(_mono() - started, 6)}
             time.sleep(.03)
-    except OSError as exc: return {"outcome": "spawn_error", "exit_code": None, "error": str(exc)[:300]}
+    except OSError as exc: return {"outcome": "spawn_error", "exit_code": None, "errno": exc.errno, "error": str(exc)[:300]}
     finally:
         if process is not None: registry.remove(key)
 

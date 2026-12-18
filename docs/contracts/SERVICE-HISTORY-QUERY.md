@@ -5,14 +5,14 @@
 호출자가 고정한 catalog/history/analysis 세 snapshot의 정확한 바이트·SHA-256·테넌트와
 stable ID만 읽는다. `history_http`는 이 reader 위에서 호스트가 주입한 범위와 메모리 내 cursor를
 검사한다. #171은 별도 loopback listener에서 세 GET만 연결한다. 독립 검토와 #174의 제한 상태
-전파 검증을 포함한 인수 근거는 각 이슈에 기록한다. PR 수집·원격 수집·조직 인증·인가·이력 UI는 아직 구현하지 않았다.
+전파 검증을 포함한 인수 근거는 각 이슈에 기록한다. 별도의 [고정 이력 탐색](#고정-이력-탐색)은 명시한 로컬 자료를 조회한다. 원격 수집과 조직 인증·인가는 지원하지 않는다.
 현재 웹 API는 단일 workspace의 `current`/`baseline`과 명시한 runtime binding만 읽는다.
-아래 endpoint 중 세 GET의 최소 전송 계약과 나머지 backend/UI 제안을 구분한다.
+기존 최소 전송 계약, 공개 레코드 형식과 후속 제안을 구분한다.
 
 ## 현재 구현한 Python 조회 경계
 
 `HistoryHttpBoundary.query(endpoint, resource_id, request)`는 `change-builds`,
-`build-analyses`, `trace` 세 내부 연산만 지원한다. 호출자는 reader의 정확한 세 snapshot
+`build-analyses`, `trace` 세 내부 연산을 기본으로 지원한다. 호출자는 reader의 정확한 세 snapshot
 선택과 `authorizationContextRef`를 전달한다. 참조 문자열만으로 권한이 생기지 않으며,
 호스트가 만든 `HostLocalScope`의 테넌트와 참조가 일치해야 한다. 이 검사는 조직의 인증·인가
 시스템을 대신하지 않는다.
@@ -89,9 +89,7 @@ key는 64자, 각 raw/decoded 값은 2,048자가 상한이다. 중복·unknown k
 reason은 `[A-Z][A-Z0-9_]{0,127}` 코드 최대 32개다. 이는 값의 비밀 여부를 탐지하는 기능이 아니다.
 발행하는 의미 값의 안전성은 신뢰하는 로컬 호스트의 책임이다.
 
-이 최소 계약은 아래의 record별 provenance·시각 envelope를 아직 제공하지 않는다. 해당 요구는
-[#173](https://github.com/DDINGJOO/JJAM-TONG/issues/173)에서 계속 구현·검증한다. 서비스 목록·
-변경 목록·analysis 상세·깊은 링크 복원·이력 UI·조직 인가·영속/서버 간 공유 cursor도 남아 있다.
+기존 최소 형식에는 레코드별 출처와 시각이 없다. [고정 이력 탐색](#고정-이력-탐색)에서 별도로 지정한다.
 
 ### 공급된 제한 상태의 전파
 
@@ -106,6 +104,64 @@ build/artifact·analysis·Trace의 실제 참조 관계에 제한이 있으면 j
 관계가 없는 다른 변경/빌드의 제한은 선택 범위에 섞지 않는다. 빌드 목록이 읽지 않는 analysis
 collection의 제한도 빌드 목록을 막지 않는다. 이 동작은 조직 권한을 계산하거나 회수하는 기능이
 아니다. 다른 상태의 일반적인 전파 정책과 현재 권한 체계의 구현은 별도 요구로 남아 있다.
+
+## 고정 이력 탐색
+
+[#173](https://github.com/DDINGJOO/JJAM-TONG/issues/173)의 공개 레코드 형식은
+[#162](https://github.com/DDINGJOO/JJAM-TONG/issues/162)의 에이전트 조회와
+[#163](https://github.com/DDINGJOO/JJAM-TONG/issues/163)의 화면에 같은 근거를 전달한다.
+기존 로컬 manifest 최상위에 `"profile": "jjamtong.history-public-record.v1"`을 명시할 때만
+활성화한다. 형식과 합성 입력 예제는 [소비자 시험](../../tools/evidence_web/test_history_public.py)의
+`manifest_at`에서 확인할 수 있다. 세 원본의 내용이 달라지면 변경한 파일의 SHA-256도 다시 고정해야 한다.
+
+```sh
+python3 -m tools.evidence_web.history_main --manifest ./chosen.manifest.json --port 28741 --browse
+```
+
+단일 운영자가 통제하는 로컬 환경의 합성 데이터로만 실행한다. `--browse`를 지정하면
+`http://127.0.0.1:28741/`에서 화면을 열 수 있다. 이 옵션은 같은 서버의
+`GET /api/history/context`로 현재 선택 정보와 **공개 가능한** 범위 참조
+`authorizationContextRef`를 로컬 클라이언트에 제공한다. 이 참조에는 자격 증명을 넣지 않는다.
+사용자 인증이나 조직 권한을 제공하지 않으며, 다른 로컬 사용자가 접근할 수 있는 환경에서
+민감한 자료를 열어서는 안 된다. 옵션을 생략하면 화면과 이 경로를 제공하지 않는다.
+
+기존 세 요청에 다음 경로를 더한다. 모든 목록 요청에는 기존과 같은 스냅샷 식별자와 범위 참조가 필요하다.
+
+| 경로 | 응답의 의미 |
+| --- | --- |
+| `GET /api/history/services` | 표시 이름이 같은 서비스도 명시적 서비스 ID로 구분한다. 자유 형식의 표시 이름은 공개하지 않는다. |
+| `GET /api/history/services/{serviceId}/changes` | 명시적 서비스·저장소 연결 ID에 속한 변경만 반환한다. 같은 저장소를 공유해도 커밋이나 이름으로 다른 서비스에 연결하지 않는다. |
+| `GET /api/history/analyses/{analysisRunId}/entries` | 고정된 분석 실행과 색인 해시 안에서 모듈, API와 메서드의 식별자를 조회한다. |
+
+공개 항목은 `schema`, `record`, `status`, `provenance`를 갖는다. 자료 제공자가 지정한
+출처만 허용하며 정의는 [검증기](../../tools/service_analysis/history_public.py)의
+`_ORIGINS`에 있다. 시각은 UTC의 실제 날짜와 시간으로 검증한다. 모르는 시각은
+`null`과 필드별 사유로 표시한다. 유효 구간 양끝이 모두 미상일 때는
+`EFFECTIVE_TIME_UNKNOWN` 한 개로도 표시할 수 있다. 버전은 `v3.1` 같은 생산자 버전 또는
+64자리 SHA-256으로 제한하며 카탈로그는 기존 `catalogRevision` 식별자를 유지한다.
+버전이 미상이면 `VERSION_UNKNOWN` 사유와 함께 미해결 상태로 남긴다. 공개 형식에서 지원하지
+않는 확장이나 잘못된 관계는 시작 전에 거부한다. 원본을 수정하거나 오류에 입력 내용을 싣지 않는다.
+의미상 공개 가능한 식별자를 지정하는 책임은 발행자에게 있다.
+
+PR(변경 제안)은 `integration`에 원본이 확인한 MERGE·SQUASH·REBASE 방식과 대상·기준·결과 커밋을
+기록하고 결과와 변경의 정확한 해시가 일치해야 한다. 연결을 확인하지 못하면 `null`과 미해결 상태를
+남긴다. 독립 커밋은 별도 항목이다. 빌드 사이에서 모듈 배치가 바뀌면 해당 빌드의 산출물에
+명시된 모듈 ID로 제한한다. 이전 모듈과의 동일성은 추정하지 않는다. 분석본에 연결된 그래프,
+소프트웨어 자재 명세서(SBOM)와 로그는 BUILD 범위의 참조다. 별도로 입력한 Trace는 빌드와
+분석 실행, 색인 해시가 모두 일치해야 TRACE 범위의 로그 참조를 보여준다. 이력 화면은
+참조를 대조하며 원시 로그나 전체 그래프, 개별 메서드의 실행 사실을 제공하지 않는다.
+
+브라우저는 한 번에 25개를 조회한다. 주소의 `#` 뒤에 세 스냅샷과 범위의 지문 및 선택한
+상위 항목과 색인의 ID를 보관한다. 페이지 커서와 범위 참조를 주소에 보관하지 않는다.
+뒤로 가거나 주소를 다시 열 때 각 단계에서 최대 40페이지까지 상위 관계를 재확인한다.
+한도를 넘으면 잘린 결과로, 만료된 커서는 만료로 표시한다. 더 최근의 다른 버전으로
+대체하지 않는다.
+
+2026-12-18에 Python 단위·로컬 HTTP 시험 91건이 통과했다. Chrome 159에서 합성
+스냅샷을 읽는 로컬 서버를 띄워 1440×900과 390×900 화면의 키보드 선택, 뒤로 가기와 재로드,
+잘못된 해시·빈 지문·다른 빌드·다른 분석본을 검증했다. 390px에서는 부분 수집·권한 제한·
+만료·빈 결과·늦은 응답·조회 상한도 확인했다. HTTP 503과 부분 Trace 응답은 브라우저에서
+주입해 시험했다. 원격 수집, 운영 환경 인증, 실제 참여자 평가를 수행한 결과는 아니다.
 
 ## 공통 요청·응답
 

@@ -6,7 +6,7 @@ function extract(name){const pattern=new RegExp('^  (?:async )?function '+name+'
 const nodes=new Map(),state={runtimeMatch:'route',workspaceGeneration:'g',revisions:{}};
 const node=id=>{if(!nodes.has(id))nodes.set(id,{dataset:{},replaceChildren(){},addEventListener(type,fn){this[type]=fn;}});return nodes.get(id);};
 let responder,renderCount=0;
-const context=vm.createContext({state,$:node,setState(){},runtimeSelectionParams:s=>({endpoint_id:s.endpoint_id,version:s.version}),
+const context=vm.createContext({AccessError:class extends Error {},state,$:node,setState(){},runtimeSelectionParams:s=>({endpoint_id:s.endpoint_id,version:s.version}),
  begin:slot=>(state.revisions[slot]=(state.revisions[slot]||0)+1),current:(slot,rev)=>state.revisions[slot]===rev,
  api:async(path,params)=>responder(params),renderAdditionalEvidence(){renderCount++;},Object});
 vm.runInContext(['evidenceSelectionKey','resetAdditionalEvidence','evidenceParams','bindAdditionalEvidence','loadAdditionalEvidence'].map(extract).join('\n'),context);
