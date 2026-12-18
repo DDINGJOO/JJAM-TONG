@@ -4368,7 +4368,7 @@
     return result;
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {compareJoinFiles, targetSuccessorLines, targetTeamLines, ownerLines, targetLines, componentCallLines, versionLines, executionLines, retryDetails, intervalRequests, recurrenceText, intervalDetails, siblingEventDetails, siblingSpanDetails, siblingRequestDetails, siblingLines, cutContactLines, cutAssetComparison, commonEdgeVersions, dependencyComparison, serviceRecurrence, serviceDestinations, sharedEventHandoff, sharedFailureEvents, peerOutcomes, sharedUsers, downstreamContacts, failureCalls, changeOutcomes, changeReplacement, changeDeployments, siteChanges, callerSites, methodCallers, segmentMethods, requestSegments, impactRequests, componentImpact, componentViews, assetEvents, assetContacts, segmentAssets, requestTeams, segmentRequests, buildTimeline, verificationRecord, bindFlowInputs, readFlow, orderedEvents, restore, selectedRow, callTarget, runtimeRenderer, matchingSpanLabel};
+    module.exports = {pairRecord, readPairRecord, compareJoinFiles, targetSuccessorLines, targetTeamLines, ownerLines, targetLines, componentCallLines, versionLines, executionLines, retryDetails, intervalRequests, recurrenceText, intervalDetails, siblingEventDetails, siblingSpanDetails, siblingRequestDetails, siblingLines, cutContactLines, cutAssetComparison, commonEdgeVersions, dependencyComparison, serviceRecurrence, serviceDestinations, sharedEventHandoff, sharedFailureEvents, peerOutcomes, sharedUsers, downstreamContacts, failureCalls, changeOutcomes, changeReplacement, changeDeployments, siteChanges, callerSites, methodCallers, segmentMethods, requestSegments, impactRequests, componentImpact, componentViews, assetEvents, assetContacts, segmentAssets, requestTeams, segmentRequests, buildTimeline, verificationRecord, bindFlowInputs, readFlow, orderedEvents, restore, selectedRow, callTarget, runtimeRenderer, matchingSpanLabel};
     return;
   }
   const $ = id => document.getElementById(id);
@@ -4977,7 +4977,7 @@
   }
   function downloadRecord(record) {
     const link = document.createElement('a');
-    link.download = 'verification.json';
+    link.download = record.schema === 'jjamtong.pair.v1' ? 'comparison.json' : 'verification.json';
     link.href = URL.createObjectURL(new Blob([JSON.stringify(record)],{type:'application/json'}));
     try { link.click(); }
     finally { setTimeout(() => URL.revokeObjectURL(link.href),0); }
@@ -5023,7 +5023,36 @@
       ' · 재수집본 ' + coverage(b) + (rows.length ? ' · 요청 ' + rows.length + '건' : ' · 관측된 요청이 없습니다.')};
   }
 
-  function renderJoinPair(result, {first,second,rows}) {
+  async function pairRecord({first,second},traceSha256) {
+    const data = {schema:'jjamtong.pair.v1',firstSha256:first.digest,secondSha256:second.digest,traceSha256};
+    return {...data,checksum:await fingerprint(data)};
+  }
+
+  async function readPairRecord(file,pair) {
+    if (!file?.size || file.size > 4096)
+      throw new FlowInputError('4 KiB 이하의 비교 기록을 선택하세요.');
+    const bytes = await file.arrayBuffer();
+    let item;
+    try {
+      const text = new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+      item = JSON.parse(text);
+      fields(item,'checksum firstSha256 schema secondSha256 traceSha256');
+      const {checksum,...data} = item;
+      requireFlow(bytes.byteLength === file.size && JSON.stringify(item) === text.replace(/\s/g,'') &&
+        data.schema === 'jjamtong.pair.v1' && [data.firstSha256,data.secondSha256,data.traceSha256].every(digestValid) &&
+        checksum === await fingerprint(data));
+    } catch {
+      throw new FlowInputError('비교 기록의 형식이나 지문이 잘못됐습니다. 기록을 다시 받으세요.');
+    }
+    if (item.firstSha256 !== pair.first.digest || item.secondSha256 !== pair.second.digest)
+      throw new FlowInputError('비교 기록과 파일이 다릅니다. 첫 파일과 재수집본의 순서를 확인하세요.');
+    if (!pair.rows.some(row => row.id === item.traceSha256))
+      throw new FlowInputError('비교 기록의 요청이 두 파일에 없습니다.');
+    return item.traceSha256;
+  }
+
+  function renderJoinPair(result, pair, target, save) {
+    const {first,second,rows} = pair;
     result.append(muted((first.origin === 'recorded' ? '기록 자료' : '합성 자료') +
       ' · 관측 구간 수와 시작·종료 시각만 비교합니다. 한쪽에서 관측되지 않아도 삭제를 뜻하지 않습니다.'));
     const describe = t => t ? '구간 ' + t.spanCount + '개 · ' + t.startUnixNano + ' ~ ' +
@@ -5034,15 +5063,23 @@
       const detail = node('details');
       detail.append(node('summary',null,label + ' · 요청 ' + id),
         muted('첫 파일 · ' + describe(before)),muted('재수집본 · ' + describe(after)),
-        muted('빌드 ' + first.stored.buildSha256),source('첫 파일',first),source('재수집본',second));
+        muted('빌드 ' + first.stored.buildSha256),source('첫 파일',first),source('재수집본',second),
+        button('이 요청의 비교 기록 내려받기',async () => {
+          const record = await pairRecord(pair,id);
+          if (detail.isConnected) save(record);
+        }));
       result.append(detail);
+      if (id === target) {
+        detail.open = true;
+        detail.firstElementChild.focus();
+      }
     }
   }
 
-  function bindFlowInputs({file,pairFile,pairPin,receipt,restart,pin,refreshPin,environment,status,result,panel,download}, render,
+  function bindFlowInputs({file,pairFile,pairPin,handoff,receipt,restart,pin,refreshPin,environment,status,result,panel,download}, render,
                           save = downloadRecord) {
     let revision = 0;
-    let selected, record, reference, other;
+    let selected, record, reference, other, comparison;
     const coverageLabels = {full:'전체',partial:'부분',unknown:'미확인'};
     if (download) {
       download.disabled = true;
@@ -5064,7 +5101,7 @@
     async function verify() {
       reset();
       if (reference === null || !selected || !digestValid(pin.value) || (refreshPin.value && !digestValid(refreshPin.value))) return;
-      const pairing = other || pairPin?.value;
+      const pairing = other || pairPin?.value || comparison;
       if (pairing && (!other || !digestValid(pairPin.value))) {
         status.textContent = '재수집 파일과 별도로 받은 64자리 소문자 SHA-256 지문을 모두 지정하세요.';
         return;
@@ -5089,8 +5126,10 @@
           const second = await readFlow(other,pairPin.value);
           if (current !== revision || !panel.isConnected) return;
           const pair = compareJoinFiles(data,second);
-          renderJoinPair(result,pair);
-          status.textContent = pair.caption;
+          const target = comparison && await readPairRecord(comparison,pair);
+          if (current !== revision || !panel.isConnected) return;
+          status.textContent = pair.caption + (target ? ' · 비교 기록의 요청을 열었습니다.' : '');
+          renderJoinPair(result,pair,target,save);
           return;
         }
         render(data);
@@ -5118,6 +5157,11 @@
         if (event.key === 'Enter' && !event.isComposing) return verify();
       });
     }
+    handoff?.addEventListener('change',() => {
+      comparison = handoff.files[0];
+      handoff.value = '';
+      return verify();
+    });
     pairFile?.addEventListener('change',() => {
       other = pairFile.files[0];
       pairFile.value = '';
@@ -5134,7 +5178,7 @@
     });
     restart?.addEventListener('click',() => {
       reference = undefined;
-      selected = other = undefined;
+      selected = other = comparison = undefined;
       if (pairFile) pairFile.value = pairPin.value = '';
       file.value = pin.value = refreshPin.value = environment.value = '';
       reset();
@@ -5185,6 +5229,8 @@
     restart.type = 'button';
     const download = node('button','btn','검증 기록 내려받기');
     download.type = 'button';
+    const handoff = file.cloneNode();
+    handoff.accept = 'application/json';
     const pairFile = file.cloneNode();
     pairFile.accept = '.json,application/json';
     const pairPin = pin.cloneNode();
@@ -5192,7 +5238,7 @@
     const pairLabel = node('label',null,'재수집 파일의 SHA-256 지문 ');
     pairLabel.append(pairPin);
     const pairChoice = button('재수집 파일 선택',() => pairFile.click());
-    const verify = bindFlowInputs({file,pairFile,pairPin,receipt,restart,pin,refreshPin,environment,status,result,panel,download},
+    const verify = bindFlowInputs({file,pairFile,pairPin,handoff,receipt,restart,pin,refreshPin,environment,status,result,panel,download},
       ({origin,rows,stored:s,digest,update,verifiedRefresh,impact,timeline,changes,comparisons,assets}) => {
         if (assets) {
           const {recorded,lines,partial} = assets;
@@ -5369,8 +5415,8 @@
         if (verifiedRefresh) proof.append(muted('갱신 지문 ' + verifiedRefresh));
         result.append(proof);
       });
-    choose.after(muted('두 파일 비교(선택) · 위에서 첫 연결 파일을 선택하고 아래에서 재수집한 연결 파일을 지정하세요. 각 파일은 최대 512 KiB, 요청 512건입니다. 비교 중에는 기록을 내려받을 수 없습니다. 단일 검증으로 돌아가려면 조사를 초기화하세요.'),
-      pairFile,pairChoice,pairLabel,button('근거 검증',verify),download,restart,
+    choose.after(muted('두 파일 비교(선택) · 위에서 첫 연결 파일을 선택하고 아래에서 재수집한 연결 파일을 지정하세요. 각 파일은 최대 512 KiB, 요청 512건입니다. 요청을 펼쳐 비교 기록을 내려받으세요. 동료는 두 파일과 별도로 받은 지문을 같은 순서로 입력하고 비교 기록을 선택하면 해당 요청을 바로 볼 수 있습니다. 비교 기록은 지문만 담은 참고용이며 작성자를 인증하지 않습니다. 단일 검증으로 돌아가려면 조사를 초기화하세요.'),
+      pairFile,pairChoice,pairLabel,handoff,button('비교 기록 선택',() => handoff.click()),button('근거 검증',verify),download,restart,
       muted('검증 기록에는 파일 본문 없이 지문과 검증 결과, 수집 자료 범위만 담깁니다. 전체는 파일에 담긴 요청 구간 기준입니다.'));
     return panel;
   }
