@@ -274,6 +274,14 @@ class SbomEvidenceTests(unittest.TestCase):
                     self.assertEqual("VERIFIED", binding["artifactByteVerification"]["status"])
                     self.assertEqual("UNKNOWN", binding["artifactLink"]["status"])
                     self.assertIn("blank", binding["artifactLink"]["reason"])
+                    self.assertEqual(
+                        "UNRESOLVED",
+                        select_evidence(
+                            imported,
+                            document_sha256=imported["provenance"]["inputSha256"],
+                            artifact_sha256=digest,
+                        )["status"],
+                    )
 
     def test_cli_rejects_duplicate_artifact_binding_members(self):
         with tempfile.TemporaryDirectory() as directory:

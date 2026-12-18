@@ -67,7 +67,8 @@ function startView(respond, respondToRoute) {
   byId('workspace').hidden = true;
   let timer;
   runInNewContext(script, {
-    URLSearchParams, AbortController, JjamGraphView,
+    URLSearchParams, AbortController, JjamGraphView, window: { JjamGraphView },
+    JjamPresentation: require('./static/service-presentation.js'), setInterval() {},
     document: {
       getElementById: byId,
       createElement: () => new Element(),
@@ -82,6 +83,9 @@ function startView(respond, respondToRoute) {
       const { pathname, searchParams } = new URL(url, 'http://localhost');
       assert.equal(options.headers[contractHeader], currentContract);
       const route = pathname.split('/').pop();
+      if (['comparison', 'runtime-context', 'runtime', 'collection-status'].includes(route)) {
+        return { ok: true, headers:new Headers(), json:async () => ({bindings:[]}) };
+      }
       const overridden = await respondToRoute?.(route, searchParams);
       const { body, contract } = overridden ?? {
         body: route === 'summary' ? summary : route === 'endpoints' ? empty : await respond(searchParams),
@@ -403,7 +407,7 @@ test('an incompatible graph or refresh preserves the last route, source version 
     assert.equal(view.byId('workspace').hidden, false);
     assert.equal(view.byId('pageState').hidden, true);
     assert.equal(view.byId('moreEndpoints').hidden, false);
-    assert.match(view.byId('endpointState').textContent, /총 3개 중 2개/);
+    assert.match(view.byId('endpointState').textContent, /전체 API 3개 중 현재 2개/);
     assert.ok(view.byId('graphNodes').textContent.includes('Invoice.find'));
   }
   pauseRoute = refreshError = null;
@@ -418,7 +422,7 @@ test('an incompatible graph or refresh preserves the last route, source version 
   resumePage();
   await view.settle();
   assert.equal(view.byId('revision').textContent, 'd'.repeat(40));
-  assert.match(view.byId('endpointState').textContent, /총 3개 중 3개/);
+  assert.match(view.byId('endpointState').textContent, /전체 API 3개 중 현재 3개/);
   assert.equal(view.byId('endpointList').children.length, 3);
   assert.ok(view.byId('graphNodes').textContent.includes('Invoice.find'));
 });

@@ -1,0 +1,13 @@
+{
+  "schema": "jjamtong.source-layout.v1",
+  "modules": [
+    {
+      "id": "bootstrap-core",
+      "sourceRoots": ["core/src/main/java"]
+    },
+    {
+      "id": "bootstrap-secondary",
+      "sourceRoots": ["secondary/src/main/java"]
+    }
+  ]
+}

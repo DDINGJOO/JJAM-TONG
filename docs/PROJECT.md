@@ -12,6 +12,8 @@
 
 [VISION](VISION.md)의 관측성·코드·에이전트·SRE·MSA·Kubernetes·인프라·CMDB·SIEM은 모두 구현 범위다. 코드 관측성의 작은 PoC를 검증 출발점으로 제안하며, 전체 범위를 축소하거나 구현 순서를 확정한 것은 아니다. 지금은 플랫폼의 기대 결과·경계·실패 조건을 명세한다.
 
+사용자 요청으로 [SBOM·소프트웨어 공급망](requirements/SBOM.md)도 전체 구현 범위에 포함한다. [#143](https://github.com/DDINGJOO/JJAM-TONG/issues/143)은 보안 스토리 #27의 첫 SBOM 입력 작업이며, 정적 분석 #141 및 로그 연결 #144와 파일 소유권을 나눠 병렬 진행한다. CI 생성·취약점·배포·CMDB·SIEM 통합은 이후 검증할 요구로 유지한다.
+
 진행 순서는 **요구사항·BDD 초안 → 함께 토론·검증 기준 정리 → 오픈소스·인프라 PoC → 아키텍처 ADR → 구현**이다. [요구사항·BDD](requirements/README.md)가 명세와 시나리오의 시작점이다.
 
 ## 확인한 제품 방향

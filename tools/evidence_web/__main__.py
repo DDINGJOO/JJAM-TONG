@@ -9,7 +9,8 @@ import psycopg
 from tools.evidence_store.postgres import PostgresEvidenceStore
 from tools.evidence_store.read_connections import ReadConnections
 from tools.evidence_store.streaming import StreamingReader
-from tools.method_evidence.evidence import HEX64, read_otlp, valid_id
+from tools.method_evidence.evidence import HEX64, IDENTIFIER, read_otlp, valid_id
+from tools.trace_ingest import TraceIngest
 from .accounts import Accounts
 from .failover import FailoverReader
 from .server import MAX_CONCURRENT_REQUESTS, WorkspaceServer
@@ -34,6 +35,7 @@ def main():
     parser.add_argument("--trace-log", type=Path)
     parser.add_argument("--telemetry-config")
     parser.add_argument("--trace-id", help="Optionally expose only this captured trace")
+    parser.add_argument("--trace-source-id", help="Expose traces already stored by trace_ingest")
     args = parser.parse_args()
     auth = (args.accounts, args.tls_cert, args.tls_key)
     if any(auth) and not all(auth):
@@ -51,6 +53,10 @@ def main():
         parser.error("Port must be 1..65535")
     if bool(args.trace_log) != bool(args.telemetry_config) or (args.trace_id and not args.trace_log):
         parser.error("Trace capture requires --trace-log and --telemetry-config together")
+    if args.trace_source_id is not None and (not IDENTIFIER.fullmatch(args.trace_source_id) or standby or replica):
+        parser.error("--trace-source-id requires a valid source ID and primary-only mode")
+    if args.trace_source_id and (args.trace_log or args.telemetry_config or args.trace_id):
+        parser.error("Stored trace input cannot be combined with startup trace capture")
     if args.telemetry_config and not HEX64.fullmatch(args.telemetry_config):
         parser.error("Expected exact telemetry configuration SHA-256")
     if args.trace_id and not valid_id(args.trace_id, 32):
@@ -73,7 +79,9 @@ def main():
         else:
             store = connections = ReadConnections(dsn, args.max_concurrent_requests)
         workspace = EvidenceWorkspace(store, args.tenant, catalog=catalog, collection=collection,
-                                      telemetry_config=args.telemetry_config)
+                                      telemetry_config=args.telemetry_config,
+                                      trace_store=TraceIngest(dsn) if args.trace_source_id else None,
+                                      trace_source_id=args.trace_source_id)
         server = WorkspaceServer(workspace, args.port, max_concurrent_requests=args.max_concurrent_requests,
                                  accounts=accounts, tls_context=tls)
     except psycopg.Error:

@@ -11,12 +11,15 @@ JJAM-TONG은 에이전트가 빠르고 정확하게 근거를 찾고, 사람이 
 | 담당 | 책임 | 인계할 결과 |
 | --- | --- | --- |
 | 중앙 조율자 | 작업 분해·우선순위·선행 조건·파일 소유권·문서화·통합 평가 | 티켓 그래프, 판단 근거, 검증 결과와 다음 안전한 작업 |
+| 제품 PM | 목표에 맞는 에픽·스토리를 찾거나 제안하고 QA·설계 토론을 조율해 배정 후보를 구체화 | 사용 시나리오, 검토·의존성 근거, 다음 태스크와 담당 역할 |
 | 구현 에이전트 | 담당 최하위(leaf) 태스크 하나의 구현·수정·관련 검증 | 변경 파일, 입력·버전, 실행한 검증, 결과·한계 |
 | 독립 평가 에이전트 | 구현자와 다른 관점에서 실제 사용·반례 검증 | 재현한 결함, 관찰·가설·제안의 구분, 재검증 조건 |
 
 각 에이전트는 진행 중인 최하위 태스크 하나를 담당한다. 조율자는 선행 조건과 파일 소유권이 독립적인 작업을 병렬 배정한다. 예를 들어 A가 정적 분석을 마무리하는 동안 B는 Trace 입력·출력 계약을 검증할 수 있다. 함께 수정해야 하는 서버·식별 계약이 생기면 소유자를 지정하고 인계 순서를 정한다. 같은 파일을 동시에 고치거나 검증하지 않은 선행 결과를 사용하는 방식으로 병렬성을 늘리지 않는다.
 
 작업 지시에는 티켓·소유자·역할·수정 허용 파일·선행 조건·기대 결과·검증 명령·중단/인계 조건을 담는다. 설치된 역할과 실행 도구를 사용한다. Codex·Claude에 같은 역할 이름이나 모델이 있다고 가정하지 않는다.
+
+새 제품 목표가 들어오거나 착수할 태스크를 찾지 못하면 조율자가 [PM 스킬](../../.agents/skills/jjamtong-pm/SKILL.md)을 호출한다. PM은 [요구사항 운영 계약](PM-REQUIREMENTS.md)에 따라 에픽과 스토리를 먼저 검토하고, QA·설계 의견을 반영해 태스크 후보를 넘긴다. 조율자는 실제 이슈 변경·배정·통합과 최종 검증을 책임진다.
 
 ## 사람 화면과 에이전트 조회
 
@@ -64,19 +67,79 @@ JJAM-TONG은 에이전트가 빠르고 정확하게 근거를 찾고, 사람이 
 
 ## 문서와 완료 판정
 
+개별 태스크의 착수, 중간 확인, QA 판정, 종료와 다음 인계는 해당 이슈 댓글에 남긴다. 실제 시각은 시간대와 함께 적고, 확인할 수 없는 시각은 비워 둔다. 제품 요구나 공통 계약이 바뀌면 해당 원본과 위키를 갱신한다.
+
 중앙 조율자는 요구사항을 BDD 시나리오에, 대안·판단을 이슈와 토론에, 채택한 결정을 ADR에, 실제 실행·실패·측정값을 실험 결과에 연결한다. 같은 변경에서 관련 위키 요약·링크를 맞춘다. GitHub의 작업 상태를 위키와 로컬 장부에 중복해서 운영하지 않는다. 로컬 장부는 현재 실행·검증을 복구할 근거다.
 
 완료 판정에는 입력·코드 버전, 검증 명령·종료 결과, 소비자별 평가, 독립 검토, 문서 영향과 남은 한계가 필요하다. 해당하지 않는 평가는 이유를 적고 조율자가 판단한다. 구현자의 완료 선언과 검토자의 판정을 분리한다. 근거가 오래됐거나 변경한 입력과 다르면 다시 검증한다.
 
+조율자는 인계할 때 이슈의 로컬 검증 결과, PR과 검증한 커밋, 기본 브랜치에 반영된 커밋을 확인해 해당 이슈에 남긴다. 앞 PR을 기준으로 쌓은 초안은 선행 PR의 반영 상태와 현재 기준 브랜치를 대조한 후 검토한다. [초안 PR 통합 추적 #213](https://github.com/DDINGJOO/JJAM-TONG/issues/213)
+
+조율자는 작업이 끝날 때 실행기가 고를 수 있는 다음 하위 티켓을 확인한다. 조회가 정상적으로 끝났는데도 후보가 없으면 PM에게 기존 백로그의 재검토를 맡긴다. 현재·과거 중단이 보고되면 해당 이슈의 실행 근거와 복구 조건을 먼저 확인한다. 다음 후보를 찾으면 선행 조건과 활성 소유자를 확인한 뒤 배정한다. [빈 대기열 재현과 인계 #204](https://github.com/DDINGJOO/JJAM-TONG/issues/204)
+
 작업 시작·종료, 의존성 대기, 검토, 재작업 원인·횟수를 기록한다. 준비된 작업이 승인 가능한 근거를 갖출 때까지의 시간과 같은 범위의 순차 기준을 비교한다. 작은 합성 입력의 속도를 엔터프라이즈 수용량으로 확대하지 않는다.
+
+## 개발 흐름
+
+```mermaid
+flowchart TD
+    A[제품 목표] --> B[PM이 에픽과 스토리 정리]
+    B --> C[QA와 설계가 시나리오·수락 기준 검토]
+    C --> D[조율자가 독립 태스크와 평가 관점 배정]
+    D --> E[에이전트별 Plan·Do·Check·Act 기록]
+    E --> F[평가자별 근거와 점수표]
+    F --> G[작성자 답변·반례 재현·평가자 재판정]
+    G --> H{현재 버전을 승인했나?}
+    H -->|수정 요청| E
+    H -->|차단| I[티켓에 차단 원인과 다음 조건 기록]
+    H -->|승인| J[조율자가 통합 근거와 ADR 확인]
+    E -->|bind| K[로컬 시작 기록]
+    I --> L[Stop 훅이 종료와 과정 보존]
+    J --> L
+    K --> L
+    L --> M[티켓에 검토 요약과 근거 링크]
+    L --> N[PDCA·평가·ADR·실수 노트 반영안]
+    N -->|사용자 승인| O[개인 Notion 장부]
+    M --> P[PM이 후속 작업과 수락 기준 갱신]
+```
+
+### 평가자와 작성자의 토론
+
+조율자가 변경에 필요한 관점을 배정한다. 플랫폼 개발자는 계약과 이식성, SRE는 조사 근거와 운영 영향을, DevOps와 인프라 담당은 배포·복구·자원을, 보안 담당은 권한과 데이터 노출을 본다. 사람과 에이전트의 사용 평가가 필요한 마일스톤은 `assessments`에도 각각 남긴다.
+
+평가자는 문제를 직접 확인한 근거, 판정, 재검증 조건을 적는다. 작성자가 재현 결과와 수정 또는 반론을 답하면 같은 평가자가 다음 라운드에서 다시 판정한다. 조율자는 근거가 다른 의견을 모두 보존하고 검증할 쟁점을 좁힌다.
+
+| 평가 항목 | 확인할 내용 |
+| --- | --- |
+| `correctness` 정확성 | 수락 기준과 실패 경로에서 기대하는 동작 |
+| `evidence` 검증 근거 | 재현 입력, 실행 명령, 결과, 버전 일치 |
+| `portability` 이식성 | 다른 이름과 구조에서도 적용되는 계약 |
+| `operations` 운영 영향 | 오류 처리, 복구, 실행 비용과 적용 범위 |
+
+항목별로 `0`은 근거 부족이나 실패, `1`은 범위를 한정해 확인, `2`는 재현으로 확인, `null`은 해당 범위 밖을 뜻한다. `null`은 `scope_note`로 이유를 적는다. `approve`에는 정확성 또는 검증 근거 점수가 필요하고 `0`이 없어야 한다. `changes_requested`는 수정과 재검증을 요구하고 `blocked`는 차단 원인과 재개 조건을 남긴다. 검토 의견을 남기고 판정을 유보할 때는 `comment`를 쓴다. 평균 점수로 판정을 바꾸지 않는다. 필요한 평가가 빠졌거나 최신 라운드의 승인과 근거 버전이 맞지 않으면 완료를 보류한다.
+
+### 에이전트별 PDCA 기록
+
+조율자는 새 태스크에 `pdca_required: true`를 두고 담당 에이전트마다 별도 실행을 연결한다. 단계가 끝날 때마다 실제로 한 일과 근거를 저장한다.
+
+| 단계 | 남길 내용 |
+| --- | --- |
+| Plan | 해결할 문제, 범위, 수락 기준과 확인할 반례 |
+| Do | 실제 변경·실험, 계획과 달라진 판단과 이유 |
+| Check | 재현 결과, 실패한 조건, 평가자 의견과 최신 판정 |
+| Act | 반영 또는 재작업 결정, 인계, ADR과 재발 방지 조건 |
+
+단계를 순서대로 기록하며 이미 저장한 단계에 같은 내용을 다시 제출하면 같은 기록을 돌려준다. 재작업에는 다음 라운드를 사용한다. 마지막 라운드의 Act와 기존 검증 조건을 모두 충족해야 완료할 수 있다. 종료 기록이 없으면 저장된 단계를 보존하고 종료 시각을 비워 둔다.
+
+재현 절차, 달라진 설계 판단이나 전후 수치 때문에 독자가 배울 점이 생겼다면 Act에서 `topic_candidate` 체크포인트로 남긴다. 가제·글이 답할 질문·근거 링크를 담아 작업 이력에서 글감을 다시 찾을 수 있게 한다.
 
 훅은 짧은 문맥 안내와 로컬 근거 확인에 사용한다. 테스트·LLM 호출·GitHub 쓰기·업무 앱 실행을 훅 안에서 반복하지 않는다. 훅 실행은 제품 검증 통과를 뜻하지 않는다. 권한·개인 설정·새 의존성·병합·Notion 반영은 기존 승인 경계를 따른다.
 
 ## 공통 스킬과 로컬 훅 사용
 
-공통 스킬 원본은 [병렬 작업 조율](../../.agents/skills/jjamtong-orchestrate/SKILL.md)과 [SRE 사용 평가](../../.agents/skills/jjamtong-sre-qa/SKILL.md)다. Codex는 `.agents/skills`의 원본을 읽고, OMX용 `.codex/skills` 별칭도 같은 원본을 가리킨다. Claude는 `.claude/skills`의 진입 문서에서 원본을 읽는다. [CLAUDE.md](../../CLAUDE.md)는 [AGENTS.md](../../AGENTS.md)를 함께 읽게 한다.
+공통 스킬 원본은 [제품 PM](../../.agents/skills/jjamtong-pm/SKILL.md), [병렬 작업 조율](../../.agents/skills/jjamtong-orchestrate/SKILL.md)과 [SRE 사용 평가](../../.agents/skills/jjamtong-sre-qa/SKILL.md)다. Codex는 `.agents/skills`의 원본을 읽고, OMX용 `.codex/skills` 별칭도 같은 원본을 가리킨다. Claude는 `.claude/skills`의 진입 문서에서 원본을 읽는다. [CLAUDE.md](../../CLAUDE.md)는 [AGENTS.md](../../AGENTS.md)를 함께 읽게 한다.
 
-프로젝트 훅은 Codex의 [`.codex/hooks.json`](../../.codex/hooks.json)과 Claude의 [`.claude/settings.json`](../../.claude/settings.json)에 둔다. `SessionStart`·`UserPromptSubmit`은 짧은 안내를 추가한다. `SubagentStop`은 상위 세션의 완료 정책을 자식에게 적용하지 않는다. `Stop`의 완료 확인은 세션과 태스크를 명시적으로 연결했을 때만 적용한다. 반복 훅 요청에서는 재차 중단하지 않으며, 로컬 상태 파일을 읽을 수 없을 때는 에이전트 종료를 막지 않는다. 개인 전역 설정은 바꾸지 않는다.
+프로젝트 훅은 Codex의 [`.codex/hooks.json`](../../.codex/hooks.json)과 Claude의 [`.claude/settings.json`](../../.claude/settings.json)에 둔다. `SessionStart`·`UserPromptSubmit`은 짧은 안내를 추가한다. `SubagentStop`은 상위 세션의 완료 정책을 자식에게 적용하지 않는다. `Stop`의 완료 확인은 세션과 태스크를 명시적으로 연결했을 때만 적용한다. 반복 훅 요청에서는 재차 중단하지 않으며, 로컬 상태 파일을 읽을 수 없을 때는 에이전트 종료를 막지 않는다. 이 프로젝트의 훅을 설치하기 위해 개인 전역 설정을 바꾸지 않는다.
 
 실행 장부는 Git에 올리지 않는 `.local/agent-workflow/run.json`에 둔다. 최소 예시는 아래와 같다. 예시의 상태는 아직 시작하지 않은 계획이며 검증 통과 기록이 아니다.
 
@@ -97,6 +160,7 @@ JJAM-TONG은 에이전트가 빠르고 정확하게 근거를 찾고, 사람이 
     "scopes": ["tools/agent_workflow.py", "tests/test_agent_workflow.py"],
     "dependencies": [],
     "state": "planned",
+    "pdca_required": true,
     "acceptance": ["실제 형식의 훅 입력으로 세션 격리와 종료 동작을 검증한다"],
     "result": {"state": "unknown"}
   }]
@@ -110,13 +174,42 @@ python3 tools/agent_workflow.py status
 python3 tools/agent_workflow.py bind --manifest .local/agent-workflow/run.json --task workflow-helper --tool codex --session-id SESSION_ID
 ```
 
+```sh
+python3 tools/agent_workflow.py record-pdca --attempt ATTEMPT --phase plan \
+  --summary '반복 종료와 중단 후 복구를 검증한다' --evidence 'https://github.com/DDINGJOO/JJAM-TONG/issues/206'
+```
+
+`--phase`에 `do`, `check`, `act`를 넣어 나머지 단계를 기록한다. 다음 라운드부터 `--round 2`처럼 번호를 명시한다. 훅이 없는 CLI 실행은 `python3 tools/agent_workflow.py finish --attempt ATTEMPT`로 같은 완료 검사를 실행한다.
+
 `check`는 소유 파일의 현재 해시로 검증 기록을 다시 확인한다. `status`는 마지막 확인 기록을 읽으므로 이후 파일 변경을 반영하지 않을 수 있다. `ok: true`는 장부의 형식·관계가 유효하다는 뜻이며, 남은 작업은 `pending`에 별도로 반환한다. `bind`는 `--tool codex` 또는 `--tool claude`와 세션 ID의 조합에만 완료 확인을 연결한다. 같은 세션 ID라도 다른 도구의 종료에는 적용하지 않는다. 이 도구는 에이전트를 실행하거나 티켓을 자동 발행하는 상주 스케줄러가 아니다.
 
+`bind`가 반환한 `attempt`로 `python3 tools/agent_workflow.py journal --attempt ATTEMPT`를 실행하면 시작과 종료 기록을 조회할 수 있다. 시간은 UTC다. 같은 도구·세션·매니페스트·실행 ID·태스크·티켓의 기록은 한 번씩만 생성된다. 작성자를 바꾸거나 보류·차단 뒤 재시도할 때는 새 실행 ID를 사용한다. 종료 훅이 실행되지 않은 경우 `finish`는 `null`이다. [ADR 0017](../decisions/0017-work-history-and-review.md)
+
 완료 기록의 `validation`에는 `status: pass`, 실제 실행한 `command`, 정수 종료 코드 `exit_code: 0`, 실행의 `version`·`revision`, 현재 소유 파일의 `fingerprint`, 실행 시각 `timestamp`, 근거 위치 `reference`가 필요하다. 주요 통합 결과를 `milestone: true`로 표시하면 사람·에이전트 각각의 `assessments`에 같은 버전·리비전·해시와 작성자와 다른 검토자를 기록한다. 해당하지 않는 평가는 `status: na`, 구체적인 `reason`, 구현자와 다른 `coordinator`를 기록한다. 이 정보는 작업자가 남기는 근거이며 명령 실행의 위변조 방지 증명은 아니다.
+
+| 매니페스트 태스크 필드 | 기록 방식 |
+| --- | --- |
+| `required_personas` | 착수 시 조율자가 합의한 평가 관점 이름 목록 |
+| `review_rounds` | `reviewer`, `persona`, `round`(관점과 검토자별 1부터), `verdict`, `scores`, `opinion`, `evidence`, `version`, `revision`, `fingerprint`. 필요하면 `scope_note`와 `author_response`를 추가한다. 답변에는 별도로 `actor`, `summary`, `evidence`, `version`, `revision`, `fingerprint`를 적는다 |
+| `checkpoints` | 순서대로 `kind`, `actor`, `summary`, `evidence`. 유형은 `observation`, `hypothesis`, `decision`, `verification`, `handoff`, `topic_candidate`. 확인 가능한 시각을 `at`에 시간대와 함께 적는다 |
+| `lessons` | `kind`, `pattern`, `impact`, `correction`, `verification`, `evidence`. 유형은 `incorrect`, `intent_mismatch`, `inefficient`. 같은 유형의 사례와 회귀 조건을 찾는 데 쓴다 |
+| `related_adrs` | 이 작업에서 참조한 `docs/decisions` 아래 ADR 경로 목록. 소유 범위에서 바뀐 ADR은 시작·종료의 해시 차이를 추가로 기록한다 |
+
+이 필드들은 로컬 기록에 보존한다. 조율자가 공개 가능한 의견과 링크를 선택해 이슈에 남기고, 승인된 변경안만 개인 Notion에 반영한다. 휴지통, 미완료 세션, 다른 작업자의 중간 파일은 과거 완료 기록으로 해석하지 않는다.
+
+작업 이력 반영안은 `python3 tools/work_history_export.py --state-dir .local/agent-workflow --data-source-id DATA_SOURCE_ID --attempt ATTEMPT`로 만든다. 실제 상태 폴더를 지정하고 여러 실행은 `--attempt`를 반복한다. 기존 실행 키를 조회해 승인된 내용을 갱신하고, 새 키는 새 행으로 추가한다. 진행 기록에는 종료 시각을 비워 둔다. 이미 종료된 행의 상태를 이전에 만든 진행 기록으로 되돌리지 않는다. 각 행 본문에 PDCA, 근거, 평가자와 작성자 토론, ADR, 실수와 다음 조치를 함께 넣는다.
 
 확인은 태스크·소유 범위를 각각 최대 128개, 해시 대상 파일을 최대 512개·4 MiB로 제한하고 시간 예산을 둔다. Git·로컬 실행 기록·빌드 캐시는 제외하며 심볼릭 링크를 소유 범위로 사용하지 않는다. 상한을 넘으면 범위를 좁히고 검증을 다시 수행한다. 전체 저장소를 매번 해시하는 용도로 사용하지 않는다.
 
 설정 형식은 [Codex 훅](https://learn.chatgpt.com/docs/hooks)·[스킬](https://learn.chatgpt.com/docs/build-skills), [Claude 훅](https://code.claude.com/docs/en/hooks)·[스킬](https://code.claude.com/docs/en/skills)의 공식 문서를 기준으로 확인한다. 클라이언트의 실제 발견·실행 확인과 Python 어댑터 계약 시험은 서로 다른 검증으로 기록한다.
+
+## 재사용 기능의 검토 기준
+
+공통 라이브러리·수집기·분석기·연동 도구는 계약·메타데이터·명시적 설정으로 대상의 차이를 표현한다. 저장소·브랜치·서비스·클래스·패키지·경로 이름을 인식해 특정 검증 대상만 통과시키는 우회를 넣지 않는다. 업무 규칙·프로토콜 상수·권한 확인과 명시적 사용자 설정은 보존한다. 대상별 실험 설정은 공통 기능과 분리하고 그 대상의 검증 근거로만 사용한다.
+
+이식성에 영향을 주는 변경은 작성자와 다른 검토자가 실제 변경과 테스트를 확인한다. 바뀐 구조 가정을 드러낼 수 있도록 모듈 배치·입력 형태·여러 대상·설정 조합 중 필요한 차이를 검증한다. 이름만 바꾸는 테스트로는 충분하지 않다. 입력 부재·모호함·부분 결과를 성공으로 바꾸지 않으며, 미지원이라고 기록하는 것만으로 사용자가 요청한 기능을 완료 처리하지 않는다. 남은 요구와 구체적 차단 근거를 이슈에 연결한다.
+
+사용자가 요청한 Codex·Claude 전역 정책 반영과 독립 검토는 [#120](https://github.com/DDINGJOO/JJAM-TONG/issues/120)에 기록한다. 전역 지침은 에이전트의 판단 기준이며 모든 위반을 자동 차단하는 장치로 표현하지 않는다. 실제 공통 입력과 검증은 [프로젝트 분석 계약](../requirements/PROJECT-ANALYSIS.md)을 따른다.
 
 ## 개선 작업의 제한된 실행
 

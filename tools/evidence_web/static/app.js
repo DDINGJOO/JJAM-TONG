@@ -374,6 +374,7 @@
     document.dispatchEvent(new CustomEvent('evidence-context', { detail }));
     if (detail?.mode === 'local-read-only' || detail?.mode === 'synthetic-preview') {
       state.mode = detail.mode;
+      state.storedIngest = detail.traceSource === "stored-ingest";
       state.linkedSource = detail.linkedSource;
       loadSnapshots(true);
     } else {
@@ -848,7 +849,7 @@
       sameTraceBuild(identity, selection.build));
   }
   function appendTracePage(selection, data) {
-    if (!selection.traceSource || data.source !== selection.traceSource ||
+    if (!selection.traceSource || JSON.stringify(data.source) !== JSON.stringify(selection.traceSource) ||
         data.offset !== selection.traceOffset || !Array.isArray(data.traces) ||
         (!data.traces.length && data.hasMore)) return false;
     const ids = new Set(selection.traces.map(row => row.traceId));
@@ -881,7 +882,7 @@
     const active = tracePageGuard(state);
     status('traceListState', '저장된 실행 기록을 불러오는 중…', 'loading');
     try {
-      const data = await get('traces', { limit: 50, offset });
+      const data = await get('traces', { ...(state.storedIngest ? refParams() : {}), limit: 50, offset });
       if (!current('traces', revision)) return;
       if (retryFirst && !active()) return;
       if (!(reset ? replaceTracePage(state, data) : active() && appendTracePage(state, data))) {
@@ -889,7 +890,14 @@
         status('traceListState', '목록의 출처나 순서를 확인할 수 없어요. 분석본을 다시 열어 주세요.', 'error');
         return;
       }
-      $('traceSource').textContent = data.source === 'synthetic-sample' ? '합성 예제에서 만든 실행 기록이에요.'
+      const stored = data.source && typeof data.source === 'object';
+      const updated = stored && data.source.updatedAt ? new Date(data.source.updatedAt) : null;
+      $('traceSource').textContent = stored
+        ? '선택한 분석 버전에 저장된 실행 기록이에요. 새로고침하면 DB를 다시 조회해요. ' +
+          (updated && !Number.isNaN(updated.valueOf()) ? '마지막 수집 ' + updated.toLocaleString('ko-KR') + '. ' : '') +
+          (data.source.freshness === 'PARTIAL' ? '수집 공백이 있어요.' :
+            data.source.freshness === 'NOT_INGESTED' ? '이 분석 버전에는 수집 기록이 없어요.' : '')
+        : data.source === 'synthetic-sample' ? '합성 예제에서 만든 실행 기록이에요.'
         : data.source === 'live-file' ? '저장한 기록과 새로 수집한 실행 구간을 함께 대조합니다.'
         : data.source === 'startup-file-capture' ? '서버 시작 시 읽은 실행 기록이에요. 실시간 수집 화면은 아니에요.'
         : data.source === 'not-configured' ? '실행 기록 파일이 설정되지 않았어요.' : '실행 기록의 출처를 확인할 수 없어요.';
@@ -1349,6 +1357,10 @@
   $('zoomFit').addEventListener('click', fitGraph);
   $('zoomRoot').addEventListener('click', focusGraph);
   $('traceListState').setAttribute('role', 'status');
+  $('refreshTraces').addEventListener('click', async () => {
+    await loadTraces('first');
+    if (state.traceId) loadTrace();
+  });
   const tabs = [...document.querySelectorAll('.tab')];
   function selectTab(button) {
     for (const tab of tabs) { tab.classList.toggle('active', tab === button); tab.setAttribute('aria-selected', String(tab === button)); }

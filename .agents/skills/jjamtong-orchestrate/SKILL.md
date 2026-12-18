@@ -12,6 +12,9 @@ contract to JJAM-TONG work.
 
 ## Establish a bounded work graph
 
+For a new product goal, a change to story acceptance, or a queue with no eligible leaf, use
+[`jjamtong-pm`](../jjamtong-pm/SKILL.md) to refine the existing issue graph with QA and architecture before assignment.
+
 Turn the requested outcome into a GitHub issue hierarchy: epic, story, task, then subtask only where it makes
 the work independently verifiable. Give each leaf an owner, a bounded deliverable, dependencies, acceptance
 criteria, and a parent. An agent may own only one active leaf at a time. Do not create leaves merely to meet a
@@ -25,8 +28,9 @@ another owner's boundary.
 
 Use installed specialist roles when they are available and fit the work: `explore` for repository facts,
 `researcher` for official references, `executor` for a bounded implementation, and `verifier` or `critic` for
-independent validation. Select tools and roles from the active environment; do not hard-code a model and do not
-invoke an unsupported `worker` role outside its team runtime.
+independent validation. Apply the project's Codex role model and reasoning settings in AGENTS.md. If a native
+role's fixed model differs, pass its installed instructions through the CLI with the project's explicit settings.
+Select supported roles and reserve `worker` for the team runtime.
 
 ## Keep work resumable and evidence-linked
 
@@ -52,6 +56,14 @@ python3 tools/agent_workflow.py check --manifest .local/agent-workflow/run.json
 `status` reads a saved checkpoint; `check` refreshes it against the owned files. A valid manifest can still
 contain pending tasks. Neither output proves that product behavior works.
 
+When the hook exposes the active session ID, bind the assigned leaf with `agent_workflow.py bind` before
+implementation. Keep observations, hypotheses, decisions, verification, and handoffs in `checkpoints`.
+Link ADRs in `related_adrs` and record verified mistake patterns with their regression conditions in `lessons`.
+Use `pdca_required: true` on newly assigned tasks, with one attempt per agent. Record each Plan, Do, Check and Act
+as it happens using `record-pdca`, including a reference to the actual evidence. Start a new round when Check requires
+rework and preserve earlier rounds. If a deep dive has a reproducible case, use a `topic_candidate` checkpoint
+with the question, working title and evidence. Keep failed and interrupted attempts in the approved export batch.
+
 ## Triage before creating work
 
 Before filing a defect or follow-up, search for a parent or duplicate and assess confidence. File only when the
@@ -70,6 +82,11 @@ Use scenario-driven actual use, not checklist-only review. For changed behavior,
 regression set continuously and expand to an integration or browser/consumer check when the changed contract
 requires it. Do not require a global heavy review for every tiny edit. Record a failure, the corrective change,
 and its retest evidence before moving the leaf to review or complete.
+
+Agree on `required_personas` before implementation. Record each independent evaluator's scorecard and the
+author's response in `review_rounds`, then ask the evaluator for a fresh round on the new evidence. A current
+block, unresolved change request, or missing required approval prevents completion. Preserve the discussion
+and share its publication-safe summary on the ticket. Prepare personal Notion changes for approval separately.
 
 Close a leaf only after its acceptance criteria, dependencies, evidence references, and consumer-visible outcome
 are verified. The coordinator then checks parent traceability, documentation/wiki/ADR impact, unresolved risks,

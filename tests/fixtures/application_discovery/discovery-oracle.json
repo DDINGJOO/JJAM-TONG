@@ -1,0 +1,178 @@
+{
+  "oracleSchema": "jjamtong.application-discovery-gold.v1",
+  "sourceSchema": "jjamtong.source-applications.v1",
+  "independentDenominator": {
+    "count": 3,
+    "meaning": "Three direct syntactic SpringApplication.run source locations with unambiguous fully-qualified, exact type import, or exact static import association; not runtime, API-registration, deployment, or application-startup evidence."
+  },
+  "relocatedDenominator": {
+    "count": 3,
+    "meaning": "Three direct static bootstrap locations after structural source-root/module relocation: two locations in one callable and one in a second selected module."
+  },
+  "expectedStatuses": {
+    "candidateOnly": "CANDIDATES_ONLY",
+    "partial": "PARTIAL",
+    "record": "CANDIDATE"
+  },
+  "candidates": [
+    {
+      "module": "applications",
+      "className": "example.root.RootApplication",
+      "path": "root/src/main/java/example/root/RootApplication.java",
+      "line": 5,
+      "typeEvidence": "FULLY_QUALIFIED"
+    },
+    {
+      "module": "applications",
+      "className": "example.imported.ImportedApplication",
+      "path": "nested/imported/src/main/java/example/imported/ImportedApplication.java",
+      "line": 7,
+      "typeEvidence": "EXPLICIT_IMPORT"
+    },
+    {
+      "module": "applications",
+      "className": "example.staticimported.StaticImportedApplication",
+      "path": "nested/static-imported/src/main/java/example/staticimported/StaticImportedApplication.java",
+      "line": 7,
+      "typeEvidence": "STATIC_IMPORT"
+    }
+  ],
+  "relocatedCandidates": [
+    {
+      "module": "relocated-primary",
+      "className": "com.example.relocated.RelocatedApplication",
+      "path": "relocated/services/first-service/custom-java/com/example/relocated/RelocatedApplication.java",
+      "line": 5,
+      "typeEvidence": "FULLY_QUALIFIED"
+    },
+    {
+      "module": "relocated-primary",
+      "className": "com.example.relocated.RelocatedApplication",
+      "path": "relocated/services/first-service/custom-java/com/example/relocated/RelocatedApplication.java",
+      "line": 6,
+      "typeEvidence": "FULLY_QUALIFIED"
+    },
+    {
+      "module": "relocated-secondary",
+      "className": "io.example.second.SecondApplication",
+      "path": "relocated/components/second-service/source/java/io/example/second/SecondApplication.java",
+      "line": 7,
+      "typeEvidence": "EXPLICIT_IMPORT"
+    }
+  ],
+  "expectedNonCandidates": [
+    {
+      "path": "uncertain/src/main/java/example/uncertain/StaticImportLocalRunShadowed.java",
+      "line": 7,
+      "status": "UNRESOLVED",
+      "typeEvidence": "AMBIGUOUS_OR_SHADOWED",
+      "reasonCode": "AMBIGUOUS_OR_SHADOWED"
+    },
+    {
+      "path": "uncertain/src/main/java/example/uncertain/UnsupportedStaticRunShape.java",
+      "line": 7,
+      "status": "UNRESOLVED",
+      "typeEvidence": "STATIC_IMPORT",
+      "reasonCode": "UNSUPPORTED_SIGNATURE"
+    },
+    {
+      "path": "uncertain/src/main/java/example/uncertain/UnsupportedStaticRunShape.java",
+      "line": 8,
+      "status": "UNRESOLVED",
+      "typeEvidence": "STATIC_IMPORT",
+      "reasonCode": "UNSUPPORTED_SIGNATURE"
+    },
+    {
+      "path": "uncertain/src/main/java/example/uncertain/FqnRootValueShadowed.java",
+      "line": 5,
+      "status": "UNRESOLVED",
+      "typeEvidence": "AMBIGUOUS_OR_SHADOWED",
+      "reasonCode": "AMBIGUOUS_OR_SHADOWED"
+    },
+    {
+      "path": "uncertain/src/main/java/example/uncertain/FqnRootTypeShadowed.java",
+      "line": 5,
+      "status": "UNRESOLVED",
+      "typeEvidence": "AMBIGUOUS_OR_SHADOWED",
+      "reasonCode": "AMBIGUOUS_OR_SHADOWED"
+    }
+  ],
+  "mustNotBecomeCandidates": [
+    "uncertain/src/main/java/example/uncertain/NoImportApplication.java",
+    "uncertain/src/main/java/example/uncertain/OtherFramework.java",
+    "uncertain/src/main/java/example/uncertain/TypeShadowed.java",
+    "uncertain/src/main/java/example/uncertain/ValueShadowed.java",
+    "uncertain/src/main/java/example/uncertain/WildcardCollision.java",
+    "uncertain/src/main/java/example/uncertain/Lookalikes.java",
+    "uncertain/src/main/java/example/uncertain/StaticImportLocalRunShadowed.java",
+    "uncertain/src/main/java/example/uncertain/UnsupportedStaticRunShape.java",
+    "uncertain/src/main/java/example/uncertain/FqnRootValueShadowed.java",
+    "uncertain/src/main/java/example/uncertain/FqnRootTypeShadowed.java"
+  ],
+  "recordFields": [
+    "className",
+    "column",
+    "id",
+    "kind",
+    "line",
+    "module",
+    "ownerMethodId",
+    "path",
+    "reasonCodes",
+    "status",
+    "typeEvidence"
+  ],
+  "bootstrapRecordForbiddenText": [
+    "do-not-serialize-imported-argument",
+    "do-not-serialize-static-argument",
+    "do-not-serialize-relocated-argument",
+    "spring.config.location=/private/relocated.properties"
+  ],
+  "endpointProjection": [
+    {
+      "id": "a3792a767012e1936189418f85fa3e6923647701ba3dfe31b5a95bd5a235dca5",
+      "module": "applications",
+      "httpMethod": "GET",
+      "path": "/health",
+      "controller": "example.root.HealthApi",
+      "handlerId": "514bf12ad4b1d08fb5eb9f551f495ecc1b20fdc28b2a2cac2881d71610a09955",
+      "source": {
+        "path": "root/src/main/java/example/root/HealthApi.java",
+        "line": 4
+      }
+    }
+  ],
+  "explicitlyUnfinished": [
+    "instance-run",
+    "builder",
+    "servlet-initializer",
+    "kotlin",
+    "wrappers-or-dynamic-evaluation"
+  ],
+  "sourceSha256": {
+    "nested/imported/src/main/java/example/imported/ImportedApplication.java": "acde83646576fefabb24429ce541406c23b2b74e2f20da01a34f56b7f1702156",
+    "nested/static-imported/src/main/java/example/staticimported/StaticImportedApplication.java": "46db8ca093b89a8c637b803c083715d9e80d6ddc957052244034662cd8b5299f",
+    "relocated/components/second-service/source/java/io/example/second/SecondApplication.java": "011f3ad95cf44f4135e898197952b13f7ccd11a7df31855ec84158c99e0008fd",
+    "relocated/services/first-service/custom-java/com/example/relocated/RelocatedApplication.java": "376c7946fb73d4a840b0e8548555fea5fd5ce2594892608d123a8fc92d101830",
+    "root/src/main/java/example/root/HealthApi.java": "d3ad4ecafa1cd4250e6aaaf7734d5a54ad348235149cf9906f1ec4284f43b34b",
+    "root/src/main/java/example/root/RootApplication.java": "34f1c9fd33aa40fd3bec272e95d66e32b7fbacaf331bc3398bb1cdb48fa31d83",
+    "shared/library/src/main/java/example/shared/LibraryOnly.java": "d75ad40e4a57e4db8e86fa04abc607dc5e378b007b72644f5db1b89ba65d42ec",
+    "uncertain/src/main/java/example/uncertain/Broken.java": "d53ec2e5d11727ad313525232092f434ac5bb46c605f8cad9d7dbb1557eb3d9c",
+    "uncertain/src/main/java/example/uncertain/FqnRootTypeShadowed.java": "2861129b7c00d759e4e6f6e8fe6524d7862d87caf0b85ba0006cb0c65f0f8442",
+    "uncertain/src/main/java/example/uncertain/FqnRootValueShadowed.java": "bc50f1a8f27faeffbe57470d2223569daf124f58706393dbc989f04d66cffa23",
+    "uncertain/src/main/java/example/uncertain/Lookalikes.java": "2b0348a4f4ddae671e8e5ce0b80a7ccafd77f5c14e25f7f28f5673ceaebfb71d",
+    "uncertain/src/main/java/example/uncertain/NoImportApplication.java": "08e0f5d0008151cdb0011bcdff286499f4291fef6a9a9a708724a2b9b2b3004c",
+    "uncertain/src/main/java/example/uncertain/OtherFramework.java": "e7ae65cbfbffbbcdbc22f55dc3b7416a1094bc6e6ce96f782d80ae62346f39eb",
+    "uncertain/src/main/java/example/uncertain/StaticImportLocalRunShadowed.java": "be9658683db817fd5a6428bfbaaff7c23348bb29c7e1e7d90e5b41938a75b6af",
+    "uncertain/src/main/java/example/uncertain/TypeShadowed.java": "d37a0faa66aad57a2212d87495c4c15718eecd5e8d4158402d5c84b88a42ce8f",
+    "uncertain/src/main/java/example/uncertain/UnsupportedStaticRunShape.java": "83359c6d944394e956f3350e4b79d63755d3d90063312cd8b670fb91fbc0fd1a",
+    "uncertain/src/main/java/example/uncertain/ValueShadowed.java": "f30a5d33b35b790ce3e0e318a66f436bbac1f36b5fb944b2a2961188123a95b8",
+    "uncertain/src/main/java/example/uncertain/WildcardCollision.java": "91a721020b5af1bd620577108be34b2a54a3a0a5b4a47d547b18c8b963663703"
+  },
+  "layoutSha256": {
+    "candidate-only-layout.json": "d44b1ed5b600bac8cec95f87e18899b9b4cdbdcfa0356947dc8c332ef1d42861",
+    "source-layout.json": "08fac67bef340059ee735a7369302974d13aa319ac0eeb4cef95a309faadeb7b",
+    "relocated-candidate-only-layout.json": "4ac7c292fa1d1b8ccedd8d06f13b5ced4a71e534f06e717a8beaeb21b7bd9c83",
+    "expanded-source-layout.json": "f99e9a6c4fe90afc40c565cd4b40f2b21c34ed2de281e70c9d651b304185693f"
+  }
+}

@@ -7,7 +7,7 @@ import io
 import json
 import re
 import stat
-from typing import Mapping, Optional, Protocol
+from typing import Callable, Mapping, Optional, Protocol
 from urllib.error import HTTPError
 from urllib.parse import quote, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -18,8 +18,9 @@ from tools.method_evidence.evidence import HEX64, validate_index
 
 API_HOST = "api.github.com"
 ARCHIVE_LIMIT = 12 * 1024 * 1024
-INDEX_LIMIT = 10 * 1024 * 1024
+PAYLOAD_LIMIT = 10 * 1024 * 1024
 MANIFEST_LIMIT = 16 * 1024
+GITHUB_ID = re.compile(r"[1-9][0-9]{0,19}")
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
 DIGEST = re.compile(r"^sha256:([0-9a-f]{64})$")
 REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9][A-Za-z0-9_.-]{0,100}$")
@@ -189,8 +190,13 @@ def _pairs(pairs):
     return result
 
 
+def _invalid_json_constant(_constant):
+    raise ImportError("INVALID_JSON_CONSTANT")
+
+
 def _json(raw: bytes):
-    return json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs)
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs,
+                      parse_constant=_invalid_json_constant)
 
 
 def _expect(value, name):
@@ -199,14 +205,22 @@ def _expect(value, name):
     return value
 
 
-class Collector:
-    def __init__(self, config: SourceConfig, transport: Transport, store: Store, contract: Mapping):
-        self.config, self.transport, self.store, self.contract = config, transport, store, contract
-        required = {"schema", "bundle_files", "manifest_fields", "artifactName", "analysisRunId", "indexRepository", "indexBuild", "module"}
-        if not isinstance(contract, Mapping) or not required <= set(contract):
-            raise ValueError("invalid producer contract")
+@dataclass(frozen=True)
+class _VerifiedArtifact:
+    manifest: dict
+    payload: dict
+    payload_bytes: bytes
+    artifact_id: str
+    archive_sha256: str
 
-    def _api(self, path, name):
+
+class _ArtifactFetcher:
+    """Verify a bounded bundle against the same GitHub metadata before and after download."""
+
+    def __init__(self, config: SourceConfig, transport: Transport):
+        self.config, self.transport = config, transport
+
+    def api(self, path, name):
         try:
             return _expect(self.transport.json(path), name)
         except ImportError:
@@ -222,57 +236,22 @@ class Collector:
         except Exception:
             raise ImportError("GITHUB_REQUEST_FAILED") from None
 
-    def collect(self, run_id: Optional[str] = None, continue_on_error=False, on_error=None) -> list[Receipt]:
-        repository = self._api("/repos/" + self.config.repository, "REPOSITORY")
+    def repository_id(self) -> int:
+        repository = self.api("/repos/" + self.config.repository, "REPOSITORY")
         repo_id = repository.get("id")
         if type(repo_id) is not int or repo_id < 1 or repository.get("full_name") != self.config.repository:
             raise ImportError("REPOSITORY_IDENTITY_MISMATCH")
-        runs = [self._run(run_id)] if run_id else self._runs()
-        receipts, failure = [], None
-        for run in runs:
-            try:
-                self._verify_run(run, repo_id)
-                receipts.append(self._import(run, repo_id))
-            except ImportError as exc:
-                if continue_on_error:
-                    if on_error:
-                        on_error(exc)
-                else:
-                    failure = failure or exc
-        if failure:
-            raise failure
-        return receipts
+        return repo_id
 
-    def _run(self, run_id):
-        if not isinstance(run_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", run_id):
+    def run(self, run_id):
+        if not isinstance(run_id, str) or not GITHUB_ID.fullmatch(run_id):
             raise ValueError("run-id must be a positive numeric GitHub Actions run id")
-        run = self._api("/repos/" + self.config.repository + "/actions/runs/" + run_id, "RUN")
+        run = self.api("/repos/" + self.config.repository + "/actions/runs/" + run_id, "RUN")
         if type(run.get("id")) is not int or str(run["id"]) != run_id:
             raise ImportError("RUN_ID_MISMATCH")
         return run
 
-    def _runs(self):
-        found, seen = [], set()
-        base = "/repos/" + self.config.repository + "/actions/workflows/" + quote(self.config.workflow_filename, safe="") + "/runs?branch=" + quote(self.config.branch, safe="")
-        for event in ("push", "workflow_dispatch"):
-            for page in range(1, self.config.pages + 1):
-                data = self._api(base + "&event=" + event + "&status=success&per_page=100&page=" + str(page), "RUN_LIST")
-                runs = data.get("workflow_runs")
-                if not isinstance(runs, list):
-                    raise ImportError("INVALID_RUN_LIST")
-                for run in runs:
-                    if not isinstance(run, dict) or type(run.get("id")) is not int or run["id"] < 1:
-                        raise ImportError("INVALID_RUN_LIST")
-                    if run["id"] not in seen:
-                        found.append(run)
-                        seen.add(run["id"])
-                if len(runs) < 100:
-                    break
-            # Discovery is a bounded recent-history window, not an exhaustive
-            # inventory. A full final page must not block all newer imports.
-        return found
-
-    def _verify_run(self, run, repo_id):
+    def verify_run(self, run, repo_id):
         required = ("id", "run_attempt", "head_sha", "conclusion", "status", "event", "head_branch", "workflow_id", "repository", "head_repository")
         if not isinstance(run, dict) or any(key not in run for key in required):
             raise ImportError("RUN_METADATA_INCOMPLETE")
@@ -283,7 +262,7 @@ class Collector:
             raise ImportError("RUN_NOT_ALLOWED")
         if any(not isinstance(run[key], dict) or type(run[key].get("id")) is not int or run[key]["id"] != repo_id for key in ("repository", "head_repository")):
             raise ImportError("RUN_REPOSITORY_MISMATCH")
-        workflow = self._api("/repos/" + self.config.repository + "/actions/workflows/" + str(run["workflow_id"]), "WORKFLOW")
+        workflow = self.api("/repos/" + self.config.repository + "/actions/workflows/" + str(run["workflow_id"]), "WORKFLOW")
         if type(workflow.get("id")) is not int or workflow["id"] != run["workflow_id"] or workflow.get("path") != self.config.workflow:
             raise ImportError("WORKFLOW_MISMATCH")
 
@@ -293,19 +272,21 @@ class Collector:
             port = parsed.port if parsed else None
         except (TypeError, ValueError):
             return False
-        expected = "/repos/" + self.config.repository + "/actions/artifacts/" + str(artifact_id) + "/zip"
-        return bool(parsed and parsed.scheme == "https" and parsed.hostname == API_HOST and port in (None, 443) and parsed.username is None and parsed.password is None and parsed.query == "" and parsed.fragment == "" and parsed.path == expected)
+        expected = f"/repos/{self.config.repository}/actions/artifacts/{artifact_id}/zip"
+        return bool(parsed and parsed.scheme == "https" and parsed.hostname == API_HOST
+                    and port in (None, 443) and parsed.username is None and parsed.password is None
+                    and not (parsed.params or parsed.query or parsed.fragment) and parsed.path == expected)
 
-    def _artifact_fingerprint(self, artifact):
+    @staticmethod
+    def _artifact_fingerprint(artifact):
         return (artifact["id"], artifact["name"], artifact["expired"], artifact["size_in_bytes"], artifact["digest"], artifact["archive_download_url"], tuple(artifact["workflow_run"][key] for key in ("id", "repository_id", "head_repository_id", "head_branch", "head_sha")))
 
-    def _artifact(self, run, repo_id):
-        run_id, attempt = str(run["id"]), str(run["run_attempt"])
-        name = self.contract["artifactName"].format(runId=run_id, runAttempt=attempt)
+    def _artifact(self, run, repo_id, name):
+        run_id = str(run["id"])
         base = "/repos/" + self.config.repository + "/actions/runs/" + run_id + "/artifacts?name=" + quote(name, safe="") + "&per_page=100"
         artifacts, total = [], None
         for page in range(1, self.config.pages + 1):
-            data = self._api(base + "&page=" + str(page), "ARTIFACT_LIST")
+            data = self.api(base + "&page=" + str(page), "ARTIFACT_LIST")
             if type(data.get("total_count")) is not int or data["total_count"] < 0:
                 raise ImportError("INVALID_ARTIFACT_LIST")
             if total is None:
@@ -334,7 +315,8 @@ class Collector:
             raise ImportError("ARTIFACT_NOT_UNIQUE")
         artifact, workflow = usable[0], usable[0].get("workflow_run")
         required = ("id", "repository_id", "head_repository_id", "head_branch", "head_sha")
-        if (type(artifact.get("id")) is not int or artifact["id"] < 1 or type(artifact.get("size_in_bytes")) is not int or not 0 < artifact["size_in_bytes"] <= ARCHIVE_LIMIT or not isinstance(workflow, dict) or any(key not in workflow for key in required) or not self._artifact_url_is_canonical(artifact.get("archive_download_url"), artifact["id"])):
+        if (type(artifact.get("id")) is not int or artifact["id"] < 1 or type(artifact.get("size_in_bytes")) is not int or not 0 < artifact["size_in_bytes"] <= ARCHIVE_LIMIT or not isinstance(workflow, dict) or any(key not in workflow for key in required)
+                or not self._artifact_url_is_canonical(artifact.get("archive_download_url"), artifact["id"])):
             raise ImportError("ARTIFACT_METADATA_INCOMPLETE")
         if (type(workflow["id"]) is not int or workflow["id"] != run["id"] or type(workflow["repository_id"]) is not int or workflow["repository_id"] != repo_id or type(workflow["head_repository_id"]) is not int or workflow["head_repository_id"] != repo_id or workflow["head_branch"] != self.config.branch or workflow["head_sha"] != run["head_sha"]):
             raise ImportError("ARTIFACT_RUN_MISMATCH")
@@ -342,65 +324,134 @@ class Collector:
             raise ImportError("ARTIFACT_METADATA_INCOMPLETE")
         return artifact
 
-    def _import(self, selected_run, repo_id):
-        run = self._run(str(selected_run["id"]))
-        self._verify_run(run, repo_id)
-        artifact = self._artifact(run, repo_id)
+    def fetch(self, run_id: str, repo_id: int, name_template: str, filename: str,
+              verify_bundle: Callable[[object, object, bytes, dict, int], None], *,
+              run_attempt: Optional[str] = None) -> _VerifiedArtifact:
+        run = self.run(run_id)
+        self.verify_run(run, repo_id)
+        attempt = str(run["run_attempt"])
+        if run_attempt is not None and attempt != run_attempt:
+            raise ImportError("RUN_ATTEMPT_MISMATCH")
+        name = name_template.format(runId=run_id, runAttempt=attempt)
+        run_fingerprint = self._run_fingerprint(run)
+        artifact = self._artifact(run, repo_id, name)
+        artifact_fingerprint = self._artifact_fingerprint(artifact)
+        expected_sha = DIGEST.fullmatch(artifact["digest"]).group(1)
         archive = self._download(artifact["archive_download_url"])
         if not isinstance(archive, bytes) or len(archive) > ARCHIVE_LIMIT:
             raise ImportError("ARCHIVE_TOO_LARGE")
         archive_sha = hashlib.sha256(archive).hexdigest()
-        if archive_sha != DIGEST.fullmatch(artifact["digest"]).group(1):
+        if archive_sha != expected_sha:
             raise ImportError("ARCHIVE_DIGEST_MISMATCH")
-        manifest, index, index_bytes = self._bundle(archive)
-        self._verify_bundle(manifest, index, index_bytes, run, repo_id)
-        fresh_run = self._run(str(run["id"]))
-        self._verify_run(fresh_run, repo_id)
-        if self._run_fingerprint(fresh_run) != self._run_fingerprint(run):
+        manifest, payload, payload_bytes = _read_bundle(archive, filename)
+        verify_bundle(manifest, payload, payload_bytes, run, repo_id)
+        fresh_run = self.run(run_id)
+        self.verify_run(fresh_run, repo_id)
+        if self._run_fingerprint(fresh_run) != run_fingerprint:
             raise ImportError("RUN_METADATA_CHANGED")
-        fresh_repository = self._api("/repos/" + self.config.repository, "REPOSITORY")
-        if type(fresh_repository.get("id")) is not int or fresh_repository["id"] != repo_id or fresh_repository.get("full_name") != self.config.repository:
+        if self.repository_id() != repo_id:
             raise ImportError("REPOSITORY_IDENTITY_MISMATCH")
-        fresh_artifact = self._artifact(fresh_run, repo_id)
-        if self._artifact_fingerprint(fresh_artifact) != self._artifact_fingerprint(artifact):
+        fresh_artifact = self._artifact(fresh_run, repo_id, name)
+        if self._artifact_fingerprint(fresh_artifact) != artifact_fingerprint:
             raise ImportError("ARTIFACT_METADATA_CHANGED")
+        return _VerifiedArtifact(manifest, payload, payload_bytes, str(fresh_artifact["id"]), archive_sha)
+
+    @staticmethod
+    def _run_fingerprint(run):
+        return tuple(run[key] for key in ("id", "run_attempt", "head_sha", "conclusion", "status", "event", "head_branch", "workflow_id")) + (run["repository"]["id"], run["head_repository"]["id"])
+
+
+def _read_bundle(archive, filename):
+    limits = {"manifest.json": MANIFEST_LIMIT, filename: PAYLOAD_LIMIT}
+    try:
+        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+            entries = bundle.infolist()
+            if len(entries) != len(limits) or {entry.filename for entry in entries} != set(limits):
+                raise ImportError("INVALID_ARCHIVE_CONTENTS")
+            values = {}
+            for entry in entries:
+                limit = limits[entry.filename]
+                mode = entry.external_attr >> 16
+                if (entry.filename != entry.orig_filename or entry.is_dir() or entry.flag_bits & 1
+                        or stat.S_ISLNK(mode) or entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                        or not 0 <= entry.file_size <= limit or not 0 <= entry.compress_size <= ARCHIVE_LIMIT):
+                    raise ImportError("INVALID_ARCHIVE_CONTENTS")
+                with bundle.open(entry) as stream:
+                    raw = stream.read(limit + 1)
+                if len(raw) > limit or len(raw) != entry.file_size:
+                    raise ImportError("ARCHIVE_BUDGET_EXCEEDED")
+                values[entry.filename] = (_json(raw), raw)
+            payload, payload_bytes = values[filename]
+            return values["manifest.json"][0], payload, payload_bytes
+    except ImportError:
+        raise
+    except Exception:
+        raise ImportError("INVALID_ARCHIVE") from None
+
+
+class Collector:
+    def __init__(self, config: SourceConfig, transport: Transport, store: Store, contract: Mapping):
+        self.config, self.store, self.contract = config, store, contract
+        self._fetcher = _ArtifactFetcher(config, transport)
+        required = {"schema", "bundle_files", "manifest_fields", "artifactName", "analysisRunId", "indexRepository", "indexBuild", "module"}
+        if not isinstance(contract, Mapping) or not required <= set(contract):
+            raise ValueError("invalid producer contract")
+
+    def collect(self, run_id: Optional[str] = None, continue_on_error=False, on_error=None) -> list[Receipt]:
+        repo_id = self._fetcher.repository_id()
+        runs = [self._fetcher.run(run_id)] if run_id else self._runs()
+        receipts, failure = [], None
+        for run in runs:
+            try:
+                self._fetcher.verify_run(run, repo_id)
+                receipts.append(self._import(run, repo_id))
+            except ImportError as exc:
+                if continue_on_error:
+                    if on_error:
+                        on_error(exc)
+                else:
+                    failure = failure or exc
+        if failure:
+            raise failure
+        return receipts
+
+    def _runs(self):
+        found, seen = [], set()
+        base = "/repos/" + self.config.repository + "/actions/workflows/" + quote(self.config.workflow_filename, safe="") + "/runs?branch=" + quote(self.config.branch, safe="")
+        for event in ("push", "workflow_dispatch"):
+            for page in range(1, self.config.pages + 1):
+                data = self._fetcher.api(base + "&event=" + event + "&status=success&per_page=100&page=" + str(page), "RUN_LIST")
+                runs = data.get("workflow_runs")
+                if not isinstance(runs, list):
+                    raise ImportError("INVALID_RUN_LIST")
+                for run in runs:
+                    if not isinstance(run, dict) or type(run.get("id")) is not int or run["id"] < 1:
+                        raise ImportError("INVALID_RUN_LIST")
+                    if run["id"] not in seen:
+                        found.append(run)
+                        seen.add(run["id"])
+                if len(runs) < 100:
+                    break
+            # Discovery is a bounded recent-history window, not an exhaustive
+            # inventory. A full final page must not block all newer imports.
+        return found
+
+    def _import(self, selected_run, repo_id):
+        run_id = str(selected_run["id"])
+        artifact = self._fetcher.fetch(run_id, repo_id, self.contract["artifactName"],
+                                       "index.json", self._verify_bundle)
+        index = artifact.payload
         try:
             created = self.store.publish(self.config.tenant, index)
         except Exception:
             raise ImportError("PUBLISH_FAILED") from None
         if type(created) is not bool:
             raise ImportError("PUBLISH_FAILED")
-        run_id, attempt, identity = str(run["id"]), str(run["run_attempt"]), index["buildIdentity"]
-        return Receipt(run_id, attempt, str(artifact["id"]), _run_url(self.config.repository, run_id), _artifact_url(self.config.repository, artifact["id"]), archive_sha, index["indexSha256"], identity["revision"], identity["build"], index["analysisRunId"], self.config.tenant, "created" if created else "replay")
-
-    @staticmethod
-    def _run_fingerprint(run):
-        return tuple(run[key] for key in ("id", "run_attempt", "head_sha", "conclusion", "status", "event", "head_branch", "workflow_id")) + (run["repository"]["id"], run["head_repository"]["id"])
-
-    def _bundle(self, archive):
-        try:
-            with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
-                entries = bundle.infolist()
-                if len(entries) != 2 or {entry.filename for entry in entries} != {"manifest.json", "index.json"}:
-                    raise ImportError("INVALID_ARCHIVE_CONTENTS")
-                values, total = {}, 0
-                for entry in entries:
-                    limit, mode = (MANIFEST_LIMIT if entry.filename == "manifest.json" else INDEX_LIMIT), entry.external_attr >> 16
-                    if (entry.is_dir() or entry.flag_bits & 1 or stat.S_ISLNK(mode) or entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) or entry.file_size < 0 or entry.compress_size < 0 or entry.file_size > limit or entry.compress_size > ARCHIVE_LIMIT):
-                        raise ImportError("INVALID_ARCHIVE_CONTENTS")
-                    total += entry.file_size
-                    if total > MANIFEST_LIMIT + INDEX_LIMIT:
-                        raise ImportError("ARCHIVE_BUDGET_EXCEEDED")
-                    with bundle.open(entry) as stream:
-                        raw = stream.read(limit + 1)
-                    if len(raw) > limit or len(raw) != entry.file_size:
-                        raise ImportError("ARCHIVE_BUDGET_EXCEEDED")
-                    values[entry.filename] = (_json(raw), raw)
-                return values["manifest.json"][0], values["index.json"][0], values["index.json"][1]
-        except ImportError:
-            raise
-        except Exception:
-            raise ImportError("INVALID_ARCHIVE") from None
+        identity = index["buildIdentity"]
+        return Receipt(run_id, artifact.manifest["runAttempt"], artifact.artifact_id,
+                       _run_url(self.config.repository, run_id), _artifact_url(self.config.repository, artifact.artifact_id),
+                       artifact.archive_sha256, index["indexSha256"], identity["revision"], identity["build"],
+                       index["analysisRunId"], self.config.tenant, "created" if created else "replay")
 
     def _verify_bundle(self, manifest, index, index_bytes, run, repo_id):
         fields = self.contract["manifest_fields"]

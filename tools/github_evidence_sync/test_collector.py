@@ -232,6 +232,21 @@ class CollectorTests(unittest.TestCase):
             self.collector(transport, store).collect(str(RUN_ID))
         self.assertEqual({}, store.values)
 
+    def test_artifact_url_accepts_explicit_default_https_port(self):
+        class ExplicitHttpsPort(FakeTransport):
+            def json(self, path):
+                result = super().json(path)
+                if "/artifacts?name=" in path:
+                    artifact = result["artifacts"][0]
+                    artifact["archive_download_url"] = artifact["archive_download_url"].replace(
+                        "api.github.com/", "api.github.com:443/", 1)
+                return result
+
+        store = FakeStore()
+        receipts = self.collector(ExplicitHttpsPort(), store).collect(str(RUN_ID))
+        self.assertEqual(len(receipts), 1)
+        self.assertEqual(len(store.values), 1)
+
     def test_expired_named_artifact_is_unavailable(self):
         transport = FakeTransport()
         original = transport.json

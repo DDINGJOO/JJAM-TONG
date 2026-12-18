@@ -1,0 +1,915 @@
+{
+  "schema": "jjamtong.service-history-oracle.v1",
+  "status": "specification-not-runtime-test",
+  "authorship": "Independently authored synthetic facts and expectations; not generated from a production evaluator and not a claim of human authorship.",
+  "inputFacts": {
+    "snapshots": {
+      "catalog": {
+        "id": "cat-a",
+        "sha256": "cat-sha-a"
+      },
+      "history": {
+        "id": "hist-a",
+        "sha256": "hist-sha-a"
+      },
+      "analysis": {
+        "id": "ana-a",
+        "sha256": "ana-sha-a"
+      }
+    },
+    "services": [
+      {
+        "serviceId": "svc-orders",
+        "displayName": "orders",
+        "status": {
+          "state": "AVAILABLE",
+          "reasons": []
+        },
+        "provenance": {
+          "origin": "catalog",
+          "observedAt": "2026-10-01T00:00:00Z",
+          "recordedAt": null,
+          "effectiveFrom": "2026-10-01T00:00:00Z",
+          "effectiveTo": null,
+          "knownAt": "2026-11-01T00:00:00Z",
+          "version": {
+            "catalogSnapshot": "cat-sha-a"
+          },
+          "reasons": [
+            "EFFECTIVE_TO_OPEN"
+          ]
+        }
+      },
+      {
+        "serviceId": "svc-payments",
+        "displayName": "payments",
+        "status": {
+          "state": "AVAILABLE",
+          "reasons": []
+        },
+        "provenance": {
+          "origin": "catalog",
+          "observedAt": "2026-10-01T00:00:00Z",
+          "recordedAt": null,
+          "effectiveFrom": "2026-10-01T00:00:00Z",
+          "effectiveTo": null,
+          "knownAt": "2026-11-01T00:00:00Z",
+          "version": {
+            "catalogSnapshot": "cat-sha-a"
+          },
+          "reasons": [
+            "EFFECTIVE_TO_OPEN"
+          ]
+        }
+      }
+    ],
+    "repositories": [
+      {
+        "repositoryId": "repo-suite",
+        "displayName": "suite",
+        "status": {
+          "state": "AVAILABLE",
+          "reasons": []
+        },
+        "provenance": {
+          "origin": "catalog",
+          "observedAt": null,
+          "recordedAt": "2026-11-01T00:00:00Z",
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "knownAt": "2026-11-01T00:00:00Z",
+          "version": {
+            "catalogSnapshot": "cat-sha-a"
+          },
+          "reasons": [
+            "OBSERVED_AT_UNKNOWN",
+            "EFFECTIVE_INTERVAL_UNKNOWN"
+          ]
+        }
+      },
+      {
+        "repositoryId": "repo-shared",
+        "displayName": "shared",
+        "status": {
+          "state": "AVAILABLE",
+          "reasons": []
+        },
+        "provenance": {
+          "origin": "catalog",
+          "observedAt": null,
+          "recordedAt": "2026-11-01T00:00:00Z",
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "knownAt": "2026-11-01T00:00:00Z",
+          "version": {
+            "catalogSnapshot": "cat-sha-a"
+          },
+          "reasons": [
+            "OBSERVED_AT_UNKNOWN",
+            "EFFECTIVE_INTERVAL_UNKNOWN"
+          ]
+        }
+      }
+    ],
+    "serviceRepositoryLinks": [
+      {
+        "serviceRepositoryLinkId": "srl-orders-suite",
+        "serviceId": "svc-orders",
+        "repositoryId": "repo-suite",
+        "role": "primary",
+        "pathScope": "services/orders/**",
+        "trust": "VERIFIED",
+        "status": {
+          "state": "AVAILABLE",
+          "reasons": []
+        },
+        "provenance": {
+          "origin": "catalog",
+          "observedAt": "2026-10-01T00:00:00Z",
+          "recordedAt": null,
+          "effectiveFrom": "2026-10-01T00:00:00Z",
+          "effectiveTo": null,
+          "knownAt": "2026-11-01T00:00:00Z",
+          "version": {
+            "catalogSnapshot": "cat-sha-a"
+          },
+          "reasons": [
+            "EFFECTIVE_TO_OPEN"
+          ]
+        }
+      },
+      {
+        "serviceRepositoryLinkId": "srl-payments-suite",
+        "serviceId": "svc-payments",
+        "repositoryId": "repo-suite",
+        "role": "primary",
+        "pathScope": "services/payments/**",
+        "trust": "VERIFIED",
+        "status": {
+          "state": "AVAILABLE",
+          "reasons": []
+        },
+        "provenance": {
+          "origin": "catalog",
+          "observedAt": "2026-10-01T00:00:00Z",
+          "recordedAt": null,
+          "effectiveFrom": "2026-10-01T00:00:00Z",
+          "effectiveTo": null,
+          "knownAt": "2026-11-01T00:00:00Z",
+          "version": {
+            "catalogSnapshot": "cat-sha-a"
+          },
+          "reasons": [
+            "EFFECTIVE_TO_OPEN"
+          ]
+        }
+      },
+      {
+        "serviceRepositoryLinkId": "srl-orders-shared",
+        "serviceId": "svc-orders",
+        "repositoryId": "repo-shared",
+        "role": "shared-library",
+        "pathScope": "libraries/orders-client/**",
+        "trust": "DECLARED",
+        "status": {
+          "state": "AVAILABLE",
+          "reasons": []
+        },
+        "provenance": {
+          "origin": "catalog",
+          "observedAt": null,
+          "recordedAt": "2026-11-01T00:00:00Z",
+          "effectiveFrom": "2026-10-15T00:00:00Z",
+          "effectiveTo": null,
+          "knownAt": "2026-11-01T00:00:00Z",
+          "version": {
+            "catalogSnapshot": "cat-sha-a"
+          },
+          "reasons": [
+            "OBSERVED_AT_UNKNOWN",
+            "EFFECTIVE_TO_OPEN"
+          ]
+        }
+      }
+    ],
+    "changes": [
+      {
+        "changeId": "chg-pr-18",
+        "kind": "PR",
+        "repositoryId": "repo-suite",
+        "prNumber": 18,
+        "provenEdges": [
+          {
+            "kind": "SQUASHED_TO",
+            "commitSha": "c1",
+            "edgeId": "edge-pr18-squash-c1",
+            "status": {
+              "state": "AVAILABLE",
+              "reasons": []
+            },
+            "provenance": {
+              "origin": "repository-adapter",
+              "observedAt": null,
+              "recordedAt": "2026-11-01T00:00:00Z",
+              "effectiveFrom": null,
+              "effectiveTo": null,
+              "knownAt": "2026-11-01T00:00:00Z",
+              "version": {
+                "historySnapshot": "hist-sha-a",
+                "commitSha": "c1",
+                "sourceRevision": "pr-18-rev-a"
+              },
+              "reasons": [
+                "OBSERVED_AT_UNKNOWN",
+                "EFFECTIVE_INTERVAL_UNKNOWN"
+              ]
+            }
+          }
+        ],
+        "status": {
+          "state": "AVAILABLE",
+          "reasons": []
+        },
+        "provenance": {
+          "origin": "repository-adapter",
+          "observedAt": null,
+          "recordedAt": "2026-11-01T00:00:00Z",
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "knownAt": "2026-11-01T00:00:00Z",
+          "version": {
+            "historySnapshot": "hist-sha-a",
+            "sourceRevision": "pr-18-rev-a"
+          },
+          "reasons": [
+            "OBSERVED_AT_UNKNOWN",
+            "EFFECTIVE_INTERVAL_UNKNOWN"
+          ]
+        }
+      },
+      {
+        "changeId": "chg-c2",
+        "kind": "COMMIT",
+        "repositoryId": "repo-suite",
+        "commitSha": "c2",
+        "provenEdges": [],
+        "status": {
+          "state": "AVAILABLE",
+          "reasons": []
+        },
+        "provenance": {
+          "origin": "repository-adapter",
+          "observedAt": null,
+          "recordedAt": "2026-11-01T00:00:00Z",
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "knownAt": "2026-11-01T00:00:00Z",
+          "version": {
+            "historySnapshot": "hist-sha-a",
+            "sourceRevision": "c2"
+          },
+          "reasons": [
+            "OBSERVED_AT_UNKNOWN",
+            "EFFECTIVE_INTERVAL_UNKNOWN"
+          ]
+        }
+      }
+    ],
+    "builds": [
+      {
+        "buildId": "bld-a",
+        "repositoryId": "repo-suite",
+        "commitSha": "c1",
+        "moduleId": "mod-orders-old",
+        "modulePathScope": "apps/order/**",
+        "artifactSha256": "a1",
+        "state": "VERIFIED",
+        "status": {
+          "state": "AVAILABLE",
+          "reasons": []
+        },
+        "provenance": {
+          "origin": "build-adapter",
+          "observedAt": "2026-10-10T00:00:00Z",
+          "recordedAt": null,
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "knownAt": "2026-11-01T00:00:00Z",
+          "version": {
+            "artifactSha256": "a1",
+            "commitSha": "c1"
+          },
+          "reasons": [
+            "EFFECTIVE_INTERVAL_UNKNOWN"
+          ]
+        },
+        "artifacts": [
+          {
+            "artifactId": "art-bld-a-main",
+            "sha256": "a1",
+            "type": "jar",
+            "status": {
+              "state": "AVAILABLE",
+              "reasons": []
+            },
+            "provenance": {
+              "origin": "build-adapter",
+              "observedAt": null,
+              "recordedAt": "2026-11-01T00:00:00Z",
+              "effectiveFrom": null,
+              "effectiveTo": null,
+              "knownAt": "2026-11-01T00:00:00Z",
+              "version": {
+                "artifactSha256": "a1",
+                "buildId": "bld-a"
+              },
+              "reasons": [
+                "OBSERVED_AT_UNKNOWN",
+                "EFFECTIVE_INTERVAL_UNKNOWN"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "buildId": "bld-b",
+        "repositoryId": "repo-suite",
+        "commitSha": "c1",
+        "moduleId": "mod-orders-new",
+        "modulePathScope": "services/orders/**",
+        "artifactSha256": "a2",
+        "state": "VERIFIED",
+        "status": {
+          "state": "AVAILABLE",
+          "reasons": []
+        },
+        "provenance": {
+          "origin": "build-adapter",
+          "observedAt": "2026-10-20T00:00:00Z",
+          "recordedAt": null,
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "knownAt": "2026-11-01T00:00:00Z",
+          "version": {
+            "artifactSha256": "a2",
+            "commitSha": "c1"
+          },
+          "reasons": [
+            "EFFECTIVE_INTERVAL_UNKNOWN"
+          ]
+        },
+        "artifacts": [
+          {
+            "artifactId": "art-bld-b-main",
+            "sha256": "a2",
+            "type": "jar",
+            "status": {
+              "state": "AVAILABLE",
+              "reasons": []
+            },
+            "provenance": {
+              "origin": "build-adapter",
+              "observedAt": null,
+              "recordedAt": "2026-11-01T00:00:00Z",
+              "effectiveFrom": null,
+              "effectiveTo": null,
+              "knownAt": "2026-11-01T00:00:00Z",
+              "version": {
+                "artifactSha256": "a2",
+                "buildId": "bld-b"
+              },
+              "reasons": [
+                "OBSERVED_AT_UNKNOWN",
+                "EFFECTIVE_INTERVAL_UNKNOWN"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "buildId": "bld-source",
+        "repositoryId": "repo-suite",
+        "commitSha": "c2",
+        "moduleId": "mod-payments",
+        "state": "SOURCE_ONLY_UNVERIFIED",
+        "status": {
+          "state": "AVAILABLE",
+          "reasons": [
+            "SOURCE_ONLY"
+          ]
+        },
+        "provenance": {
+          "origin": "source-adapter",
+          "observedAt": null,
+          "recordedAt": "2026-11-01T00:00:00Z",
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "knownAt": "2026-11-01T00:00:00Z",
+          "version": {
+            "commitSha": "c2"
+          },
+          "reasons": [
+            "OBSERVED_AT_UNKNOWN",
+            "EFFECTIVE_INTERVAL_UNKNOWN"
+          ]
+        },
+        "artifacts": [],
+        "artifactCollection": {
+          "state": "NOT_COLLECTED",
+          "reasons": [
+            "SOURCE_ONLY_UNVERIFIED"
+          ]
+        }
+      }
+    ],
+    "moduleMappings": [
+      {
+        "moduleMappingId": "modmap-orders-move",
+        "fromModuleId": "mod-orders-old",
+        "toModuleId": "mod-orders-new",
+        "fromPathScope": "apps/order/**",
+        "toPathScope": "services/orders/**",
+        "status": {
+          "state": "AVAILABLE",
+          "reasons": []
+        },
+        "provenance": {
+          "origin": "repository-history",
+          "observedAt": "2026-10-20T00:00:00Z",
+          "recordedAt": null,
+          "effectiveFrom": "2026-10-20T00:00:00Z",
+          "effectiveTo": null,
+          "knownAt": "2026-11-01T00:00:00Z",
+          "version": {
+            "commitSha": "c1"
+          },
+          "reasons": [
+            "EFFECTIVE_TO_OPEN"
+          ]
+        }
+      }
+    ],
+    "analyses": [
+      {
+        "buildId": "bld-a",
+        "analysisRunId": "ana-a-1",
+        "indexSha256": "i-a1",
+        "analyzerVersion": "1",
+        "schemaVersion": "1",
+        "configSha256": "cfg-a1",
+        "status": {
+          "state": "AVAILABLE",
+          "reasons": []
+        },
+        "provenance": {
+          "origin": "analysis-adapter",
+          "observedAt": "2026-10-10T00:00:00Z",
+          "recordedAt": null,
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "knownAt": "2026-11-01T00:00:00Z",
+          "version": {
+            "indexSha256": "i-a1"
+          },
+          "reasons": [
+            "EFFECTIVE_INTERVAL_UNKNOWN"
+          ]
+        }
+      },
+      {
+        "buildId": "bld-b",
+        "analysisRunId": "ana-b-1",
+        "indexSha256": "i-b1",
+        "analyzerVersion": "1",
+        "schemaVersion": "1",
+        "configSha256": "cfg-b1",
+        "status": {
+          "state": "AVAILABLE",
+          "reasons": []
+        },
+        "provenance": {
+          "origin": "analysis-adapter",
+          "observedAt": "2026-10-20T00:00:00Z",
+          "recordedAt": null,
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "knownAt": "2026-11-01T00:00:00Z",
+          "version": {
+            "indexSha256": "i-b1"
+          },
+          "reasons": [
+            "EFFECTIVE_INTERVAL_UNKNOWN"
+          ]
+        }
+      },
+      {
+        "buildId": "bld-b",
+        "analysisRunId": "ana-b-2",
+        "indexSha256": "i-b2",
+        "analyzerVersion": "2",
+        "schemaVersion": "1",
+        "configSha256": "cfg-b2",
+        "status": {
+          "state": "AVAILABLE",
+          "reasons": []
+        },
+        "provenance": {
+          "origin": "analysis-adapter",
+          "observedAt": "2026-10-21T00:00:00Z",
+          "recordedAt": null,
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "knownAt": "2026-11-01T00:00:00Z",
+          "version": {
+            "indexSha256": "i-b2"
+          },
+          "reasons": [
+            "EFFECTIVE_INTERVAL_UNKNOWN"
+          ]
+        }
+      }
+    ],
+    "traces": [
+      {
+        "traceRef": "tr-good",
+        "traceId": "t1",
+        "buildId": "bld-b",
+        "analysisRunId": "ana-b-2",
+        "indexSha256": "i-b2",
+        "status": {
+          "state": "AVAILABLE",
+          "reasons": []
+        },
+        "provenance": {
+          "origin": "trace-adapter",
+          "observedAt": "2026-10-21T01:00:00Z",
+          "recordedAt": null,
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "knownAt": "2026-11-01T00:00:00Z",
+          "version": {
+            "indexSha256": "i-b2"
+          },
+          "reasons": [
+            "EFFECTIVE_INTERVAL_UNKNOWN"
+          ]
+        }
+      },
+      {
+        "traceRef": "tr-wrong",
+        "traceId": "t1",
+        "buildId": "bld-a",
+        "analysisRunId": "ana-a-1",
+        "indexSha256": "i-a1",
+        "status": {
+          "state": "AVAILABLE",
+          "reasons": []
+        },
+        "provenance": {
+          "origin": "trace-adapter",
+          "observedAt": "2026-10-10T01:00:00Z",
+          "recordedAt": null,
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "knownAt": "2026-11-01T00:00:00Z",
+          "version": {
+            "indexSha256": "i-a1"
+          },
+          "reasons": [
+            "EFFECTIVE_INTERVAL_UNKNOWN"
+          ]
+        }
+      }
+    ],
+    "invalidIngestions": [
+      {
+        "traceRef": "tr-invalid-analysis",
+        "buildId": "bld-a",
+        "analysisRunId": "ana-b-1",
+        "indexSha256": "i-b1",
+        "expectedIngestState": "UNRESOLVED",
+        "expectedReason": "BUILD_OR_ANALYSIS_MISMATCH"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "ORACLE-HIST-001",
+      "request": "services/svc-orders",
+      "expect": {
+        "repositoryLinkIds": [
+          "srl-orders-suite",
+          "srl-orders-shared"
+        ],
+        "requiredLinkFields": [
+          "pathScope",
+          "trust",
+          "status",
+          "provenance"
+        ],
+        "mustNotInfer": [
+          "svc-payments"
+        ]
+      }
+    },
+    {
+      "id": "ORACLE-HIST-002",
+      "request": "changes for repo-suite",
+      "expect": {
+        "changeIds": [
+          "chg-pr-18",
+          "chg-c2"
+        ],
+        "provenEdge": "chg-pr-18:SQUASHED_TO:c1",
+        "mustNotInferPrFor": "chg-c2",
+        "requiredChangeFields": [
+          "status",
+          "provenance"
+        ],
+        "requiredProvenEdgeFields": [
+          "edgeId",
+          "status",
+          "provenance"
+        ],
+        "expectedProvenEdgeId": "edge-pr18-squash-c1",
+        "expectedChangeOrigins": {
+          "chg-pr-18": "repository-adapter",
+          "chg-c2": "repository-adapter"
+        },
+        "expectedNullTimeReasons": [
+          "OBSERVED_AT_UNKNOWN",
+          "EFFECTIVE_INTERVAL_UNKNOWN"
+        ]
+      }
+    },
+    {
+      "id": "ORACLE-HIST-003",
+      "request": "builds for c1",
+      "expect": {
+        "buildIds": [
+          "bld-a",
+          "bld-b"
+        ],
+        "distinctArtifactSha256": [
+          "a1",
+          "a2"
+        ],
+        "artifactIds": [
+          "art-bld-a-main",
+          "art-bld-b-main"
+        ],
+        "requiredArtifactFields": [
+          "artifactId",
+          "sha256",
+          "type",
+          "status",
+          "provenance"
+        ],
+        "expectedArtifactState": "AVAILABLE",
+        "expectedArtifactOrigin": "build-adapter",
+        "expectedNullTimeReasons": [
+          "OBSERVED_AT_UNKNOWN",
+          "EFFECTIVE_INTERVAL_UNKNOWN"
+        ]
+      }
+    },
+    {
+      "id": "ORACLE-HIST-004",
+      "request": "analyses for bld-b",
+      "expect": {
+        "analysisRefs": [
+          "ana-b-1:i-b1",
+          "ana-b-2:i-b2"
+        ],
+        "mustNotSubstituteLatest": true
+      }
+    },
+    {
+      "id": "ORACLE-HIST-005",
+      "request": "module mapping mod-orders-old to mod-orders-new",
+      "expect": {
+        "moduleMappingId": "modmap-orders-move",
+        "requiredFields": [
+          "fromPathScope",
+          "toPathScope",
+          "status",
+          "provenance"
+        ],
+        "mustNotInferIdentityFrom": [
+          "name",
+          "path"
+        ]
+      }
+    },
+    {
+      "id": "ORACLE-HIST-006",
+      "request": "build bld-source",
+      "expect": {
+        "state": "SOURCE_ONLY_UNVERIFIED",
+        "mustNotClaim": [
+          "VERIFIED_BUILD",
+          "TRACE_AVAILABLE"
+        ]
+      }
+    },
+    {
+      "id": "ORACLE-HIST-007",
+      "request": "trace for bld-b/ana-b-2/i-b2/t1",
+      "expect": {
+        "traceRef": "tr-good",
+        "rejectedTraceRef": "tr-wrong",
+        "rejectedState": "UNRESOLVED",
+        "rejectedReason": "BUILD_OR_ANALYSIS_MISMATCH"
+      }
+    },
+    {
+      "id": "ORACLE-HIST-008",
+      "request": "ingest tr-invalid-analysis",
+      "expect": {
+        "state": "UNRESOLVED",
+        "reason": "BUILD_OR_ANALYSIS_MISMATCH",
+        "mustNotPersistAsExactTrace": true
+      }
+    },
+    {
+      "id": "ORACLE-HIST-009",
+      "request": "history unavailable",
+      "expect": {
+        "state": "NOT_COLLECTED",
+        "reasons": [
+          "HISTORY_ADAPTER_NOT_CONFIGURED"
+        ],
+        "items": null,
+        "mustNotReturn": "empty AVAILABLE list"
+      }
+    },
+    {
+      "id": "ORACLE-HIST-010",
+      "request": "required build reference absent within collected scope",
+      "expect": {
+        "state": "MISSING",
+        "reasons": [
+          "BUILD_REFERENCE_NOT_FOUND_IN_SCOPE"
+        ],
+        "items": null
+      }
+    },
+    {
+      "id": "ORACLE-HIST-011",
+      "request": "partially collected history",
+      "expect": {
+        "state": "PARTIAL",
+        "reasons": [
+          "REPOSITORY_PAGE_LIMIT_REACHED"
+        ],
+        "items": [
+          "known-subset"
+        ]
+      }
+    },
+    {
+      "id": "ORACLE-HIST-012",
+      "request": "stale history",
+      "expect": {
+        "state": "STALE",
+        "reasons": [
+          "FRESHNESS_POLICY_EXCEEDED"
+        ],
+        "freshnessPolicy": "PT24H"
+      }
+    },
+    {
+      "id": "ORACLE-HIST-013",
+      "request": "unresolved PR-to-commit relation",
+      "expect": {
+        "state": "UNRESOLVED",
+        "reasons": [
+          "PROVEN_EDGE_NOT_CONFIRMED"
+        ],
+        "items": null
+      }
+    },
+    {
+      "id": "ORACLE-HIST-014",
+      "request": "unauthorized history",
+      "expect": {
+        "state": "AUTHORIZATION_RESTRICTED",
+        "reasons": [
+          "ACCESS_NOT_GRANTED"
+        ],
+        "mustNotExpose": [
+          "IDs",
+          "names",
+          "counts",
+          "origins",
+          "conflicts"
+        ]
+      }
+    },
+    {
+      "id": "ORACLE-HIST-015",
+      "request": "history hidden by selected view filter",
+      "expect": {
+        "state": "HIDDEN_BY_VIEW",
+        "reasons": [
+          "FILTER_EXCLUDES_MATCH"
+        ],
+        "items": null,
+        "mustNotClaim": "MISSING"
+      }
+    },
+    {
+      "id": "ORACLE-HIST-016",
+      "request": "history limited by server cap",
+      "expect": {
+        "state": "TRUNCATED",
+        "reasons": [
+          "SERVER_RESULT_CAP"
+        ],
+        "continuation": "nextCursor",
+        "limit": 100
+      }
+    },
+    {
+      "id": "ORACLE-HIST-017",
+      "request": "reuse cursor after endpoint changes",
+      "expect": {
+        "state": "CURSOR_SCOPE_MISMATCH",
+        "items": null
+      }
+    },
+    {
+      "id": "ORACLE-HIST-018",
+      "request": "reuse cursor after catalog snapshot changes",
+      "expect": {
+        "state": "CURSOR_SCOPE_MISMATCH",
+        "items": null
+      }
+    },
+    {
+      "id": "ORACLE-HIST-019",
+      "request": "reuse cursor after history snapshot changes",
+      "expect": {
+        "state": "CURSOR_SCOPE_MISMATCH",
+        "items": null
+      }
+    },
+    {
+      "id": "ORACLE-HIST-020",
+      "request": "reuse cursor after analysis snapshot changes",
+      "expect": {
+        "state": "CURSOR_SCOPE_MISMATCH",
+        "items": null
+      }
+    },
+    {
+      "id": "ORACLE-HIST-021",
+      "request": "reuse cursor after normalized filter changes",
+      "expect": {
+        "state": "CURSOR_SCOPE_MISMATCH",
+        "items": null
+      }
+    },
+    {
+      "id": "ORACLE-HIST-022",
+      "request": "reuse cursor after sort changes",
+      "expect": {
+        "state": "CURSOR_SCOPE_MISMATCH",
+        "items": null
+      }
+    },
+    {
+      "id": "ORACLE-HIST-023",
+      "request": "reuse cursor after pageSize cap changes",
+      "expect": {
+        "state": "CURSOR_SCOPE_MISMATCH",
+        "items": null
+      }
+    },
+    {
+      "id": "ORACLE-HIST-024",
+      "request": "reuse cursor after authorization context changes",
+      "expect": {
+        "state": "CURSOR_SCOPE_MISMATCH",
+        "items": null
+      }
+    },
+    {
+      "id": "ORACLE-HIST-025",
+      "request": "reuse expired cursor",
+      "expect": {
+        "state": "CURSOR_EXPIRED",
+        "items": null
+      }
+    },
+    {
+      "id": "ORACLE-HIST-026",
+      "request": "repeat read of unexpired cursor with identical binding",
+      "expect": {
+        "state": "AVAILABLE",
+        "idempotentPageRead": true
+      }
+    }
+  ],
+  "notation": "Conceptual synthetic oracle: shortened commit/digest tokens are symbolic identity labels, not parser-valid hashes or runtime-loadable evidence. Future executable fixtures must supply real bytes and hashes without changing these expected relationships."
+}

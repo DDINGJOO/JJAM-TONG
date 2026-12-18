@@ -1,0 +1,25 @@
+{
+  "schema": "jjamtong.source-layout.v1",
+  "modules": [
+    {
+      "id": "applications",
+      "sourceRoots": [
+        "root/src/main/java",
+        "nested/imported/src/main/java",
+        "nested/static-imported/src/main/java"
+      ]
+    },
+    {
+      "id": "shared-library",
+      "sourceRoots": [
+        "shared/library/src/main/java"
+      ]
+    },
+    {
+      "id": "uncertain-inputs",
+      "sourceRoots": [
+        "uncertain/src/main/java"
+      ]
+    }
+  ]
+}

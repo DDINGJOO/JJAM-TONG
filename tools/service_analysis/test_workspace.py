@@ -1,5 +1,6 @@
 """Consumer scenarios for API-first exploration, privacy filters and graph bounds."""
 import http.client
+from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
@@ -50,6 +51,38 @@ def fixture():
             "diagnostics": {}}
 
 
+def collected_fixture():
+    data = fixture()
+    data["calls"] = [
+        {"id": "handler:1", "source": "handler", "line": 7, "expression": "validate(…)",
+         "resolution": "SOURCE_DECLARATION", "resolutionReason": "SOURCE_DECLARATION", "conditions": []},
+        {"id": "private:1", "source": "private", "line": 8, "expression": "client(…)",
+         "resolution": "UNRESOLVED", "resolutionReason": "UNRESOLVED_SYMBOL", "conditions": []},
+        {"id": "island:1", "source": "island", "line": 9, "expression": "library(…)",
+         "resolution": "EXTERNAL_DECLARATION", "resolutionReason": "EXTERNAL_DECLARATION", "conditions": []},
+    ]
+    data["metrics"]["resolutionReasonCounts"] = {
+        "SOURCE_DECLARATION": 1, "UNRESOLVED_SYMBOL": 1, "EXTERNAL_DECLARATION": 1,
+    }
+    return data
+
+
+def comparable_fixture():
+    data = collected_fixture()
+    data["fields"] = []
+    data["provenance"] = {
+        "repositoryFingerprintSha256": "r" * 64,
+        "collectionPolicyFingerprintSha256": "p" * 64,
+        "classpathContentFingerprintSha256": "c" * 64,
+        "comparisonProvenanceFingerprintSha256": "v" * 64,
+    }
+    for method in data["methods"]:
+        method["fingerprintSha256"] = (method["id"] * 64)[:64]
+    for route in data["endpoints"]:
+        route["fingerprintSha256"] = (route["id"] * 64)[:64]
+    return data
+
+
 class SourceWorkspaceTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -60,12 +93,66 @@ class SourceWorkspaceTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_unknown_count_includes_routes_only_present_in_baseline(self):
+        baseline_path = Path(self.tmp.name) / "baseline.json"
+        for mode in ("parse-failure", "incompatible"):
+            with self.subTest(mode=mode):
+                baseline, current = comparable_fixture(), comparable_fixture()
+                current["endpoints"] = current["endpoints"][:1]
+                if mode == "parse-failure":
+                    current["metrics"]["failedFiles"] = 1
+                else:
+                    current["provenance"]["repositoryFingerprintSha256"] = "different"
+                baseline_path.write_text(json.dumps(baseline))
+                self.path.write_text(json.dumps(current))
+                workspace = SourceWorkspace(self.path, baseline_path)
+                items = workspace.endpoints({})["items"]
+                self.assertEqual(len(items), 2)
+                self.assertTrue(all(item["changeStatus"] == "UNKNOWN" for item in items))
+                self.assertEqual(workspace.comparison({})["counts"]["unknown"], 2)
+
     def test_api_entry_points_include_singleton_and_server_search(self):
         result = self.workspace.endpoints({"q": "/HEALTH"})
         self.assertEqual([r["handlerId"] for r in result["items"]], ["single"])
         graph = self.workspace.graph({"method_id": "single"})
         self.assertEqual(graph["edges"], [])
         self.assertEqual([m["id"] for m in graph["methods"]], ["single"])
+
+    def test_classes_preserve_inventory_while_method_filters_are_reversible(self):
+        self.assertEqual(self.workspace.summary({})["metrics"]["methodBearingClassCount"], 1)
+        self.assertNotIn("methodBearingClassCount", self.workspace.current.data["metrics"])
+        result = self.workspace.classes({"q": "BOARD"})
+        self.assertEqual(result["coverage"], "METHOD_BEARING_CLASSES")
+        self.assertEqual(result["items"], [{"module": "web", "className": "sample.Board",
+                                          "methodCount": 6, "privateMethodCount": 1, "endpointCount": 2}])
+        self.assertEqual(self.workspace.classes({})["total"], 1)
+        visible = self.workspace.methods({"class_name": "sample.Board", "include_private": "false"})
+        self.assertEqual(visible["hiddenCount"], 3)
+        restored = self.workspace.methods({"class_name": "sample.Board", "focus": "all"})
+        self.assertEqual(restored["total"], 6)
+        self.assertEqual(self.workspace.methods({"class_name": "sample.Missing", "focus": "all"})["items"], [])
+
+    def test_classes_keep_modules_and_snapshot_versions_separate(self):
+        baseline = fixture()
+        baseline["methods"][0]["className"] = "sample.OldBoard"
+        baseline_path = Path(self.tmp.name) / "class-baseline.json"
+        baseline_path.write_text(json.dumps(baseline))
+        current = fixture()
+        new = dict(current["methods"][0], id="other-handler", module="other")
+        current["methods"].append(new)
+        current["modules"].append({"id": "other"})
+        self.path.write_text(json.dumps(current))
+        workspace = SourceWorkspace(self.path, baseline_path)
+        first = workspace.classes({"limit": "1"})
+        self.assertEqual((first["total"], first["hasMore"], first["items"][0]["module"]), (2, True, "other"))
+        second = workspace.classes({"limit": "1", "offset": "1"})
+        self.assertEqual((second["hasMore"], second["items"][0]["module"]), (False, "web"))
+        old = workspace.classes({"version": "baseline", "q": "OldBoard"})
+        self.assertEqual((old["snapshotVersion"], old["items"][0]["className"]), ("baseline", "sample.OldBoard"))
+        self.assertEqual(len(workspace.methods({"module": "other", "class_name": "sample.Board", "focus": "all"})["items"]), 1)
+        for params in ({"module": "missing"}, {"limit": "201"}, {"offset": "-1"}, {"version": "latest"}, {"include_private": "false"}):
+            with self.assertRaises(ValueError):
+                workspace.classes(params)
 
     def test_private_filter_is_reversible_and_never_changes_edges(self):
         visible = self.workspace.methods({"include_private": "false"})
@@ -105,6 +192,58 @@ class SourceWorkspaceTest(unittest.TestCase):
             self.path.write_text(json.dumps(data))
             with self.assertRaises(ValueError):
                 SourceWorkspace(self.path)
+
+    def test_historical_reason_fields_are_explicitly_not_collected(self):
+        summary = self.workspace.summary({})["resolutionReasonSummary"]
+        self.assertEqual(summary["availability"], "NOT_COLLECTED")
+        self.assertEqual(summary["scope"], "WHOLE_ANALYSIS_CALLSITES")
+        self.assertNotIn("counts", summary)
+        self.assertEqual(self.workspace.method({"id": "handler"})["resolutionReasonSummary"]["availability"],
+                         "NOT_COLLECTED")
+
+    def test_collected_reason_counts_keep_total_graph_and_detail_scopes_distinct(self):
+        self.path.write_text(json.dumps(collected_fixture()))
+        workspace = SourceWorkspace(self.path)
+        whole = workspace.summary({})["resolutionReasonSummary"]
+        self.assertEqual(whole["availability"], "COLLECTED")
+        self.assertEqual(whole["callsiteCount"], 3)
+        self.assertEqual(whole["counts"]["EXTERNAL_DECLARATION"], 1)
+        detail = workspace.method({"id": "handler"})["resolutionReasonSummary"]
+        self.assertEqual(detail["scope"], "SELECTED_METHOD_CALLSITES")
+        self.assertEqual(detail["callsiteCount"], 1)
+        graph = workspace.graph({"method_id": "handler"})["resolutionReasonSummary"]
+        self.assertEqual(graph["scope"], "SELECTED_GRAPH_CALLSITES")
+        self.assertEqual(graph["callsiteCount"], 2)
+        self.assertNotIn("EXTERNAL_DECLARATION", graph["counts"])
+        # Presentation filtering never changes the stored whole-analysis inventory.
+        workspace.methods({"include_private": "false"})
+        self.assertEqual(workspace.summary({})["resolutionReasonSummary"], whole)
+
+    def test_collected_zero_is_not_historical_absence(self):
+        data = fixture()
+        data["calls"] = []
+        data["metrics"]["resolutionReasonCounts"] = {}
+        self.path.write_text(json.dumps(data))
+        summary = SourceWorkspace(self.path).summary({})["resolutionReasonSummary"]
+        self.assertEqual(summary["availability"], "COLLECTED")
+        self.assertEqual(summary["callsiteCount"], 0)
+        self.assertEqual(summary["counts"], {})
+
+    def test_malformed_or_unknown_reason_data_is_not_reported_clean(self):
+        for counts in ({"UNKNOWN_REASON": 1}, {"SOURCE_DECLARATION": -1},
+                       {"SOURCE_DECLARATION": True}, {"SOURCE_DECLARATION": 2},
+                       {"SOURCE_DECLARATION": 2, "UNRESOLVED_SYMBOL": 1}):
+            data = collected_fixture()
+            data["metrics"]["resolutionReasonCounts"] = counts
+            self.path.write_text(json.dumps(data))
+            summary = SourceWorkspace(self.path).summary({})["resolutionReasonSummary"]
+            self.assertEqual(summary["availability"], "INVALID")
+            self.assertNotIn("counts", summary)
+        data = collected_fixture()
+        data["calls"][0]["resolutionReason"] = "UNKNOWN_REASON"
+        self.path.write_text(json.dumps(data))
+        self.assertEqual(SourceWorkspace(self.path).graph({"method_id": "handler"})
+                         ["resolutionReasonSummary"]["availability"], "INVALID")
 
     def test_http_scope_origin_assets_readonly_and_invalid_query(self):
         with WorkspaceServer(self.workspace, 0,
@@ -166,6 +305,7 @@ class SourceWorkspaceTest(unittest.TestCase):
                     + "".join(f"{key}: {value}\r\n" for key, value in headers) + "\r\n")
             connection = Connection(wire.encode("ascii"))
             server = SimpleNamespace(workspace=workspace, query_contract=contract, assets={},
+                                     scheme="http", accounts=None, history_hook=None,
                                      routes={"/api/service/methods": "methods"},
                                      authorities={"localhost:8111"})
             Handler(connection, ("127.0.0.1", 40000), server)
@@ -246,6 +386,206 @@ class SourceWorkspaceTest(unittest.TestCase):
                 process.terminate()
                 process.wait(timeout=5)
                 reader.join(timeout=5)
+
+    def test_comparison_tracks_shared_callee_cycle_removed_edge_and_unrelated_helper(self):
+        baseline = comparable_fixture()
+        current = comparable_fixture()
+        # A second route reaches the same callee; changing it must affect both routes.
+        current["methods"].append(fixture()["methods"][0] | {"id": "second", "name": "second"})
+        current["methods"][-1]["fingerprintSha256"] = "s" * 64
+        current["endpoints"].append(fixture()["endpoints"][0] | {"id": "second-route", "path": "/second", "handlerId": "second", "fingerprintSha256": "t" * 64})
+        current["edges"].append({"source": "second", "target": "private", "kind": "source-resolved", "sites": []})
+        next(m for m in current["methods"] if m["id"] == "private")["fingerprintSha256"] = "changed" * 9 + "x"
+        # Removing repo -> private is also a comparison seed and cycles terminate.
+        current["edges"] = [edge for edge in current["edges"] if not (edge["source"] == "repo" and edge["target"] == "private")]
+        baseline_path = Path(self.tmp.name) / "baseline.json"
+        baseline_path.write_text(json.dumps(baseline))
+        self.path.write_text(json.dumps(current))
+        workspace = SourceWorkspace(self.path, baseline_path)
+        result = workspace.endpoints({"impact": "changed"})
+        statuses = {item["path"]: item["changeStatus"] for item in result["items"]}
+        self.assertEqual(statuses["/posts"], "IMPACTED")
+        self.assertEqual(statuses["/second"], "ADDED")
+        self.assertEqual(workspace.comparison({})["availability"], "AVAILABLE")
+        self.assertTrue(next(item for item in result["items"] if item["path"] == "/posts")["impactEvidence"])
+
+    def test_edge_delta_seeds_only_changed_caller_not_shared_unchanged_target(self):
+        baseline, current = comparable_fixture(), comparable_fixture()
+        # /posts and /health already share private.  Only /health gains a call to it.
+        current["edges"].append({"source": "single", "target": "private", "kind": "source-resolved", "sites": []})
+        baseline_path = Path(self.tmp.name) / "baseline.json"
+        baseline_path.write_text(json.dumps(baseline))
+        self.path.write_text(json.dumps(current))
+        statuses = {item["path"]: item["changeStatus"]
+                    for item in SourceWorkspace(self.path, baseline_path).endpoints({})["items"]}
+        self.assertEqual(statuses["/health"], "IMPACTED")
+        self.assertEqual(statuses["/posts"], "UNCHANGED")
+
+    def test_reverse_reachability_has_no_silent_depth_cap(self):
+        baseline, current = comparable_fixture(), comparable_fixture()
+        previous = "handler"
+        for index in range(70):
+            mid = f"chain-{index}"
+            method = fixture()["methods"][0] | {"id": mid, "name": mid, "signature": mid + "()"}
+            method["fingerprintSha256"] = (mid * 64)[:64]
+            baseline["methods"].append(method)
+            current["methods"].append(dict(method))
+            baseline["edges"].append({"source": previous, "target": mid, "kind": "source-resolved", "sites": []})
+            current["edges"].append({"source": previous, "target": mid, "kind": "source-resolved", "sites": []})
+            previous = mid
+        next(method for method in current["methods"] if method["id"] == previous)["fingerprintSha256"] = "z" * 64
+        baseline_path = Path(self.tmp.name) / "baseline.json"
+        baseline_path.write_text(json.dumps(baseline))
+        self.path.write_text(json.dumps(current))
+        endpoint = next(item for item in SourceWorkspace(self.path, baseline_path).endpoints({})["items"]
+                        if item["path"] == "/posts")
+        self.assertEqual(endpoint["changeStatus"], "IMPACTED")
+        self.assertTrue(endpoint["impactEvidence"][0]["witnessTruncated"])
+
+    def test_comparison_keeps_removed_route_on_baseline_and_requires_provenance_and_hashes(self):
+        baseline, current = comparable_fixture(), comparable_fixture()
+        current["endpoints"] = [route for route in current["endpoints"] if route["path"] != "/health"]
+        baseline_path = Path(self.tmp.name) / "baseline.json"
+        baseline_path.write_text(json.dumps(baseline))
+        self.path.write_text(json.dumps(current))
+        workspace = SourceWorkspace(self.path, baseline_path)
+        removed = next(item for item in workspace.endpoints({})["items"] if item["path"] == "/health")
+        self.assertEqual((removed["changeStatus"], removed["snapshotVersion"]), ("REMOVED", "baseline"))
+        self.assertEqual(workspace.method({"id": removed["handlerId"], "version": "baseline"})["snapshotVersion"], "baseline")
+        with self.assertRaises(ValueError):
+            SourceWorkspace(self.path).graph({"method_id": "single", "version": "baseline"})
+        del current["methods"][0]["fingerprintSha256"]
+        self.path.write_text(json.dumps(current))
+        self.assertEqual(SourceWorkspace(self.path, baseline_path).comparison({})["availability"], "PARTIAL")
+        current["provenance"]["repositoryFingerprintSha256"] = "other" * 13
+        self.path.write_text(json.dumps(current))
+        self.assertEqual(SourceWorkspace(self.path, baseline_path).comparison({})["availability"], "INCOMPATIBLE")
+
+    def test_parse_failure_is_partial_not_unchanged(self):
+        baseline, current = comparable_fixture(), comparable_fixture()
+        current["metrics"]["failedFiles"] = 1
+        baseline_path = Path(self.tmp.name) / "baseline.json"
+        baseline_path.write_text(json.dumps(baseline))
+        self.path.write_text(json.dumps(current))
+        workspace = SourceWorkspace(self.path, baseline_path)
+        self.assertEqual(workspace.comparison({})["availability"], "PARTIAL")
+        self.assertTrue(all(item["changeStatus"] == "UNKNOWN" for item in workspace.endpoints({})["items"]))
+
+    def test_parse_failure_cannot_prove_route_removed_or_added(self):
+        baseline, current = comparable_fixture(), comparable_fixture()
+        current["endpoints"] = [route for route in current["endpoints"] if route["path"] != "/health"]
+        current["metrics"]["failedFiles"] = 1
+        baseline_path = Path(self.tmp.name) / "baseline.json"
+        baseline_path.write_text(json.dumps(baseline))
+        self.path.write_text(json.dumps(current))
+        routes = SourceWorkspace(self.path, baseline_path).endpoints({})["items"]
+        health = next(route for route in routes if route["path"] == "/health")
+        self.assertEqual(health["changeStatus"], "UNKNOWN")
+        self.assertEqual(health["snapshotVersion"], "baseline")
+
+    def test_field_or_constant_delta_is_partial_unknown_not_unchanged(self):
+        baseline, current = comparable_fixture(), comparable_fixture()
+        baseline["fields"] = [{"key": "field", "fingerprintSha256": "a" * 64}]
+        current["fields"] = [{"key": "field", "fingerprintSha256": "b" * 64}]
+        baseline_path = Path(self.tmp.name) / "baseline.json"
+        baseline_path.write_text(json.dumps(baseline))
+        self.path.write_text(json.dumps(current))
+        workspace = SourceWorkspace(self.path, baseline_path)
+        comparison = workspace.comparison({})
+        self.assertEqual(comparison["availability"], "PARTIAL")
+        self.assertIn("field or constant", " ".join(comparison["limitations"]).lower())
+        self.assertTrue(all(item["changeStatus"] == "UNKNOWN" for item in workspace.endpoints({})["items"]))
+
+    def test_old_snapshot_without_field_fingerprints_is_partial(self):
+        baseline, current = comparable_fixture(), comparable_fixture()
+        del baseline["fields"]
+        baseline_path = Path(self.tmp.name) / "baseline.json"
+        baseline_path.write_text(json.dumps(baseline))
+        self.path.write_text(json.dumps(current))
+        comparison = SourceWorkspace(self.path, baseline_path).comparison({})
+        self.assertEqual(comparison["availability"], "PARTIAL")
+        self.assertIn("fingerprint", " ".join(comparison["limitations"]).lower())
+
+    def test_classpath_content_and_historical_provenance_cannot_prove_unchanged(self):
+        baseline, current = comparable_fixture(), comparable_fixture()
+        current["provenance"]["classpathContentFingerprintSha256"] = "d" * 64
+        baseline_path = Path(self.tmp.name) / "baseline.json"
+        baseline_path.write_text(json.dumps(baseline))
+        self.path.write_text(json.dumps(current))
+        self.assertEqual(SourceWorkspace(self.path, baseline_path).comparison({})["availability"], "INCOMPATIBLE")
+
+    def test_line_only_method_and_route_shifts_remain_unchanged(self):
+        baseline, current = comparable_fixture(), comparable_fixture()
+        for method in current["methods"]:
+            method["line"] += 100
+        for route in current["endpoints"]:
+            route["source"] = dict(route["source"], line=route["source"]["line"] + 100)
+        baseline_path = Path(self.tmp.name) / "baseline.json"
+        baseline_path.write_text(json.dumps(baseline))
+        self.path.write_text(json.dumps(current))
+        statuses = {item["changeStatus"] for item in SourceWorkspace(self.path, baseline_path).endpoints({})["items"]}
+        self.assertEqual(statuses, {"UNCHANGED"})
+        del current["provenance"]["comparisonProvenanceFingerprintSha256"]
+        self.path.write_text(json.dumps(current))
+        self.assertEqual(SourceWorkspace(self.path, baseline_path).comparison({})["availability"], "INCOMPATIBLE")
+
+    def test_v1_capture_content_can_change_while_comparison_policy_stays_fixed(self):
+        def snapshot(content, *, budget=20_000, capture_digest=None):
+            data = comparable_fixture()
+            identity = {key: "v1" for key in (
+                "javaVersion", "parser", "typePolicy", "parsePolicy", "guardPolicy", "snapshotPolicy",
+                "analyzerImplementationSha256", "launcherImplementationSha256", "launcherParsePolicy",
+                "sourceLayoutFingerprintSha256",
+            )}
+            identity.update({
+                "classpathContentFingerprintSha256": data["provenance"]["classpathContentFingerprintSha256"],
+                "collectionBudgets": {"maxSelectedSourceFiles": budget},
+                "inputCapture": {"mode": "PRIVATE_STAGED_SELECTED_JAVA_V1", "digestAlgorithm": "SHA-256",
+                                 "entryCount": 1, "totalBytes": len(content),
+                                 "manifestSha256": capture_digest if capture_digest is not None else sha256(content).hexdigest()},
+            })
+            encoded = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            data["provenance"].update(identity, comparisonProvenanceFingerprintSha256=sha256(encoded).hexdigest())
+            return data
+
+        baseline_path = Path(self.tmp.name) / "baseline.json"
+        baseline_path.write_text(json.dumps(snapshot(b"source v1")))
+        current = snapshot(b"changed source v2")
+        current["endpoints"][0]["path"] = "/posts/v2"
+        self.path.write_text(json.dumps(current))
+        comparison = SourceWorkspace(self.path, baseline_path).comparison({})
+        self.assertEqual(comparison["availability"], "AVAILABLE")
+        self.assertEqual((comparison["counts"]["added"], comparison["counts"]["removed"]), (1, 1))
+
+        current["provenance"]["inputCapture"]["totalBytes"] += 1
+        self.path.write_text(json.dumps(current))
+        self.assertEqual(SourceWorkspace(self.path, baseline_path).comparison({})["availability"], "INCOMPATIBLE")
+
+        current = snapshot(b"source v1")
+        current["provenance"]["inputCapture"]["totalBytes"] += 1
+        self.path.write_text(json.dumps(current))
+        self.assertEqual(SourceWorkspace(self.path, baseline_path).comparison({})["availability"], "INCOMPATIBLE")
+
+        self.path.write_text(json.dumps(snapshot(b"changed source v2", budget=100)))
+        self.assertEqual(SourceWorkspace(self.path, baseline_path).comparison({})["availability"], "INCOMPATIBLE")
+
+        self.path.write_text(json.dumps(snapshot(b"changed source v2", capture_digest="z" * 64)))
+        self.assertEqual(SourceWorkspace(self.path, baseline_path).comparison({})["availability"], "INCOMPATIBLE")
+
+    def test_duplicate_semantic_routes_are_rejected(self):
+        data = fixture()
+        data["endpoints"].append(dict(data["endpoints"][0], id="conflicting-route"))
+        self.path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "Duplicate semantic route"):
+            SourceWorkspace(self.path)
+
+    def test_graph_preserves_method_diagnostics(self):
+        data = collected_fixture()
+        data["diagnostics"] = {"handler": [{"code": "UNRESOLVED_CALL", "count": 2, "message": "Call cannot be resolved."}]}
+        self.path.write_text(json.dumps(data))
+        graph = SourceWorkspace(self.path).graph({"method_id": "handler"})
+        self.assertEqual(graph["status"], "PARTIAL")
+        self.assertEqual(graph["diagnostics"][0]["code"], "UNRESOLVED_CALL")
 
 
 if __name__ == "__main__":

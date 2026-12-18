@@ -1,5 +1,34 @@
 # OSS 조사와 비교 실험
 
+## 실제 커뮤니티 MSA 소비자 검증
+
+[#184의 미처리 구간 분할](../experiments/TRACE-CAPTURE-RECOVERY.md#11월-26일-docker-미처리-구간과-바이트-경계-보완)은 Docker의 가장 이른 시간 구간과 파일의 완전 레코드 앞부분을 제한된 예산으로 처리한다. 바이트·span 상한과 재시작 뒤에도 저장 확인한 범위만 커서를 옮기며, 밀린 입력과 과거 수집 공백을 구분한다. 2026-11-26 실제 PostgreSQL을 연결한 관련 회귀 54개와 독립 코드 검토를 통과했다. 실제 새 요청·화면 검증과 장기 운영 수용량은 각각의 실행 근거로 판정한다.
+
+긴 JSON에 Docker 표시 시각이 삽입되는 결함도 #184에서 수정했다. 수정 뒤 새 작성·피드 Trace의 원시 span ID와 DB 집합을 대조했으며, 과거의 누락·속성 변형과 재검증은 [#189](https://github.com/DDINGJOO/JJAM-TONG/issues/189)에 남긴다. 새 요청의 성공은 과거 수집의 무결성을 복구하지 않는다.
+
+[#189~#191의 과거 입력 무결성 검증](../experiments/TRACE-INPUT-INTEGRITY.md)은 수집기 버전 선언과 과거 미확인 상태를 분리한다. 남아 있는 원본에서 선택한 두 요청을 기존 raw·DB와 대조해 속성 차이 1건과 기존 DB에 없는 25개 span ID를 확인했다. 원본과 DB를 고치지 않고 별도 획득·대조 근거로 보존하며, 실제 화면·API에서도 과거 불확실성을 유지한다.
+
+[#192의 Trace별 보고서 조회](../experiments/TRACE-INTEGRITY-QUERY.md)는 #194·#195·#196으로 생산자·조회 API·화면을 나눈다. 혼합 입력에서 정확히 선택한 Trace의 차이를 계산하는 v2 보고서를 만들고, 검증한 실행 범위와 일치하는 보고서만 읽는다. 보고서 조회와 원본 교정은 구분하며 영구 이력·채택·보존 정책은 계속 미완료로 추적한다.
+
+[#175~#179의 구현과 실행 검증](../experiments/COMMUNITY-MSA-ALPHA.md)은 MVC·가상 스레드, Kafka의 두 독립 소비자 그룹, Redis 캐시, Netty 병렬 조회를 실제 로컬 서비스로 검증한다. 정확한 소스·빌드 연결과 서로 다른 버전의 거부, Collector 관계 근거와 모듈별 화면을 구분한다.
+
+[#180의 다중 서비스 Trace 계약](../contracts/RUNTIME-FEDERATION.md)은 명시적으로 등록한 서비스별 빌드·분석본을 확인한 뒤 한 Trace에서 관측 메서드와 정적 코드 후보를 함께 조회한다. [#183의 수집 복구](../experiments/TRACE-CAPTURE-RECOVERY.md)는 기존 원시 파일을 보존하면서 새 요청의 자동 저장을 수집기 재시작 전후로 확인했다. [#185의 보관·감독 경계](../experiments/LOCAL-CAPTURE-RETENTION-SUPERVISION.md)는 128 MiB 세그먼트·기본 512 MiB 모듈 상한에서 자동 삭제 없이 실패를 남기고, 중복 인스턴스·출처 불일치·오래된 heartbeat를 구분하는 로컬 정책을 고정한다. 오래된 heartbeat의 health(`STALE`)와 마지막 시도 실패(`lastStatus: FAILED`)는 함께 보존하므로, 어느 한 상태를 다른 상태의 성공으로 읽지 않는다. 실제 기록은 `PARTIAL`이며, 오래된 heartbeat와 마지막 시도 실패가 함께 남는 전용 회귀, 임의 서비스의 자동 온보딩·중단 구간 전체 복원·운영 수용량·재부팅 뒤 자동 기동은 별도로 검증한다.
+
+## 이력 조회 경계와 작업별 변경 감지
+
+[#168·#169의 구현과 검증](../experiments/HISTORY-BOUNDARY-AND-TASK-SCOPES.md)은
+고정 snapshot의 권한·페이지 재조회 경계와 작업 소유 범위에 따른 입력 식별을 다룬다.
+#168과 #169 모두 독립 검토가 찾은 결함을 보완한 뒤 다시 검토를 통과했다. [#170](https://github.com/DDINGJOO/JJAM-TONG/issues/170)은
+같은 Python cursor 경계에 만료 정리와 count/직렬화 byte 보관 예산을 추가해, 상한 초과와
+폐기 cursor를 성공 빈 페이지로 바꾸지 않도록 검증한다. 실제 HTTP·이력 UI와 여러 작업의 병렬 예약은 후속 범위다.
+
+## SBOM 전체 조회와 private 경유 연결
+
+[#166·#167의 소비자 검증](../experiments/SBOM-QUERY-AND-PRIVATE-VIEW.md)은 원본 SBOM의 목록·관계를
+검색과 페이지로 조회하고, 화면에서 숨긴 private 경유 흐름을 직접 호출과 구분해 유지한다.
+[SBOM 조회 계약](../contracts/SBOM-CONSUMER-QUERY.md)은 전체·검색 건수, 상세의 모호함,
+정확한 빌드 연결과 남은 형식 지원 범위를 설명한다. 실제 스캔·운영 수집·전체 경로 열거와는 구분한다.
+
 [위키 홈](Home.md) · 원본: [후보 조사](../RESEARCH.md), [OSS 아키텍처 비교](../OSS-ARCHITECTURE-COMPARISON.md)
 
 ## 로컬 통합 화면에서 근거 확인하기
@@ -7,6 +36,10 @@
 [통합 화면 실행 방법](../../tools/evidence_web/README.md#한-화면에서-서비스-분석과-저장된-빌드-보기)에 따라 현재·이전 분석본에서 API와 메서드를 찾고 호출 후보를 확인할 수 있다. [#117](https://github.com/DDINGJOO/JJAM-TONG/issues/117)의 로컬 검증에서는 별도 시험 앱의 빌드 두 개와 실제 HTTP 요청 세 건의 저장 기록을 대조했다. 실행한 빌드에서 각 요청의 구간 열 개를 확인했다. 부모 구간이 일부 빠져 부분 수집으로 판정했다. 다른 빌드에서는 세 건 모두 불일치로 판정했다.
 
 이후 같은 빌드의 [소스 분석과 실행 기록을 연결했다](../../tools/evidence_web/README.md#같은-빌드의-소스와-새-실행-기록-연결하기). 소스 파일 33개의 지문을 대조한 뒤 처리 메서드에서 저장된 요청 세 건을 찾았다. 이어서 로컬 HTTP 시험 도구가 실제 빌드의 입력 검증 메서드를 호출했다. 빈 입력에 대해 예상한 오류 응답(HTTP 400)을 받았고, 서버를 재시작하지 않고도 새 요청 한 건과 실행 구간 여섯 개를 확인했다. 별도 시험에서 새 요청의 로그를 파일 끝에 추가하자 화면에서 선택한 항목이 유지된 채 후보가 세 건에서 네 건으로 늘었다. 처리 메서드의 실행 여부를 대조한 결과다. 앱 전체의 라우팅과 데이터베이스 저장, 운영 환경의 지속 수집은 검증하지 않았다.
+
+## API 조사에서 시작하는 작업 화면
+
+[#91의 레이아웃 검증](../experiments/SERVICE-WORKBENCH-LAYOUT.md)은 API·클래스·메서드 선택과 호출 그래프를 작업의 중심에 두고, 상세 해시·분석 통계·저장 Trace를 펼쳐 확인하도록 바꾼 결과다. [#187](https://github.com/DDINGJOO/JJAM-TONG/issues/187)은 검증된 runtime binding의 모듈·스냅샷 메타데이터로 첫 API의 탐색 우선순위만 보완한다. 불일치·미설정·다른 스냅샷은 기존 표시 규칙으로 남기며, 선택 자체를 실행 관측으로 바꾸지 않는다. 실제 1440·1024·390 화면과 손상·복구, 에이전트 JSON 보존을 확인했다. 미해결·비교 불가·이전 분석 유지 경고는 접지 않는다. 운영 수집이나 전체 이력 UI를 구현한 결과와는 구분한다.
 
 ## 오픈소스에서 무엇을 가져올 것인가
 
@@ -29,6 +62,20 @@ Backstage의 카탈로그, Flux의 원본 확인, Crossplane의 자원 제어, �
 [배포 전후의 근거 연결](../experiments/SYNTHETIC-EVIDENCE-CHECKS.md)에서는 요청을 처리한 빌드와 원본의 최신 버전이 다를 때 어떤 관계 지도를 읽을지 합성 자료로 확인했다. 조회 결과가 비었을 때 수집 공백과 접근 거절을 구분하는 사례, 여러 서비스가 자원을 공유하는 사례도 입력과 시험 코드로 재현할 수 있다.
 
 [게시판 자원 매핑 반례](../../specs/examples/catalog-mapping-counterexamples-v1.md)는 공급원이 끊겼을 때 마지막으로 확인한 근거를 어떻게 보존하는지 보여 준다. [호출 관계 검증](../../specs/examples/relationship-fixtures-v1.md)에서는 코드상 후보와 합성 실행 기록을 따로 대조했다. [페이지 누락과 복구 시험](../../experiments/reconciliation_lab/PAGED-RECOVERY.md)에서는 조회에 다시 성공해도 중간에 놓친 파일 이력을 복원할 수 없었다.
+
+[네 신호 비교 사전 조건](../experiments/MULTI-SIGNAL-PREFLIGHT.md)은 [#103](https://github.com/DDINGJOO/JJAM-TONG/issues/103)에서 후보 실행 전에 요구하는 신호별 상태·관계 강도·비노출 규칙, 버전 manifest, 합성 fixture와 독립 oracle을 고정한다. Java 프로파일 종류는 후보와 실행 환경을 아직 정하지 않아 `UNCONFIRMED`이며, 빈 값이나 다른 신호의 성공으로 통과시키지 않는다. 정적 검사만 실행했으므로 실제 수집·화면·성능·운영 지원은 아직 `NOT_RUN`이다.
+
+[Spring 소스 주입 선언 수집](../experiments/SPRING-INJECTION-DECLARATIONS.md)은 [#139](https://github.com/DDINGJOO/JJAM-TONG/issues/139)에서 생성자·팩터리 매개변수의 타입·qualifier(주입 대상을 구별하는 어노테이션 값)·프로필 선언과 소스 출처를 수집하는 계약을 다룬다. 입력 계약의 합성 JSON 검사와 실제 Java 소스 추출을 구분하며, 소스 선언만으로 실제 빈 등록·선택을 확정하지 않는다. 모듈 배치 변경·동명 어노테이션·동적 값·파싱 누락을 독립 반례로 검증한다. 설정 결합과 호출 누락 복구는 부모 #134에 남는다.
+
+[Spring 주입 근거 입력 계약 초안](../experiments/SPRING-INJECTION-EVIDENCE-CONTRACT.md)은 [#136](https://github.com/DDINGJOO/JJAM-TONG/issues/136)에서 저장소·서비스·클래스 이름과 독립적인 소스·명시 설정 입력을 제안한다. 생성자·팩터리 선언 근거와 신뢰한 실행 근거를 분리하고, 해결·모호함·미지원·누락을 JSON 합성 사례로 구분한다. 문서에 고정한 Python 3 표준 라이브러리 검사기는 필수 식별자, 비성공 상태의 선택 금지, 빈 실행 근거를 확인하고 누락 프로필·복수 후보의 조작된 성공과 잘못된 팩터리 근거를 거부한다. 이동 사례는 상위 모듈·소스 루트·설정 매핑을 실제로 바꾸며, 대체 팩터리 사례는 평면 매개변수 대신 중첩 메서드 매개변수 구조를 쓴다. 이는 Spring 모델·대상 앱 실행·범용 지원 완료가 아니라 후속 분석 입력의 경계다.
+
+[Spring 소스·설정 어댑터](../experiments/SPRING-SOURCE-CONFIGURATION-ADAPTER.md)는 [#141](https://github.com/DDINGJOO/JJAM-TONG/issues/141)에서 실제 수집 snapshot의 revision·소스 SHA-256·선언 출처와 호출자가 명시한 빌드·모듈·응용 프로그램 프로그래밍 인터페이스(API) 시작점·설정·프로필을 대조한다. 해시 일치는 읽은 입력의 동일성 검사이며, 신뢰할 수 있는 빌드 출처나 실제 산출물 연결의 증명이 아니다. 생성자와 여러 팩터리 매개변수의 소유 메서드·인덱스를 보존하며, 부분 선언·동적 qualifier·프로필 누락·후보 충돌·입력 불일치를 각각 선택 없는 구조화 결과로 남긴다. `resolved`는 동일한 명시 설정 후보가 모든 요청에 유일하게 맞는 소스·설정 판단일 뿐, 실제 빈 등록·선택·실행이나 호출 관계의 증명은 아니다.
+
+[Spring API 시작점의 주입 관계 비교](../experiments/SPRING-CALLGRAPH-BOUNDARIES.md)는 [#133](https://github.com/DDINGJOO/JJAM-TONG/issues/133)에서 두 합성 Spring 입력을 18회 분석했다. 같은 API 시작점에서 CHA는 관측한 양성 관계 두 쌍을 모두 후보에 포함했고, 0-1-CFA와 NCFA-1은 각 입력에서 두 쌍을 찾지 못했다. 주입 객체를 만들고 연결하는 프레임워크 모델이 없는 조건의 결과이며, CHA가 실제 빈 선택을 복원했다는 뜻은 아니다. API로 들어오는 JDK 프록시만 확인했으며 다른 방향의 프록시와 전체 Spring 지원은 계속 검증한다. [원시 그래프·비용·정답표](../experiments/spring-callgraph-results.json)와 [재현 도구](../../experiments/callgraph_spring/README.md)를 연결한다.
+
+[호출 문맥 깊이의 비교](../experiments/CALLGRAPH-CONTEXT-RESULTS.md)는 [#132](https://github.com/DDINGJOO/JJAM-TONG/issues/132)에서 앞선 소스·정답표·JAR을 유지하고 세 정책을 총 18회 실행한 후속 실험이다. 기존 0-1-CFA와 문맥 깊이 0의 대조군은 필수 관계 13개·불가능한 후보 2개로 같았고, 깊이 1의 NCFA-1은 필수 관계를 유지하며 두 후보를 제거했다. 생성자로 들어가는 호출 문맥도 한 개에서 두 개로 나뉘었다. 객체 생성 위치의 식별에도 문맥 변화가 전파되므로 호출 그래프의 한 내부 단계만 원인으로 확정하지 않는다. [원시 결과](../experiments/callgraph-context-results.json)를 보존했으며 구현·수치·문서의 독립 검토를 통과했다. 실제 Spring 코드의 비용·정확도와 제품 정책은 계속 비교해야 한다.
+
+[호출 그래프 전략의 동일 입력 비교](../experiments/CALLGRAPH-STRATEGY-RESULTS.md)는 같은 합성 JAR에서 CHA·0-CFA·0-1-CFA를 각각 세 번씩, 두 입력에서 총 18회 실행했다. 세 전략 모두 필수 관계 13개를 찾았고, 불가능한 후보는 각각 8개·4개·2개였다. 원시 그래프를 이용한 독립 재계산과 회귀 검사 22개가 통과했다. 생성자로 참조를 전달한 사례에는 불가능한 후보 두 개가 남았으며, 그 원인과 실제 Spring 프로젝트의 동작을 이어서 검증해야 한다. [재현 도구](../../experiments/callgraph_strategy/README.md)·[원시 결과와 정답표](../experiments/callgraph-strategy-results.json)·[#131](https://github.com/DDINGJOO/JJAM-TONG/issues/131)·[상위 #82](https://github.com/DDINGJOO/JJAM-TONG/issues/82)를 연결하며, 제품 기본 정책은 확정하지 않는다.
 
 [OpenTelemetry API 문맥 어댑터](../../libraries/otel-context-java/README.md)는 유효한 문맥과 명시적 분석·빌드·계측 설정의 연결을 검증한다. 문맥 식별자를 읽은 상태는 실제 메서드 실행·전송의 증명과 구분한다. [ADR 0014](../decisions/0014-otel-api-runtime-boundary.md)와 [#93](https://github.com/DDINGJOO/JJAM-TONG/issues/93)에 선택 범위와 후속 검증을 기록한다.
 
@@ -146,6 +193,8 @@ DB는 로컬 루프백에 두고 Actions에는 DB 접속 권한을 주지 않는
 
 ## 대규모 코드와 복잡 구조의 분석
 
+앱 실행 지점의 정적 호출 후보는 [독립 정답표 #124](https://github.com/DDINGJOO/JJAM-TONG/issues/124)와 [첫 수집·조회 #125](https://github.com/DDINGJOO/JJAM-TONG/issues/125)를 바탕으로, [#129](https://github.com/DDINGJOO/JJAM-TONG/issues/129)에서 인수 생략·문자열 가변 인수·타입을 확인한 클래스 배열로 확장했다. 초기화·이름 가림·순환 상속의 반례도 검증했다. API 중심 화면에서 선택적으로 열며 소스 후보와 실제 기동·API 등록·요청 실행을 구분한다. [소스 후보 조회 계약](../../tools/service_analysis/README.md#앱-실행-지점의-소스-후보)과 [v2 재검증·18회 비용 측정](../experiments/CODE-ANALYSIS-COMPARISON.md#직접-수집-예산과-정적-호출-형태-확장의-재검증)에 지원 범위·원시값을 기록한다. [#128](https://github.com/DDINGJOO/JJAM-TONG/issues/128)의 직접 수집 예산은 입력·출력 상한이다. [#130](https://github.com/DDINGJOO/JJAM-TONG/issues/130)은 선택한 Java 바이트를 분석 전에 전용 staging 영역으로 복사하고, 발행 provenance에 SHA-256 manifest를 남기는 제한된 로컬 증분을 검증했다. 수집 뒤 원본의 같은 크기 교체도 다른 manifest로 구분한다. 원본 Git revision의 신뢰나 OS 수준의 RSS·CPU·임시 디스크·동시 실행 격리, timeout/kill/restart 경합은 아직 검증하지 않았다. 이 변경은 로컬 검증 상태다. 전체 [D/J/B/R 혼합 전략 비교](../experiments/CODE-ANALYSIS-COMPARISON.md#프로젝트-발견의-혼합-전략과-성과-비교)와 평가된 빌드 모델·나머지 실행 형태는 계속 구현·검증한다.
+
 [정확 입력 재사용 실험](../experiments/ANALYSIS-REUSE-RESULTS.md)은 실제 JavaParser·WALA로 최초·재사용·변경·독립 전체 분석을 대조한다. 10만 줄의 동일 입력은 재사용했고, 30만 줄 단일 입력은 기존 힙 상한에서 실패했다. 별도 작은 예제에서는 다형성·순환 호출·오버로드·브리지를 구분하고, 리플렉션·람다·메서드 참조의 해석 공백을 확인했다. 독립 단위 세 개의 성공은 실제 얽힌 전체 그래프의 분할 성공과 구분한다. [복잡 구조 요구](../requirements/CODE-ANALYSIS-SCALE.md), [ADR 0008](../decisions/0008-exact-input-analysis-reuse.md), [#61](https://github.com/DDINGJOO/JJAM-TONG/issues/61)에서 다음 검증을 연결한다.
 
 [파서 메모리 후속 검증](../experiments/JAVA-PARSER-MEMORY.md)은 분석기 0.2.1에서 소스 위치를 보존하며 같은 1 GiB 힙으로 30만 줄 합성 입력을 완료했다. 이전 분석기의 기준 본문과 대조했고 패키지·소스 배치를 바꾼 회귀 검사도 수행했다. 40만 줄은 10 MiB 출력 상한으로 발행되지 않았다. 조회 캐시의 32개 제한은 전체 구문 트리·힙·프로세스 메모리의 상한이 아니다. 선택과 탈락한 설정은 [ADR 0009](../decisions/0009-java-parser-retention.md), 작업과 후속 검증은 [#63](https://github.com/DDINGJOO/JJAM-TONG/issues/63)·[#64](https://github.com/DDINGJOO/JJAM-TONG/issues/64)·[#65](https://github.com/DDINGJOO/JJAM-TONG/issues/65)·[#66](https://github.com/DDINGJOO/JJAM-TONG/issues/66)으로 연결한다. 실제 상태는 각 이슈에서 관리한다.
@@ -157,3 +206,76 @@ DB는 로컬 루프백에 두고 Actions에는 DB 접속 권한을 주지 않는
 [실제 Java 저장 표현 비교](../experiments/JAVA-PUBLICATION-COMPARISON.md)는 같은 401,023줄 분석의 단일 파일 상한 확대·공백 제거·분할 결과를 비교한다. 생산자 상한만 늘리면 색인에서 다시 실패했고, 공백을 줄인 분석·색인은 기존 10 MiB 이하가 됐다. 분할 결과도 같은 논리 내용과 색인 해시로 복원했다. [ADR 0011](../decisions/0011-java-compact-publication.md)은 로컬 구현에서 공백 제거를 선택했으며, [#72](https://github.com/DDINGJOO/JJAM-TONG/issues/72)의 비교와 [#73](https://github.com/DDINGJOO/JJAM-TONG/issues/73)의 실제 DB·브라우저 검증을 구분한다.
 
 [실제 Java 통합 검증](../experiments/JAVA-COMPACT-INTEGRATION.md)은 분석기 0.2.3으로 각각 401,023줄인 합성 이전·새 빌드의 색인 저장·DB 발행·재조회와 브라우저 탐색을 연결했다. 역사적 생산자의 커밋·기준 해시를 고정해 전체 JSON·소스 위치를 대조하고, 전체 실행 의존성도 기록했다. 화면에서는 메서드 검색·목록 더 보기·상한·빈 결과·해시 오류와 복구·다른 빌드 거부를 직접 확인했다. [원시 결과·화면 판정](../experiments/java-compact-integration-results.json)의 Trace는 QA용 합성 입력이며 실제 요청이나 지속 수집을 뜻하지 않는다. GitHub 모듈 허용 범위와 기존 단계별 예산은 유지한다.
+
+
+## 평가된 빌드 입력과 미완료 작업의 인계
+
+[Gradle 교환 모델 #146](https://github.com/DDINGJOO/JJAM-TONG/issues/146)은 소유자가 제공한
+평가 출력을 기존 빌드 명세로 변환하는 작업이다. 독립 검토에서 루트 프로젝트 거부와 논리 경로
+중복을 재현해 수정했고, 논리 경로와 실제 디렉터리의 관계도 다시 확인했다. 일부 소스 집합을
+확인하지 못하면 명세는 비성공 상태를 유지하면서 알려진 파일 선언을 출처 보조 파일에 남긴다.
+[빌드 명세 계약](../requirements/BUILD-INVENTORY.md)에 범위를 정리하며, 실제 대상 Gradle
+실행·공통 분석 진입점·웹 화면 연결의 완료와 구분한다. 독립 재검토와 48개 회귀를 통과했으며, 검토 결과와 남은 요구는 이슈에 기록했다.
+
+[네 신호 판별 검증 #147](https://github.com/DDINGJOO/JJAM-TONG/issues/147)은 시나리오 이름과
+개수만 확인하던 사전 검사를 실제 합성 입력·기대 응답의 대조로 바꾸는 작업이다. 잘못된 빌드,
+권한 회수, 미수집·만료와 사람 화면의 `NOT_RUN`을 구분해야 한다. 실제 제품별 버전·환경·수치
+예산과 수집·성능 검증은 [#103](https://github.com/DDINGJOO/JJAM-TONG/issues/103)의 남은 요구다.
+
+[중단 진단 #148](https://github.com/DDINGJOO/JJAM-TONG/issues/148)은 종료된 미완료 작업을
+착수할 작업이 없는 경우와 구분한다. 진단이 자동 소유권 회수나 재시도 권한을 주지는 않는다.
+조율자는 실제 종료·파일·검증 상태를 확인한 뒤 남은 작업을 명시적으로 인계한다.
+[로컬 예약 운영](../engineering/ISSUE-AUTOMATION.md)과
+[아직 미완료인 세 작업 자동 병렬 배정 #145](https://github.com/DDINGJOO/JJAM-TONG/issues/145)은 구분해 추적한다.
+
+다음 소비자 연결은 [정확한 산출물의 SBOM 조회 #149](https://github.com/DDINGJOO/JJAM-TONG/issues/149)와
+[OTLP 로그 연결 CLI #150](https://github.com/DDINGJOO/JJAM-TONG/issues/150)로 준비했다.
+SBOM 조회는 공개 순수 도우미와 독립 검토를 통과했다. 로그 CLI도 구현·관련 시험·독립 재검토를 통과했다. 이 결과는 상시 수집·저장·사용자 화면의 완료를 뜻하지 않는다.
+
+정적 분석의 다음 연결은 [평가된 소스 루트 선언 #151](https://github.com/DDINGJOO/JJAM-TONG/issues/151)이다.
+파일 목록에서 디렉터리 루트를 추측하지 않고, 소유자가 명시한 선언을 기존 공통 레이아웃 소비자가
+읽도록 연결한다. 임시 프로젝트의 실제 수집기 시험과 독립 재검토를 통과했다. 공통 온보딩 완료를 뜻하지 않는다.
+
+## 서비스 분석에서 로그·SBOM 입력을 확인한다
+
+[#153](https://github.com/DDINGJOO/JJAM-TONG/issues/153)은 기존 API·메서드 선택을 유지하며
+명시한 로그·SBOM 파일을 정확한 빌드의 추가 근거로 조회하는 로컬 경로다.
+[입력·상태 계약](../requirements/SERVICE-EVIDENCE-INPUTS.md)과
+[BDD 시나리오](../../specs/features/16-service-evidence-inputs.feature)를 함께 관리한다.
+관련 회귀 119건과 실제 브라우저 시나리오 12건, 독립 코드·UX 검토의 범위는
+[로컬 검증 결과](../experiments/SERVICE-EVIDENCE-INPUTS.md)에 기록했다.
+빌드 로그와 관측한 Trace의 로그를 구분하고 SBOM은 빌드 구성 목록으로 유지한다.
+설정 없음·불일치·부분 결과를 보존하며, 파일 입력 연결을 상시 수집·저장소·운영 인가로 확대하지 않는다.
+
+## 소스·실행·추가 입력의 세대 교체
+
+[작업공간 v2의 로컬 발행 검증](../experiments/SERVICE-WORKSPACE-PUBLICATION.md)은 소스·기준선·실행 설정·로그·SBOM 입력을 캡처한 바이트에서 함께 채택한다. 관련 회귀 144개, 실제 브라우저 13개와 AI SRE 에이전트 HTTP 판정 15개를 통과했다. 입력이 손상되면 마지막 수락 분석을 유지하고, 긴 조사 화면에도 이전 분석 유지 경고를 표시한다. 이는 합성 로컬 입력과 기존 저장 Trace의 검증이며 운영 수집·전체 이력 UI·인가의 구현은 아니다.
+
+상한 입력을 매번 검증하는 짧은 직렬 측정에서는 공유 소스 경로 조합이 회당 106 MiB+64 KiB·약 0.410~0.418초, 별도 current·baseline 경로 조합이 170 MiB+64 KiB·약 0.438~0.442초였다. 별도 경로에도 같은 합성 소스 내용을 썼다. 각 세 표본으로 동시 수용량·메모리·SLO를 판단하지 않으며 [후속 비용 검증 #164](https://github.com/DDINGJOO/JJAM-TONG/issues/164)에서 조건과 예산을 고정한다. [서비스 이력 조회 명세](../contracts/SERVICE-HISTORY-QUERY.md)는 이 발행 기능과 별개의 제안 계약이다.
+
+[이력 조회 경계와 작업별 변경 감지](../experiments/HISTORY-BOUNDARY-AND-TASK-SCOPES.md)는
+cursor 보관, 실제 HTTP 연결, 예약 실행의 재개 판정을 따로 검증한다. #170은 제한된 보관량에서도
+수락한 페이지 조회가 끝까지 진행하도록 수정했고, #172는 검토 메모 때문에 재개 후보가 사라지는
+결함을 고쳤다. #171의 HTTP 구현과 #174의 제한 상태 전파의 최소 지원 범위·반례·검증 결과도
+같은 실험 문서에 구분한다.
+record별 출처·시각을 공개 조회로 연결하는 #173과 전체 이력 화면 #163은 남은 작업이다.
+
+[작업공간 검증의 제한된 HTTP 용량 실험](../experiments/WORKSPACE-VALIDATION-CAPACITY.md)은 별도 loopback 서버에서 작은 입력과 총 170 MiB+64 KiB의 상한 크기 입력을 동시 1·4·8 클라이언트로 읽었다. 후자는 요청당 전체 파일 재검증 비용을 보여주며, 짧은 로컬 표본으로 운영 수용량·SLO를 판정하지 않는다. 첫 검토의 코드 해시·서버 종료 문제를 고친 재측정과 정상 종료를 기록했다. 동시 writer/readers, 실제 runtime·로그·SBOM 묶음의 소비 응답 일치, 충분한 지연 표본과 대안 비교는 [#164](https://github.com/DDINGJOO/JJAM-TONG/issues/164)에 남아 있다.
+
+
+## 로컬 앱 재기동과 수집 실패 원인
+
+[#197의 복구 기록](../experiments/LOCAL-RUNTIME-RECOVERY.md)은 기존 앱과 의존 컨테이너의 정지 상태를
+확인하고, 빌드 식별 확인과 기존 입력·저장 기록의 보존 검사를 기준으로 재기동한 범위를 다룬다. 현재 응답 신선도와
+마지막 수집 실패 원인을 따로 표시하고, 과거 미확인 상태를 구분한다. [#198](https://github.com/DDINGJOO/JJAM-TONG/issues/198)의
+명시적 읽기 예산으로 같은 커서부터 재처리한 뒤 새 작성·조회 Trace의 DB·API·브라우저 연결을 확인했다.
+완전한 수집·전체 정적 관계·로그와 SBOM 연결의 검증 범위는 실험 기록에서 구분한다.
+운영 보관 정책과 외부 감독은 #185, 무결성 보고서 이력의 저장 정책은 #192에 남아 있다.
+
+[#199의 원시 로그 보관량 표시](../experiments/LOCAL-CAPTURE-RETENTION-SUPERVISION.md#12월-9일-보관량과-쓰기-거부-표시)는
+수집 상태 API와 화면에서 마지막 측정값, 상한 임박, 실제 쓰기 거부를 함께 확인한다.
+[#200의 무결성 보고서 이력 실험](../experiments/TRACE-INTEGRITY-HISTORY-COMPARISON.md)은
+같은 합성 v2 보고서 파일을 읽는 현재 레지스트리와 임시 SQLite 인덱스의 조회 경계를 비교한다.
+아카이브 복원·호스트 재기동과 운영 이력 저장소 선택은 각 상위 이슈에서 이어서 다룬다.
+
+[#114의 HTTP 경로 수집 비용](../experiments/CONTINUOUS-API-TRACE.md#http-경로-직접-관측의-로컬-수집-비용)은 합성 스팬 2,000건으로 측정했다. 이 예제에서 HTTP 메서드와 경로를 기록하면 입력은 건당 124바이트, 관측 행은 24바이트 늘었다. 수집 시간은 편차가 커서 성능 차이를 판단하지 않았다.

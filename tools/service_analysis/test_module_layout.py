@@ -185,6 +185,35 @@ class ModuleLayoutTests(unittest.TestCase):
                                 for call in data["calls"]))
             self.assertEqual({row["code"]: row["count"] for row in data["limitations"]}["AMBIGUOUS_SOURCE_TYPE"], 2)
 
+    def test_duplicate_owner_with_disjoint_methods_never_depends_on_root_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "app"
+            for module in ("alpha", "omega", "consumer"):
+                (root / module / "java/pkg").mkdir(parents=True)
+            (root / "consumer/java/pkg/Caller.java").write_text(
+                "package pkg; class Caller { void call() { Shared.ping(); } }", encoding="utf-8")
+            layout = self.write_layout(root, [
+                {"id": module, "sourceRoots": [module + "/java"]}
+                for module in ("alpha", "omega", "consumer")
+            ])
+            output = root / "snapshot.json"
+            for provider in ("alpha", "omega"):
+                with self.subTest(provider=provider):
+                    for module in ("alpha", "omega"):
+                        name = "ping" if module == provider else "other"
+                        (root / module / "java/pkg/Shared.java").write_text(
+                            "package pkg; class Shared { static void " + name + "() {} }", encoding="utf-8")
+                    run = self.collect(root, output, layout)
+                    self.assertEqual(run.returncode, 0, run.stderr[-2000:])
+                    data = json.loads(output.read_text(encoding="utf-8"))
+                    self.assertEqual(data["edges"], [])
+                    message = next(row["message"] for row in data["limitations"] if row["code"] == "AMBIGUOUS_SOURCE_TYPE")
+                    self.assertIn("qualified type name", message)
+                    call, = data["calls"]
+                    self.assertEqual(call["resolution"], "AMBIGUOUS")
+                    self.assertEqual(call["resolutionReason"], "AMBIGUOUS_SOURCE_DECLARATION")
+                    self.assertNotIn("target", call)
+
     def test_explicit_roots_keep_ordinary_build_and_cache_directories(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -206,6 +206,20 @@ class FailoverCommandTests(unittest.TestCase):
         primary, standby, tenant = reader.call_args.args
         self.assertEqual(("primary", "backup", "org"), (primary.dsn, standby.dsn, tenant))
 
+    def test_stored_trace_reader_cannot_bypass_replica_selection(self):
+        import os
+        from . import __main__ as cli
+
+        env = {"JJAMTONG_EVIDENCE_DSN": "primary", "JJAMTONG_EVIDENCE_STANDBY_DSN": "backup",
+               "JJAMTONG_EVIDENCE_REPLICA_DSN": "replica"}
+        args = ["evidence_web", "--tenant", "org", "--trace-source-id", "events"]
+        for flag in ("--pinned-standby", "--streaming-replica"):
+            with self.subTest(flag=flag), patch.dict(os.environ, env, clear=True), patch("sys.argv", args + [flag]), \
+                    patch("sys.stderr"), patch.object(cli, "WorkspaceServer") as server, self.assertRaises(SystemExit) as error:
+                cli.main()
+            self.assertEqual(2, error.exception.code)
+            server.assert_not_called()
+
     def test_missing_or_identical_standby_stops_startup(self):
         for dsn in (None, "primary"):
             with self.assertRaises(SystemExit) as result:

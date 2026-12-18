@@ -67,6 +67,17 @@ class EmptyCatalog:
         return {"snapshots": [], "limit": limit, "offset": offset, "hasMore": False, "order": "run-id-desc"}
 
 
+class StoredTraceReader:
+    def query_traces(self, tenant, source, ref, limit, offset):
+        return {"traces": [{"traceId": "1" * 32, "spanRecords": 1}], "hasMore": False,
+                "offset": offset, "limit": limit, "source": {"sourceId": source, "freshness": "CURRENT", "reasons": []}}
+
+    def query_trace(self, tenant, source, ref, trace_id):
+        return {"status": "OBSERVED", "traceId": trace_id, "analysisRunId": ref.run_id,
+                "indexSha256": ref.index_sha256, "source": {"sourceId": source, "freshness": "CURRENT", "reasons": []},
+                "spans": []}
+
+
 class WorkspaceTests(unittest.TestCase):
     def setUp(self):
         self.index = sample()
@@ -168,6 +179,17 @@ class WorkspaceTests(unittest.TestCase):
         for value in ("-1", "0", "1.5", "00000001", "999999"):
             with self.assertRaises(ValueError):
                 bounded_int(value, 1, 200)
+
+    def test_stored_traces_require_an_exact_analysis_and_keep_its_identity(self):
+        workspace = EvidenceWorkspace(self.store, "one-team", EmptyCatalog(), trace_store=StoredTraceReader(),
+                                      trace_source_id="actual-log")
+        self.assertEqual("stored-ingest", workspace.context({})["traceSource"])
+        listed = workspace.traces(params(self.index))
+        self.assertEqual("actual-log", listed["source"]["sourceId"])
+        trace = workspace.trace(dict(params(self.index), trace_id="1" * 32))
+        self.assertEqual(self.index["analysisRunId"], trace["analysisRunId"])
+        with self.assertRaises(KeyError):
+            workspace.traces({})
 
 
 class MethodTraceTests(unittest.TestCase):
