@@ -2122,8 +2122,12 @@ class FlowStore:
             allowed_orgs=allowed_orgs, allowed_refs=allowed_refs)
         if receipt["status"] != "verified":
             return receipt
+        return self._fragment_record("fragments", len(receipt["items"]), approved_digest,
+                                     receipt_digest, provenance_digest)
+
+    def _fragment_record(self, filename, count, approved_digest, receipt_digest, provenance_digest):
         try:
-            raw = FlowStore(self.path / "fragments")._private_bytes()
+            raw = FlowStore(self.path / filename)._private_bytes()
             _require(sha256(raw).hexdigest() == provenance_digest)
             doc = json.loads(raw, object_pairs_hook=_unique)
             _require(isinstance(doc, dict) and set(doc) == {
@@ -2131,7 +2135,7 @@ class FlowStore:
             _require(doc["schema"] == "jjamtong.retirement-fragments.v1" and
                      doc["approvedDigest"] == approved_digest and doc["receiptDigest"] == receipt_digest)
             rows = doc["fragments"]
-            _require(isinstance(rows, list) and len(rows) == 2 * len(receipt["items"]))
+            _require(isinstance(rows, list) and len(rows) == 2 * count)
             for i, row in enumerate(rows):
                 position, kind = i // 2 + 1, ("checkpoint", "marker")[i % 2]
                 _require(isinstance(row, dict) and set(row) == {"position", "kind", "role", "sha256"})
@@ -2142,6 +2146,107 @@ class FlowStore:
             return dict(status="verified", fragments=rows)
         except (OSError, ValueError, RecursionError):
             return dict(status="unknown", reason="unverified_provenance")
+
+    def retirement_fragment_history(self, org, *, approved_digest, receipt_digest,
+                                    previous_digest, provenance_digest,
+                                    allowed_orgs=None, allowed_refs=None):
+        """Recheck both independently pinned audits against one receipt and the published bytes."""
+        current = self.retirement_fragment_provenance(
+            org, approved_digest=approved_digest, receipt_digest=receipt_digest,
+            provenance_digest=provenance_digest, allowed_orgs=allowed_orgs, allowed_refs=allowed_refs)
+        if current["status"] != "verified":
+            return current
+        after = current["fragments"]
+        prior = self._fragment_record("previous-fragments", len(after) // 2, approved_digest,
+                                      receipt_digest, previous_digest)
+        if prior["status"] != "verified":
+            return prior
+        before = prior["fragments"]
+        if (not any(row["role"] == "donor" for row in before) or
+                after != self._replace_donor_roles(before)):
+            return dict(status="unknown", reason="unverified_replacement")
+        return dict(status="verified", before=before, after=after)
+
+    @staticmethod
+    def _replace_donor_roles(rows):
+        return [dict(row, role="replica") if row["role"] == "donor" else row for row in rows]
+
+    def replace_retirement_fragments(self, org, replica, destination, *, approved_digest,
+                                     receipt_digest, provenance_digest, replica_digest,
+                                     allowed_orgs=None, allowed_refs=None):
+        """Replace all withdrawn donor fragments, retaining the original receipt and audit.
+
+        A single writer supplies a separately approved replica of the same inventory,
+        and retains both audit pins. Different files do not prove separate administration.
+        Unneeded replica fragments are neither read nor required.
+        """
+        grants = dict(allowed_orgs=allowed_orgs, allowed_refs=allowed_refs)
+        pins = dict(approved_digest=approved_digest, receipt_digest=receipt_digest, **grants)
+        prior = self.retirement_fragment_provenance(org, provenance_digest=provenance_digest, **pins)
+        if prior["status"] != "verified":
+            return prior
+        before = prior["fragments"]
+        if not any(row["role"] == "donor" for row in before):
+            return dict(status="unchanged", reason="no_donor_fragments")
+        if replica_digest != approved_digest:
+            return dict(status="conflict", reason="different_approval")
+        try:
+            supply, target = Path(replica), Path(destination)
+            roots = (self.path.resolve(), supply.resolve())
+            if any(root in target.resolve().parents for root in roots):
+                return dict(status="unavailable", reason="inside_source")
+            if os.path.lexists(target):
+                return dict(status="unavailable", reason="occupied")
+            if (not stat.S_ISDIR(supply.lstat().st_mode) or roots[0] == roots[1]
+                    or roots[0] in roots[1].parents or roots[1] in roots[0].parents):
+                return dict(status="unknown", reason="invalid_replica")
+            manifest = FlowStore(supply / "manifest")._private_bytes()
+            if sha256(manifest).hexdigest() != replica_digest:
+                return dict(status="conflict", reason="different_approval")
+        except FileNotFoundError:
+            return dict(status="partial", reason="missing_replica")
+        except (OSError, ValueError, RuntimeError, TypeError):
+            return dict(status="unknown", reason="invalid_replica")
+
+        after = self._replace_donor_roles(before)
+        doc = dict(schema="jjamtong.retirement-fragments.v1", approvedDigest=approved_digest,
+                   receiptDigest=receipt_digest, fragments=after)
+        raw = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()
+        new_digest = sha256(raw).hexdigest()
+        try:
+            with TemporaryDirectory(dir=target.parent) as folder:
+                stage = Path(folder) / "bundle"
+                stage.mkdir(mode=0o700)
+                for row in before:
+                    name = f"{row['position']}.{row['kind']}"
+                    if row["role"] == "donor":
+                        try:
+                            if (supply / name).samefile(self.path / name):
+                                return dict(status="unknown", reason="invalid_replica")
+                            fragment = FlowStore(supply / name)._private_bytes()
+                            _require(sha256(fragment).hexdigest() == row["sha256"])
+                        except FileNotFoundError:
+                            return dict(status="partial", reason="missing_fragment")
+                        except (OSError, ValueError):
+                            return dict(status="unknown", reason="invalid_fragment")
+                    else:
+                        fragment = FlowStore(self.path / name)._private_bytes()
+                    if not FlowStore(stage / name)._publish(fragment):
+                        raise OSError("occupied stage")
+                for name, data in (("manifest", manifest), ("fragments", raw),
+                                   ("sources", FlowStore(self.path / "sources")._private_bytes()),
+                                   ("previous-fragments", FlowStore(self.path / "fragments")._private_bytes())):
+                    if not FlowStore(stage / name)._publish(data):
+                        raise OSError("occupied metadata")
+                verified = FlowStore(stage).retirement_fragment_history(
+                    org, previous_digest=provenance_digest, provenance_digest=new_digest, **pins)
+                if verified != dict(status="verified", before=before, after=after):
+                    return dict(status="unknown", reason="unverified_replacement")
+                stage.rename(target)
+        except (OSError, ValueError):
+            return dict(status="unavailable", reason="write_error")
+        return dict(status="replaced", digest=approved_digest, receiptDigest=receipt_digest,
+                    previousDigest=provenance_digest, provenanceDigest=new_digest)
 
     def resume_retirement_delta(self, org, trusted, delta, destination, *, base_digest,
                                 current_digest, delta_digest, latest_digest,

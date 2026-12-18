@@ -5238,3 +5238,92 @@ def query_cut_retry_target_team_successors(collection, *, component_teams_page=N
                            observation=page[side]["observation"], successors=rows)
     return dict(origin="synthetic", status=page["status"], investigationAt=investigation_at,
                 componentTeamsSha256=digest(encoded), causation="unknown", recovery="unknown", **sides)
+
+
+@dataclass(frozen=True)
+class RetryDutyShift:
+    """A team's role-specific duty group for an exact observed access, not an individual."""
+    access: RetryComponentAccess
+    role: str
+    team: str
+    group: str
+    source: str
+    valid_from: int
+    valid_until: int
+    known_at: int
+
+
+def query_cut_retry_successor_duty(collection, *, successors_page=None, duty_shifts=None,
+                                   duty_grants=(), duty_coverage="unknown", **context):
+    """Look up a group only after replaying the handover and checking current read grants."""
+    page = query_cut_retry_target_team_successors(collection, **context)
+    if "componentTeamsSha256" not in page:
+        return page
+    encoded = json.dumps(page, sort_keys=True)
+    try:
+        verified = encoded == json.dumps(successors_page, sort_keys=True)
+    except (TypeError, ValueError, RecursionError):
+        verified = False
+    if not verified:
+        return dict(origin="synthetic", **_gap("unverified_successors"))
+
+    digest = _call_evidence_digest
+    accesses = {(digest(a.source), digest(a.reference)): a for a in context["component_accesses"]}
+    roles = ("deployment", "asset")
+    expected = {}
+    for side in ("prior", "following"):
+        for entry in page[side]["successors"]:
+            key = entry["accessSourceSha256"], entry["accessReferenceSha256"]
+            access = accesses[key]
+            for role in roles:
+                handover = entry[role]
+                if handover["status"] != "reported":
+                    continue
+                team = handover["teamSha256"]
+                grant = (access.call.parent.execution, access.asset, access.generation, role, team)
+                if not isinstance(duty_grants, (set, frozenset)) or grant not in duty_grants:
+                    return dict(origin="synthetic", status="restricted")
+                expected[key, role] = team
+
+    at = page["investigationAt"]
+    gap = dict(origin="synthetic", status="partial", reason="duty_gap")
+    if duty_coverage != "complete" or not isinstance(duty_shifts, (list, tuple)) or len(duty_shifts) > 100:
+        return gap
+    active = {}
+    for shift in duty_shifts:
+        if (not isinstance(shift, RetryDutyShift) or shift.role not in roles
+                or not all(isinstance(s, str) and s.strip() for s in (shift.team, shift.group, shift.source))
+                or not all(type(t) is int and t >= 0 for t in (shift.valid_from, shift.valid_until, shift.known_at))
+                or shift.valid_from >= shift.valid_until):
+            return gap
+        if shift.access not in accesses.values():
+            return dict(gap, reason="duty_scope_mismatch")
+        key = digest(shift.access.source), digest(shift.access.reference)
+        if expected.get((key, shift.role)) != digest(shift.team):
+            return dict(gap, reason="duty_scope_mismatch")
+        if shift.valid_from <= at < shift.valid_until:
+            if shift.known_at > at:
+                return dict(gap, reason="late_duty")
+            if (key, shift.role) in active:
+                return dict(origin="synthetic", status="conflict", reason="overlapping_duties")
+            active[key, shift.role] = dict(status="reported", teamSha256=digest(shift.team),
+                                           groupSha256=digest(shift.group), sourceSha256=digest(shift.source),
+                                           validFrom=shift.valid_from, validUntil=shift.valid_until,
+                                           knownAt=shift.known_at)
+    if active.keys() != expected.keys():
+        return gap
+
+    sides = {}
+    for side in ("prior", "following"):
+        duties = []
+        for entry in page[side]["successors"]:
+            key = entry["accessSourceSha256"], entry["accessReferenceSha256"]
+            result = {k: entry[k] for k in ("accessSourceSha256", "accessReferenceSha256",
+                                            "callSourceSha256", "callReferenceSha256")}
+            for role in roles:
+                result[role] = active.get((key, role), dict(status=entry[role]["status"]))
+            duties.append(result)
+        sides[side] = dict(requestReferenceSha256=page[side]["requestReferenceSha256"],
+                           observation=page[side]["observation"], duties=duties)
+    return dict(origin="synthetic", status=page["status"], investigationAt=at,
+                successorsSha256=digest(encoded), causation="unknown", recovery="unknown", **sides)
