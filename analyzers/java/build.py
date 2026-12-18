@@ -19,7 +19,7 @@ def main():
         "-w", "/workspace", IMAGE, "mvn", "-B", "-ntp",
         "-Duser.home=/tmp/maven-method-analysis",
         "-Dmaven.repo.local=/workspace/.local/method-analysis-m2",
-        "-f", "tools/java-call-analysis/pom.xml", "clean", "package",
+        "-f", "analyzers/java/pom.xml", "clean", "package",
     ]
     subprocess.run(command, check=True, timeout=240)
     artifacts = sorted((HERE / "target/dependency").glob("*.jar")) + [HERE / "target/java-call-analysis-0.1.0.jar"]
@@ -32,7 +32,7 @@ def main():
         "artifacts": [{"file": p.name, "sha256": hashlib.sha256(p.read_bytes()).hexdigest()} for p in artifacts],
     }
     (HERE / "target/dependency-sha256.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    print("Built target/java-call-analysis-0.1.0.jar and target/dependency; verification: python3 tools/java-call-analysis/verify.py --java-home <JDK17-or-21>")
+    print("Built target/java-call-analysis-0.1.0.jar and target/dependency; verification: python3 analyzers/java/verify.py --java-home <JDK17-or-21>")
 
 
 if __name__ == "__main__":

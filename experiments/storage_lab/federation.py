@@ -6,7 +6,7 @@ import uuid
 
 from .fixtures import key, record, scope
 from .pipeline import Outbox
-from .run import ROOT, assert_equal, compose, ready
+from .run import DEFAULT_RESULTS, assert_equal, compose, ready
 from .provenance import load_environment, stamped
 
 
@@ -78,7 +78,7 @@ def run():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", type=Path, default=ROOT / "results/storage-lab/federation.json")
+    parser.add_argument("--output", type=Path, default=DEFAULT_RESULTS / "federation.json")
     args = parser.parse_args()
     environment = load_environment(args.output.parent)
     result = stamped(run(), environment)

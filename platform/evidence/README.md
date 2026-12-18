@@ -28,7 +28,7 @@ export JJAMTONG_EVIDENCE_DSN='postgresql://evidence:synthetic-local-only@127.0.0
 docker compose -f tools/evidence_store/compose.yaml down
 ```
 
-`INDEX_JSON`은 [기존 색인 생성 명령](../method_evidence/README.md)에서 받은 파일이다. `analysisRunId`와 `indexSha256`도 그 파일에서 가져온다. `--root`에는 모듈·클래스·이름·JVM descriptor 네 값을 모두 지정한다. descriptor는 인수·반환 타입을 포함한 메서드 식별자다. 이름은 같지만 인수 형식이 다른 메서드(overload)는 자동으로 선택하지 않는다. `-`로 시작하는 이름은 현재 CLI에서 지원하지 않는다.
+`INDEX_JSON`은 [기존 색인 생성 명령](../../tools/method_evidence/README.md)에서 받은 파일이다. `analysisRunId`와 `indexSha256`도 그 파일에서 가져온다. `--root`에는 모듈·클래스·이름·JVM descriptor 네 값을 모두 지정한다. descriptor는 인수·반환 타입을 포함한 메서드 식별자다. 이름은 같지만 인수 형식이 다른 메서드(overload)는 자동으로 선택하지 않는다. `-`로 시작하는 이름은 현재 CLI에서 지원하지 않는다.
 
 Compose는 루프백 주소의 포트 29632에만 연결하며 CPU 1개·메모리 1 GiB로 제한한다. 예제 비밀번호는 합성 로컬 전용이다. `down`은 컨테이너·네트워크를 정리하고 데이터 볼륨을 보존한다. 기존 다른 Compose 프로젝트는 변경하지 않는다. DSN은 연결 정보를 담은 문자열이며 환경 변수로 읽는다. `tools.evidence_store` 하위 명령은 성공하면 JSON을 출력하고, 실패하면 종료 코드가 0이 아니다.
 

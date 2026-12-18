@@ -68,7 +68,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--java21', type=Path, required=True)
     parser.add_argument('--java-new', type=Path, required=True)
-    parser.add_argument('--output', type=Path, default=Path('results/execution-pinning'))
+    parser.add_argument('--output', type=Path, default=Path(__file__).resolve().parents[1] / 'results/execution-pinning')
     args = parser.parse_args()
     print(json.dumps(compare(args.java21.resolve(), args.java_new.resolve(), args.output), indent=2))
 

@@ -14,9 +14,9 @@ The tool emits JVM method descriptors, including return types, and module/class/
 The build uses `maven:3.9.9-eclipse-temurin-21` pinned by its multi-platform SHA-256 digest and an isolated `.local/method-analysis-m2` cache. Docker pulls that exact image when it is not cached, including on a fresh CI runner. It reads published Maven Central binaries and compiles this adapter with `--release 17`.
 
 ```sh
-python3 tools/java-call-analysis/build.py
-python3 tools/java-call-analysis/verify.py --java-home /path/to/jdk17
-python3 tools/java-call-analysis/verify.py --java-home /path/to/jdk21
+python3 analyzers/java/build.py
+python3 analyzers/java/verify.py --java-home /path/to/jdk17
+python3 analyzers/java/verify.py --java-home /path/to/jdk21
 ```
 
 `build.py` compiles the oracles; `verify.py` executes call, Boot archive-boundary, source-location and bounded-publication oracles. Maven's package success alone does not mean the oracle ran. The test compiles a tiny synthetic source/JAR pair, checks private/self calls, distinct overload descriptors, nested reference arrays and bounded generic erasure, both interface implementation candidates in WALA, reflection and native gaps, byte-for-byte deterministic output, actual scope exclusion, and failure on empty results. Temporary oracle inputs are deleted after execution.
@@ -26,7 +26,7 @@ Build products are `target/java-call-analysis-0.1.0.jar`, `target/dependency/*.j
 ## Analyze controlled local inputs
 
 ```sh
-python3 tools/java-call-analysis/analyze.py \
+python3 analyzers/java/analyze.py \
   --java-home /path/to/jdk17 \
   --source-root /path/to/target/src/main/java \
   --artifact /path/to/target/plain.jar \

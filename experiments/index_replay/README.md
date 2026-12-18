@@ -1,7 +1,7 @@
 # 재분석한 색인의 경로와 진단 대조
 
 [이슈 #81](https://github.com/DDINGJOO/JJAM-TONG/issues/81)에서 다룬 정상 선언과 해석 실패가 같은 빌드의 다른 분석 결과에 섞이는지 확인한다.
-[실험 도구](check.py)는 실행 번호로 색인을 찾아 [기존 조회기](../../tools/evidence_store/contracts.py)가 요청한 SHA-256 해시와 일치하는지 확인한다.
+[실험 도구](check.py)는 실행 번호로 색인을 찾아 [기존 조회기](../../platform/evidence/contracts.py)가 요청한 SHA-256 해시와 일치하는지 확인한다.
 분석기별로 모든 메서드에서 출발해 도달할 수 있는 메서드와 호출 후보를 원본에서 다시 구한다. 중복 호출 횟수도 비교한다.
 
 저장소 루트에서 다음 명령으로 [합성 반례](test_check.py)를 실행한다.

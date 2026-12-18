@@ -9,11 +9,13 @@ python3 -m unittest experiments.reconciliation_lab.test_reconciliation -v
 python3 -m experiments.reconciliation_lab.run --repetitions 3
 ```
 
+기본 결과는 `experiments/results/reconciliation-lab/`에 저장한다. 다른 디렉터리를 쓰려면 `--output`으로 지정한다.
+
 이전 합성 실험의 회귀 검증도 함께 실행한다.
 
 ```sh
 python3 -m unittest discover -s experiments/architecture_lab -p 'test_*.py' -v
-python3 -m experiments.architecture_lab.lab --output results/architecture-lab --changes 200
+python3 -m experiments.architecture_lab.lab --output experiments/results/architecture-lab --changes 200
 ```
 
 실제 공개 GitHub 레포의 읽기 smoke를 포함하려면 다음 명령을 사용한다. GET만 수행하며 webhook 등록이나 외부 쓰기는 없다. 토큰은 선택적인 `JJAMTONG_GITHUB_TOKEN` 환경변수로만 읽고 결과에 쓰지 않는다. 비공개 저장소·다른 계정·사내 GitHub는 이번 대상이 아니다.

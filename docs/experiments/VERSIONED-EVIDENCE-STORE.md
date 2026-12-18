@@ -2,7 +2,7 @@
 
 날짜: 2026-11-13. 범위: **첫 로컬 저장·조회 경계 구현과 정확성 시험**.
 
-[ADR 0005](../decisions/0005-local-versioned-evidence-store.md)에 따라 PostgreSQL을 첫 저장 어댑터로 연결했다. 원본 색인을 보관하는 계약과 그래프를 조회하는 계약을 분리했다. [구현·재현 명령](../../tools/evidence_store/README.md), [두 Java 빌드의 재조회 결과](versioned-evidence-store-replay.json), [T25 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44)를 연결한다.
+[ADR 0005](../decisions/0005-local-versioned-evidence-store.md)에 따라 PostgreSQL을 첫 저장 어댑터로 연결했다. 원본 색인을 보관하는 계약과 그래프를 조회하는 계약을 분리했다. [구현·재현 명령](../../platform/evidence/README.md), [두 Java 빌드의 재조회 결과](versioned-evidence-store-replay.json), [T25 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44)를 연결한다.
 
 ## 확인할 문제와 실제 결과
 
@@ -29,7 +29,7 @@ PostgreSQL 17.11, Psycopg 3.2.12, Python 3.9를 사용했다. 전용 Compose 프
 
 재조회 입력은 [기존 Java 메서드 실험](METHOD-OBSERVABILITY-RESULTS.md)의 `method-a1-jdk17`·`method-b1-jdk17` 색인과 이전 빌드의 선택 계측 기록이다. 원본 해시·현재 구현 파일 해시·서버 버전은 공개 JSON에 남겼다. 이번에는 JVM이나 업무 요청을 새로 실행하지 않았다. 합성 단위 시험의 호출 기록을 실제 trace라고 표현하지 않는다.
 
-해당 보존 입력이 있을 때 아래와 같이 재현한다. 일반 저장·조회와 전체 시험은 [도구 README](../../tools/evidence_store/README.md)의 명령을 사용한다.
+해당 보존 입력이 있을 때 아래와 같이 재현한다. 일반 저장·조회와 전체 시험은 [도구 README](../../platform/evidence/README.md)의 명령을 사용한다.
 
 ```sh
 "$PYTHON" -m tools.evidence_store.verify_local \

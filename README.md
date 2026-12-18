@@ -4,23 +4,41 @@
 
 목표는 “배포 이후 왜 느려졌는가?” 같은 질문에 **trace → 실행된 메서드 → 일치하는 빌드·소스 → 배포·인프라 → 관련 자산·보안 이벤트**의 근거를 기계가 조회할 수 있게 제공하는 것이다. 확인한 사실과 분석 가설, 아직 없는 근거를 구분한다.
 
-이 저장소는 **BDD 요구사항·OSS 비교 실험과 첫 라이브러리·연동 도구 구현**을 진행한다. [버전 근거 계약 Java 라이브러리](libraries/evidence-contract-java/README.md)는 빌드 정보의 일치·불일치·누락을 비교한다. [정적 호출 후보·자동 메서드 계측의 로컬 구현](docs/experiments/METHOD-OBSERVABILITY-RESULTS.md)도 검증했으며, 정확한 overload 실행 식별·부분 재분석과 통합 플랫폼 구현은 남아 있다.
+이 저장소는 **BDD 요구사항·OSS 비교 실험과 첫 라이브러리·연동 도구 구현**을 진행한다. [버전 근거 계약 Java 라이브러리](sdk/java/evidence-contract/README.md)는 빌드 정보의 일치·불일치·누락을 비교한다. [정적 호출 후보·자동 메서드 계측의 로컬 구현](docs/experiments/METHOD-OBSERVABILITY-RESULTS.md)도 검증했으며, 정확한 overload 실행 식별·부분 재분석과 통합 플랫폼 구현은 남아 있다.
+
+## 코드를 찾는 방법
+
+고객 프로젝트에는 필요한 Java 라이브러리만 추가한다. 분석기와 수집기, 근거 저장소와 조회 화면은 이 저장소에서 함께 관리한다.
+
+| 위치 | 역할 |
+| --- | --- |
+| [sdk/java](sdk/java/) | 빌드 버전을 비교하고 OpenTelemetry에서 실행 문맥을 읽는 Java 라이브러리 두 개 |
+| [analyzers/java](analyzers/java/) | Java 소스에서 정적 호출 후보를 찾는 분석기 |
+| [collectors](collectors/) | GitHub 변경 동기화와 실행 기록 수집 |
+| [platform/evidence](platform/evidence/) | 버전별 근거 저장과 조회 |
+| [packages/contracts](packages/contracts/) | 인벤토리와 실험이 공유하는 Python 근거 계약 |
+| [apps/web](apps/web/) | 실제 근거를 조회하는 웹 서버의 실행 진입점 |
+| [tools](tools/) | [웹 화면과 조회 로직](tools/evidence_web/README.md), 연동 도구와 기존 명령 |
+| [experiments](experiments/README.md) | 합성 예제, 비교 실험과 로컬 측정 결과 |
+| [tests](tests/) | 여러 모듈을 함께 검증하는 회귀 시험 |
+
+저장소 루트에서 웹 서버는 `python3 -m apps.web --help`로 실행 옵션을 확인한다. 이 명령에는 PostgreSQL 연결 패키지인 psycopg가 필요하다. 기존 `python3 -m tools.evidence_web` 명령도 유지한다. Java 모듈과 Python 수집기·저장소의 이전 경로는 상대 심볼릭 링크이므로 체크아웃할 때 링크를 보존해야 한다. Python에서는 기존 `tools.trace_ingest`, `tools.github_evidence_sync`, `tools.evidence_store` 이름으로 가져온다.
 
 ## 합성 예제로 시작하기
 
 저장소 루트에서 Python 3.9 이상으로 다음 명령을 실행하고 터미널에 표시된 주소를 연다. 별도 패키지나 데이터베이스가 필요 없다.
 
 ```sh
-python3 -m tools.evidence_web.preview
+python3 -m experiments.web_preview
 ```
 
 `build-b`의 **Trace** 탭에서 실행 기록을 선택한 뒤 `build-a`로 바꿔 본다. 같은 실행 기록을 두 빌드와 각각 대조해 [어떤 경우에 메서드 연결을 거부하는지](tools/evidence_web/README.md#합성-예제로-빌드-비교하기) 확인할 수 있다.
 
 ## 구현과 검증 범위
 
-[버전별 메서드 근거 저장 공통부](tools/evidence_store/README.md)는 PostgreSQL에 불변 분석 이력을 보관하고, 그래프 조회를 교체 가능한 계약으로 분리한다. 첫 로컬 구현의 범위와 대안은 [ADR 0005](docs/decisions/0005-local-versioned-evidence-store.md), 실제 시험과 기존 Java 근거의 재조회는 [검증 결과](docs/experiments/VERSIONED-EVIDENCE-STORE.md)에 남긴다.
+[버전별 메서드 근거 저장 공통부](platform/evidence/README.md)는 PostgreSQL에 불변 분석 이력을 보관하고, 그래프 조회를 교체 가능한 계약으로 분리한다. 첫 로컬 구현의 범위와 대안은 [ADR 0005](docs/decisions/0005-local-versioned-evidence-store.md), 실제 시험과 기존 Java 근거의 재조회는 [검증 결과](docs/experiments/VERSIONED-EVIDENCE-STORE.md)에 남긴다.
 
-[GitHub 분석 결과 수집기](tools/github_evidence_sync/README.md)는 별도 Playground의 성공한 Actions 실행에서 정적 분석 결과를 가져와 로컬 DB에 저장한다. 첫 대상은 일반 Java JAR인 `method-fixture`이며, [실제 커밋별 갱신·이력 검증](docs/experiments/GITHUB-EVIDENCE-SYNC.md)과 [ADR 0006](docs/decisions/0006-github-method-evidence-pull.md)에 범위를 남긴다. Spring Boot 서비스 전체 분석·trace 지속 수집·화면 자동 갱신은 아직 연결하지 않았다.
+[GitHub 분석 결과 수집기](collectors/github_evidence_sync/README.md)는 별도 Playground의 성공한 Actions 실행에서 정적 분석 결과를 가져와 로컬 DB에 저장한다. 첫 대상은 일반 Java JAR인 `method-fixture`이며, [실제 커밋별 갱신·이력 검증](docs/experiments/GITHUB-EVIDENCE-SYNC.md)과 [ADR 0006](docs/decisions/0006-github-method-evidence-pull.md)에 범위를 남긴다. Spring Boot 서비스 전체 분석·trace 지속 수집·화면 자동 갱신은 아직 연결하지 않았다.
 
 [실제 Spring Boot 메서드 근거](docs/experiments/BOOT-METHOD-EVIDENCE.md)는 별도 게시판의 실행 JAR 두 빌드를 분석하고, 실제 요청의 Controller·Service·private 메서드 기록을 같은 빌드의 DB 색인과 대조한다. 다른 실제 빌드와 색인 해시는 거부한다. 첫 로컬 연결이며 Boot의 CI 발행·trace 지속 수집은 다음 검증 범위다. [ADR 0007](docs/decisions/0007-local-boot-method-evidence.md)에 입력과 호출 후보의 의미를 남긴다.
 
@@ -42,11 +60,11 @@ python3 -m tools.evidence_web.preview
 
 자동 갱신은 [비교 실험실](experiments/architecture_lab/README.md)에서 세 방식으로 구현해 실행했다. [16개 시나리오의 결과](docs/experiments/RESULTS.md)와 [방법론·아키텍처 비교 계획](docs/experiments/ARCHITECTURE-EXPERIMENTS.md)을 공개한다. 합성 공급원·동일 SQLite의 로컬 실험이며 실제 GitHub·코드 계측·AWS 통합이나 전체 BDD 통과를 뜻하지 않는다.
 
-다음 [원본 재확인 실험](experiments/reconciliation_lab/README.md)은 실제 Git 원본·loopback 웹훅·공개 GitHub REST 읽기와 in-process/one-shot worker를 비교한다. [주기적 확인과 변경 알림의 결합](docs/decisions/0001-reconciliation-baseline.md)을 관계 갱신의 검증 기본안으로 기록했으며, [실행 결과](docs/experiments/HYBRID-RESULTS.md)에서 실측·주입 장애·미실행을 구분한다. 이 갱신 실험의 색인은 파일·blob 관계다. 메서드 근거는 별도 [분석 어댑터](tools/java-call-analysis/README.md)와 [버전별 연결 도구](tools/method_evidence/README.md)로 비교한다.
+다음 [원본 재확인 실험](experiments/reconciliation_lab/README.md)은 실제 Git 원본·loopback 웹훅·공개 GitHub REST 읽기와 in-process/one-shot worker를 비교한다. [주기적 확인과 변경 알림의 결합](docs/decisions/0001-reconciliation-baseline.md)을 관계 갱신의 검증 기본안으로 기록했으며, [실행 결과](docs/experiments/HYBRID-RESULTS.md)에서 실측·주입 장애·미실행을 구분한다. 이 갱신 실험의 색인은 파일·blob 관계다. 메서드 근거는 별도 [분석 어댑터](analyzers/java/README.md)와 [버전별 연결 도구](tools/method_evidence/README.md)로 비교한다.
 
 ```sh
 python3 -m unittest discover -s experiments/architecture_lab -p 'test_*.py' -v
-python3 -m experiments.architecture_lab.lab --output results/architecture-lab --changes 200
+python3 -m experiments.architecture_lab.lab --output experiments/results/architecture-lab --changes 200
 python3 -m unittest experiments.reconciliation_lab.test_reconciliation -v
 python3 -m experiments.reconciliation_lab.run --repetitions 3
 ```

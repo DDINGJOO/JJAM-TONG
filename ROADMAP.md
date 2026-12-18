@@ -2,6 +2,8 @@
 
 현재는 **BDD·토론·검증 계획과 제한된 비교 실험** 단계다. 제품 아키텍처·파이프라인은 확정하지 않았다. 명세·비교 실험과 실제 기능 지원의 완료를 구분한다.
 
+상용화 검증에서는 [제품과 실험의 분리](https://github.com/DDINGJOO/JJAM-TONG/issues/326)에 이어 외부 프로젝트에서 Java 라이브러리의 버전을 선택하고 설치해 첫 근거를 조회하는 흐름을 우선한다. 설치 재현과 버전 호환성을 확인하고, 웹에 남아 있는 수집·자산·보안 처리 코드는 각 기능의 회귀 시험을 갖춘 뒤 순차적으로 옮긴다. [실험 실행과 결과 보관](experiments/README.md)은 별도로 관리한다.
+
 프로젝트 홈: [#1 JJAM-TONG Platform — 에이전트 분석과 SRE를 위한 근거 기반](https://github.com/DDINGJOO/JJAM-TONG/issues/1). 처음 검토할 초안: [#4 메서드 관계 BDD 초안 검토와 미결정 정리](https://github.com/DDINGJOO/JJAM-TONG/issues/4).
 
 [시나리오 인덱스](docs/requirements/README.md) · [프로젝트 정의](docs/PROJECT.md) · [설계 토론](docs/DISCUSSIONS.md) · [작업 규칙](CONTRIBUTING.md)

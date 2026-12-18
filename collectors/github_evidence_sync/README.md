@@ -6,7 +6,7 @@
 
 ## 로컬에서 가져온다
 
-[저장 도구의 가상 환경·DB 초기화](../evidence_store/README.md#로컬에서-실행한다)를 먼저 수행한다. Python 3.9 이상과 기존 Psycopg 3.2.12를 재사용하며 새 의존성은 없다. 저장소 루트에서 실행한다.
+[저장 도구의 가상 환경·DB 초기화](../../platform/evidence/README.md#로컬에서-실행한다)를 먼저 수행한다. Python 3.9 이상과 기존 Psycopg 3.2.12를 재사용하며 새 의존성은 없다. 저장소 루트에서 실행한다.
 
 ```sh
 export PYTHON=.local/evidence-store-venv/bin/python
@@ -45,7 +45,7 @@ export JJAMTONG_EVIDENCE_DSN='postgresql://evidence:synthetic-local-only@127.0.0
   --depth 4 --nodes 200 --edges 500
 ```
 
-`ANALYSIS_RUN_ID`와 `INDEX_SHA256`은 선택한 영수증의 분석 ID·색인 해시다. `GITHUB_RUN_ID`와 분석 ID는 다르다. 분석 ID는 `gh-저장소숫자ID-실행ID-회차` 형식이다. 이전·새 분석을 각각 지정해야 하며 최신 브랜치로 자동 대체하지 않는다. 정적 후보·미해결·부분 결과의 의미는 [저장·조회 계약](../evidence_store/README.md#그래프-결과를-읽는다)을 따른다.
+`ANALYSIS_RUN_ID`와 `INDEX_SHA256`은 선택한 영수증의 분석 ID·색인 해시다. `GITHUB_RUN_ID`와 분석 ID는 다르다. 분석 ID는 `gh-저장소숫자ID-실행ID-회차` 형식이다. 이전·새 분석을 각각 지정해야 하며 최신 브랜치로 자동 대체하지 않는다. 정적 후보·미해결·부분 결과의 의미는 [저장·조회 계약](../../platform/evidence/README.md#그래프-결과를-읽는다)을 따른다.
 
 ## 중단과 보관 기한을 다룬다
 
@@ -53,7 +53,7 @@ export JJAMTONG_EVIDENCE_DSN='postgresql://evidence:synthetic-local-only@127.0.0
 
 ## 특정 Actions 실행의 Gradle Java 소스를 가져온다
 
-소유자 CI에서 [Gradle 소스 명세를 생성](../build_inventory/README.md#소유자-gradle-실행에서-java-소스-명세-생성-208)하고, `source-evidence.json`과 `manifest.json`을 `jjamtong-gradle-source-{runId}-{runAttempt}` 아티팩트 하나에 넣는다. Gradle 명세의 `model.repository`는 `https://github.com/{owner}/{repo}`, `model.revision`은 해당 실행의 커밋, `model.build`는 `gh-{runId}-{runAttempt}`로 지정한다.
+소유자 CI에서 [Gradle 소스 명세를 생성](../../tools/build_inventory/README.md#소유자-gradle-실행에서-java-소스-명세-생성-208)하고, `source-evidence.json`과 `manifest.json`을 `jjamtong-gradle-source-{runId}-{runAttempt}` 아티팩트 하나에 넣는다. Gradle 명세의 `model.repository`는 `https://github.com/{owner}/{repo}`, `model.revision`은 해당 실행의 커밋, `model.build`는 `gh-{runId}-{runAttempt}`로 지정한다.
 
 `manifest.json`에는 `schema` (`jjamtong.github-gradle-source-evidence.v1`), `repository` (`owner/repo`), `repositoryId` (숫자), `workflow` (`.github/workflows/`부터의 경로), `revision`, `runId`, `runAttempt`, `evidenceSha256`을 담는다. `runId`와 `runAttempt`는 JSON 문자열이다. `evidenceSha256`에는 업로드할 `source-evidence.json` 원본 바이트의 SHA-256을 소문자 16진수로 적는다.
 

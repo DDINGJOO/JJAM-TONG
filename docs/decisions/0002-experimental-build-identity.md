@@ -2,7 +2,7 @@
 
 날짜: 2026-11-12. 상태: **외부 의존성 없는 Java 실험 계약 채택 / 제품 규격·분석기·계측 방식 미결**.
 
-연결: [T25 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44), [버전 BDD 초안](../../specs/features/02-version-identity.feature), [라이브러리와 실행 방법](../../libraries/evidence-contract-java/README.md).
+연결: [T25 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44), [버전 BDD 초안](../../specs/features/02-version-identity.feature), [라이브러리와 실행 방법](../../sdk/java/evidence-contract/README.md).
 
 ## 문제와 결정 기준
 

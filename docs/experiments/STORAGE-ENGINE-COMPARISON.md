@@ -64,7 +64,7 @@
 
 두 tenant `alpha`·`beta`, 같은 commit의 `build-A`·`build-B`, 서로 다른 artifact 해시를 사용했다. 분석 식별자에는 분석기·설정·스키마 버전을 담고, 일부 메서드만 포함하는 다른 분석 설정도 별도로 넣었다. repository·module·build·artifact·analysis를 각 근거에 남긴다. commit과 해시는 합성 식별자이며 실제 Git/JAR에서 추출한 값이 아니다.
 
-repository와 module은 각각 하나이며, build ID가 artifact를 고유하게 가리키는 입력이다. 여러 저장소·모듈에서 같은 build 이름을 재사용하거나 같은 build 이름에 다른 artifact를 넣는 입력 검증까지 시험한 것은 아니다. 실제 입력의 식별 계약은 기존 [버전 근거 라이브러리](../../libraries/evidence-contract-java/README.md)와 연결해 확장한다.
+repository와 module은 각각 하나이며, build ID가 artifact를 고유하게 가리키는 입력이다. 여러 저장소·모듈에서 같은 build 이름을 재사용하거나 같은 build 이름에 다른 artifact를 넣는 입력 검증까지 시험한 것은 아니다. 실제 입력의 식별 계약은 기존 [버전 근거 라이브러리](../../sdk/java/evidence-contract/README.md)와 연결해 확장한다.
 
 | 입력 | 작은 규모 | 큰 규모 |
 | --- | --- | --- |

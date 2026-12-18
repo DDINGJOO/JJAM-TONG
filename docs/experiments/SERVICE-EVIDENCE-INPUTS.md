@@ -26,7 +26,7 @@ SBOM은 Trace를 선택해도 빌드의 구성 목록이다. 패키지 포함은
 기존 로컬 PostgreSQL 시험 환경을 명시적으로 사용해 관련 시험 **119건을 통과했다. 생략된 시험은 없다.**
 Python 3.9.6과 Node.js 26.3.1을 사용했다. JavaScript 구문 검사와 변경 Python 파일의 구문 검사도 통과했다.
 아래 명령의 `envrun.py`는 해당 로컬 환경의 실행 보조 파일이며 저장소의 공용 실행 도구가 아니다.
-다른 환경에서는 [Trace 저장 시험 안내](../../tools/trace_ingest/README.md)에 따라 로컬 시험 DB를 설정한다.
+다른 환경에서는 [Trace 저장 시험 안내](../../collectors/trace_ingest/README.md)에 따라 로컬 시험 DB를 설정한다.
 
 ```sh
 python3 .local/api-trace-link/envrun.py .local/storage-lab/venv/bin/python -m unittest \

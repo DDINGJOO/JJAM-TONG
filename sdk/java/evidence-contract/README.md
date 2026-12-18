@@ -7,10 +7,10 @@
 Python 3와 JDK 17 이상이 필요하다. `JDK_HOME`은 사용할 JDK의 설치 경로로 지정한다. 저장소 루트에서 실행한다.
 
 ```sh
-python3 libraries/evidence-contract-java/build.py --java-home "$JDK_HOME"
+python3 sdk/java/evidence-contract/build.py --java-home "$JDK_HOME"
 ```
 
-저장소 기준으로 `libraries/evidence-contract-java/build/evidence-contract.jar`와 같은 디렉터리의 `verification.json`이 생긴다. 컴파일은 `--release 17 -Xlint:all -Werror`를 사용한다. 테스트도 생성한 JAR에 의존해 별도로 컴파일하고 실행한다. Maven·Gradle이나 외부 패키지를 설치하지 않는다. JAR 생성 시각 때문에 반복 빌드의 바이트가 같다는 보장은 없다.
+저장소 기준으로 `sdk/java/evidence-contract/build/evidence-contract.jar`와 같은 디렉터리의 `verification.json`이 생긴다. 컴파일은 `--release 17 -Xlint:all -Werror`를 사용한다. 테스트도 생성한 JAR에 의존해 별도로 컴파일하고 실행한다. Maven·Gradle이나 외부 패키지를 설치하지 않는다. JAR 생성 시각 때문에 반복 빌드의 바이트가 같다는 보장은 없다.
 
 ## 제공하는 계약
 
@@ -49,8 +49,8 @@ var result = EvidenceLinker.compare(Optional.empty(), Optional.of(build));
 
 ## 검증 근거와 적용 경계
 
-JDK 17·21에서 각각 23개 계약 검증을 통과했다. JDK 17로 만든 JAR을 별도 소비자 코드에서 JDK 21로 컴파일·실행한 검증도 통과했다. [실행 기록](../../docs/experiments/library-contract-results.json)과 [ADR 0002](../../docs/decisions/0002-experimental-build-identity.md)에 조건을 남긴다. 이는 기존 47개 Draft BDD의 실행 완료를 뜻하지 않는다.
+JDK 17·21에서 각각 23개 계약 검증을 통과했다. JDK 17로 만든 JAR을 별도 소비자 코드에서 JDK 21로 컴파일·실행한 검증도 통과했다. [실행 기록](../../../docs/experiments/library-contract-results.json)과 [ADR 0002](../../../docs/decisions/0002-experimental-build-identity.md)에 조건을 남긴다. 이는 기존 47개 Draft BDD의 실행 완료를 뜻하지 않는다.
 
 최종 앱 JAR을 만든 뒤 외부 파일에 식별 정보를 남기는 방식을 적용한다. 이 외부 파일을 sidecar manifest라 부른다. 앱 내부에 최종 앱 JAR 전체의 해시를 넣으면 파일 자체가 바뀌므로, 전체 해시를 그 파일 안에 다시 넣지 않는다. 앱 시작 시 실제 파일과 sidecar의 해시를 대조하는 것은 대상 프로젝트의 연동 책임이다. 해시를 계산하는 동안 파일이 바뀌지 않아야 한다.
 
-별도 MSA 대상에 JAR을 적용한 [로컬 검증 결과](../../docs/experiments/LOCAL-MSA-TARGET.md)를 남겼다. 후속 [자동 메서드 분석·OTel 실행 연결](../../docs/experiments/METHOD-OBSERVABILITY-RESULTS.md)은 별도 도구에서 비교하며 [T25 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44)로 관리한다. 이 계약 JAR 자체에는 분석기·계측 agent를 포함하지 않는다.
+별도 MSA 대상에 JAR을 적용한 [로컬 검증 결과](../../../docs/experiments/LOCAL-MSA-TARGET.md)를 남겼다. 후속 [자동 메서드 분석·OTel 실행 연결](../../../docs/experiments/METHOD-OBSERVABILITY-RESULTS.md)은 별도 도구에서 비교하며 [T25 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44)로 관리한다. 이 계약 JAR 자체에는 분석기·계측 agent를 포함하지 않는다.

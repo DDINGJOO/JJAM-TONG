@@ -214,7 +214,7 @@ def compare_mode(mode, base, expected_revision):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--expected-target-revision', required=True)
-    parser.add_argument('--output', type=Path, default=Path('results/execution-comparison.json'))
+    parser.add_argument('--output', type=Path, default=Path(__file__).resolve().parents[1] / 'results/execution-comparison.json')
     args = parser.parse_args()
     runs = []
     for mode, port in MODES.items():

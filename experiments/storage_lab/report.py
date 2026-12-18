@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
-from .run import ROOT
+from .run import DEFAULT_RESULTS, ROOT
 from .fixtures import dataset, fingerprint
 from .provenance import load_environment
 
@@ -72,7 +72,7 @@ def validate(environment, engines, federation):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--input", type=Path, default=ROOT / "results/storage-lab")
+    parser.add_argument("--input", type=Path, default=DEFAULT_RESULTS)
     parser.add_argument("--output", type=Path, default=ROOT / "docs/experiments/storage-engine-run.json")
     args = parser.parse_args()
     environment = load_environment(args.input)

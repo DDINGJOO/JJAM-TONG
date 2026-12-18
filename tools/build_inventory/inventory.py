@@ -15,6 +15,8 @@ from pathlib import PurePosixPath
 import stat
 from typing import Any
 
+from packages.contracts.evidence import import_v1, require_exact_bridge
+
 
 MANIFEST_SCHEMA = "jjamtong.build-manifest.v1"
 SNAPSHOT_SCHEMA = "jjamtong.build-snapshot.v1"
@@ -476,6 +478,5 @@ def link_analysis(snapshot: Snapshot, index: dict[str, Any], module_id: str, art
     expected = {"repository": snapshot.repository, "revision": snapshot.revision,
                 "build": snapshot.build, "module": module_id,
                 "artifactSha256": selected[0]["sha256"]}
-    from experiments.evidence_model_lab.model import import_v1, require_exact_bridge
     bridge = import_v1(index, snapshot.tenant)
     return require_exact_bridge(bridge, expected, index_sha256, config_sha256)

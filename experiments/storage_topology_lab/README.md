@@ -15,6 +15,8 @@ python3 -m venv .local/storage-lab/venv
 .local/storage-lab/venv/bin/python -m experiments.storage_topology_lab.run validate
 ```
 
+`run`은 기본적으로 `experiments/results/storage-topology-lab/run.json`에 결과를 쓰고 `validate`는 같은 파일을 읽는다. 다른 파일을 쓰려면 두 명령에 같은 `--output` 경로를 지정한다.
+
 Docker가 필요하다. 기존 Compose 파일을 `jjamtong-topology-lab`이라는 별도 프로젝트로 실행하고 한 번에 DB를 최대 두 개만 띄운다. 기존 실험과 같은 loopback 포트를 사용하므로 두 실험을 동시에 실행하지 않는다. 해당 포트를 쓰는 다른 서비스가 있으면 실행을 중단하고 포트를 조정한다. 실행 종료 시 이 프로젝트의 컨테이너·네트워크를 제거하고 전용 볼륨은 보존한다. 기존 MSA·관측 도구·Kubernetes 서비스는 관리하지 않는다.
 
 ## 무엇을 비교하는가

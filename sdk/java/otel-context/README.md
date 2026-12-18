@@ -17,10 +17,10 @@ The adapter never creates spans, initializes an SDK, exports data, reads baggage
 No Maven, Gradle, network fetch, SDK, or exporter is needed. Build the reused contract first, then supply the API/context JAR paths explicitly, plus their cached API runtime dependency:
 
 ```sh
-python3 libraries/evidence-contract-java/build.py --java-home "$JDK17_HOME"
-python3 libraries/otel-context-java/build.py \
+python3 sdk/java/evidence-contract/build.py --java-home "$JDK17_HOME"
+python3 sdk/java/otel-context/build.py \
   --java-home "$JDK17_HOME" --java21-home "$JDK21_HOME" \
-  --evidence-contract libraries/evidence-contract-java/build/evidence-contract.jar \
+  --evidence-contract sdk/java/evidence-contract/build/evidence-contract.jar \
   --otel-api /path/to/opentelemetry-api-1.66.0.jar \
   --otel-context /path/to/opentelemetry-context-1.66.0.jar \
   --otel-common /path/to/opentelemetry-common-1.66.0.jar
