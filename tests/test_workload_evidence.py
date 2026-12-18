@@ -54,3 +54,27 @@ class WorkloadTest(unittest.TestCase):
             self.assertEqual("partial", self.lookup(replace(self.link, **{field: value}))["status"])
         with self.assertRaises(ValueError):
             self.lookup(at=True)
+
+    def test_grants_distinguish_restricted_unknown_and_partial(self):
+        other = replace(self.run, deployment="previous")
+        hidden = replace(self.link, execution=other, valid_until=0)
+
+        def lookup(*links, grants):
+            return query_workload(links, self.run, valid_at=5, known_at=6,
+                                  execution_grants=grants)
+
+        self.assertEqual(dict(status="restricted", reason="execution_scope", evidence=[]),
+                         lookup(self.link, grants=[]))
+        self.assertEqual(dict(status="unknown", reason="no_link", evidence=[]),
+                         lookup(hidden, grants=[self.run]))
+        self.assertEqual(dict(status="match", reason=None, evidence=[self.link]),
+                         lookup(hidden, self.link, grants=[self.run]))
+        self.assertEqual(dict(status="partial", reason="incomplete_link", evidence=[self.link]),
+                         lookup(hidden, self.link, grants=[self.run, other]))
+
+    def test_web_and_domain_share_the_same_execution_contract(self):
+        from packages import workload
+
+        self.assertIs(Execution, workload.Execution)
+        self.assertIs(Link, workload.Link)
+        self.assertIs(query_workload, workload.query_workload)

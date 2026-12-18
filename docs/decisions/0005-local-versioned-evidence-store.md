@@ -2,7 +2,7 @@
 
 날짜: 2026-11-13. 상태: **첫 로컬 공통부에 PostgreSQL 적용 / 전체 플랫폼 스택은 미결**.
 
-연결: [T25 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44), [T24 #43](https://github.com/DDINGJOO/JJAM-TONG/issues/43), [구현과 명령](../../platform/evidence/README.md), [실제 검증](../experiments/VERSIONED-EVIDENCE-STORE.md).
+연결: [T25 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44), [T24 #43](https://github.com/DDINGJOO/JJAM-TONG/issues/43), [구현과 명령](../../jjamtong/platform/evidence/README.md), [실제 검증](../experiments/VERSIONED-EVIDENCE-STORE.md).
 
 ## 문제와 선택
 

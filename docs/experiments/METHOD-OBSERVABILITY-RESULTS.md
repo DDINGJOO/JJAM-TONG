@@ -57,7 +57,7 @@ C11의 전체 재분석 전환은 안전한 후퇴 경로다. **실제 증분 �
 
 ## 연결·수집에서 지킨 경계
 
-[근거 연결 CLI](../../tools/method_evidence/README.md)는 최종 JAR·유효 소스·manifest를 대조한 색인을 생성한다. 조회 시 분석 실행 ID와 계측 설정 해시를 명시해야 한다. 빌드 다섯 필드가 다르면 불일치, 정보가 없으면 미해결이다. 같은 이름의 overload를 임의로 고르지 않는다. 정적 후보와 실제 span 부모 관계는 별도 근거다.
+[근거 연결 CLI](../../jjamtong/tools/method_evidence/README.md)는 최종 JAR·유효 소스·manifest를 대조한 색인을 생성한다. 조회 시 분석 실행 ID와 계측 설정 해시를 명시해야 한다. 빌드 다섯 필드가 다르면 불일치, 정보가 없으면 미해결이다. 같은 이름의 overload를 임의로 고르지 않는다. 정적 후보와 실제 span 부모 관계는 별도 근거다.
 
 OTel의 `logging-otlp` exporter가 남긴 JSON에서 허용 항목만 읽는다. 수집 뒤의 도구는 SQL·URL·인수·반환 본문·예외 본문을 버린다. 원시 로그와 실제 명령의 로컬 경로는 무시 디렉터리에 두며 공개하지 않는다. 여기서 OTel resource는 호출자가 넣은 정보이므로 원격 실행의 출처 인증으로 표현하지 않는다.
 
@@ -93,7 +93,7 @@ python3 "$TARGET_ROOT/scripts/build_method_fixture.py" --java-home "$JDK_17" --v
 python3 "$TARGET_ROOT/scripts/build_method_fixture.py" --java-home "$JDK_17" --variant B --build-id method-b1 --smoke
 ```
 
-각 빌드의 `sources`, `method-fixture.jar`, `identity.json`을 [정적 분석 CLI](../../analyzers/java/README.md)에 넣고 결과를 [색인 CLI](../../tools/method_evidence/README.md)에 넣는다. A1/B1은 JDK 17·21별 색인을 만들고 A2와 A1의 실제 제외 설정도 별도로 만든다. 이번 실행 ID는 결과 JSON의 `indexes`에 있다.
+각 빌드의 `sources`, `method-fixture.jar`, `identity.json`을 [정적 분석 CLI](../../jjamtong/analyzers/java/README.md)에 넣고 결과를 [색인 CLI](../../jjamtong/tools/method_evidence/README.md)에 넣는다. A1/B1은 JDK 17·21별 색인을 만들고 A2와 A1의 실제 제외 설정도 별도로 만든다. 이번 실행 ID는 결과 JSON의 `indexes`에 있다.
 
 ```sh
 python3 experiments/method_observability.py \
@@ -142,6 +142,6 @@ python3 experiments/method_history.py \
 
 ## 공식 근거와 남은 작업
 
-선택 계측의 이름 매칭과 descriptor 부재는 [고정 메서드 계측 코드](https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/d9045e02e0711837d54f0fd058cd55f77742506d/instrumentation/methods/javaagent/src/main/java/io/opentelemetry/javaagent/instrumentation/methods/MethodInstrumentation.java), [code 속성 추출](https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/d9045e02e0711837d54f0fd058cd55f77742506d/instrumentation-api-incubator/src/main/java/io/opentelemetry/instrumentation/api/incubator/semconv/code/CodeAttributesExtractor.java)과 대조했다. JSON 형식은 agent에 포함된 SDK 1.67.0의 [logging exporter](https://github.com/open-telemetry/opentelemetry-java/blob/b4b3a1b354425c3f1411173c0e48cb24a1cba224/exporters/logging-otlp/src/main/java/io/opentelemetry/exporter/logging/otlp/OtlpJsonLoggingSpanExporter.java), SQL 설정은 [JDBC metadata](https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/d9045e02e0711837d54f0fd058cd55f77742506d/instrumentation/jdbc/metadata.yaml)에 근거한다. 분석기 공식 API·라이선스는 [어댑터 원문 목록](../../analyzers/java/dependency-provenance.json)에 있다.
+선택 계측의 이름 매칭과 descriptor 부재는 [고정 메서드 계측 코드](https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/d9045e02e0711837d54f0fd058cd55f77742506d/instrumentation/methods/javaagent/src/main/java/io/opentelemetry/javaagent/instrumentation/methods/MethodInstrumentation.java), [code 속성 추출](https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/d9045e02e0711837d54f0fd058cd55f77742506d/instrumentation-api-incubator/src/main/java/io/opentelemetry/instrumentation/api/incubator/semconv/code/CodeAttributesExtractor.java)과 대조했다. JSON 형식은 agent에 포함된 SDK 1.67.0의 [logging exporter](https://github.com/open-telemetry/opentelemetry-java/blob/b4b3a1b354425c3f1411173c0e48cb24a1cba224/exporters/logging-otlp/src/main/java/io/opentelemetry/exporter/logging/otlp/OtlpJsonLoggingSpanExporter.java), SQL 설정은 [JDBC metadata](https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/d9045e02e0711837d54f0fd058cd55f77742506d/instrumentation/jdbc/metadata.yaml)에 근거한다. 분석기 공식 API·라이선스는 [어댑터 원문 목록](../../jjamtong/analyzers/java/dependency-provenance.json)에 있다.
 
 정확한 overload 계측, 실제 부분 영향 범위와 전체 결과 비교, exporter 장애·버전별 이벤트 문맥, 다른 업무 부하·운영 환경의 비용 입력을 다음 검증으로 남긴다. 자동 등록·지속 갱신 서비스, 권한·보존 서버, Kubernetes·AWS·CMDB·SIEM의 구현 완료를 뜻하지 않는다. 모두 플랫폼 구현 대상이며 이 실험은 그 근거 연결의 첫 구현이다.

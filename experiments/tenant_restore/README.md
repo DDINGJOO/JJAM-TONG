@@ -11,7 +11,7 @@ python3 -B -m unittest experiments.tenant_restore.test_probe
 python3 -B -m experiments.tenant_restore.probe "$FIRST_INDEX" "$SECOND_INDEX"
 ```
 
-[실험기](probe.py)는 [일회용 실험 환경](../workspace_checks/lab.py)에서 [조회 역할 관리 함수](../../platform/evidence/tenant_reader.py)로 권한을 설정한다. 백업에는 클러스터 전체의 역할 정의나 비밀번호를 내보내지 않는다. 원본 컨테이너를 정리한 뒤 새 컨테이너 안에 빈 데이터베이스를 만든다.
+[실험기](probe.py)는 [일회용 실험 환경](../workspace_checks/lab.py)에서 [조회 역할 관리 함수](../../jjamtong/platform/evidence/tenant_reader.py)로 권한을 설정한다. 백업에는 클러스터 전체의 역할 정의나 비밀번호를 내보내지 않는다. 원본 컨테이너를 정리한 뒤 새 컨테이너 안에 빈 데이터베이스를 만든다.
 
 ## 판정과 한계
 

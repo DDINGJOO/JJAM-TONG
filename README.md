@@ -4,25 +4,29 @@
 
 목표는 “배포 이후 왜 느려졌는가?” 같은 질문에 **trace → 실행된 메서드 → 일치하는 빌드·소스 → 배포·인프라 → 관련 자산·보안 이벤트**의 근거를 기계가 조회할 수 있게 제공하는 것이다. 확인한 사실과 분석 가설, 아직 없는 근거를 구분한다.
 
-이 저장소는 **BDD 요구사항·OSS 비교 실험과 첫 라이브러리·연동 도구 구현**을 진행한다. [버전 근거 계약 Java 라이브러리](sdk/java/evidence-contract/README.md)는 빌드 정보의 일치·불일치·누락을 비교한다. [정적 호출 후보·자동 메서드 계측의 로컬 구현](docs/experiments/METHOD-OBSERVABILITY-RESULTS.md)도 검증했으며, 정확한 overload 실행 식별·부분 재분석과 통합 플랫폼 구현은 남아 있다.
+이 저장소는 **BDD 요구사항·OSS 비교 실험과 첫 라이브러리·연동 도구 구현**을 진행한다. [버전 근거 계약 Java 라이브러리](jjamtong/sdk/java/evidence-contract/README.md)는 빌드 정보의 일치·불일치·누락을 비교한다. [정적 호출 후보·자동 메서드 계측의 로컬 구현](docs/experiments/METHOD-OBSERVABILITY-RESULTS.md)도 검증했으며, 정확한 overload 실행 식별·부분 재분석과 통합 플랫폼 구현은 남아 있다.
 
 ## 코드를 찾는 방법
+
+제품 코드는 [jjamtong/](jjamtong/) 아래에서 개발한다. 설계와 검증 기록은 [docs/](docs/), 합성 예제와 비교 실험은 [experiments/](experiments/), 통합 시험은 [tests/](tests/)에서 관리한다.
 
 고객 프로젝트에는 필요한 Java 라이브러리만 추가한다. 분석기와 수집기, 근거 저장소와 조회 화면은 이 저장소에서 함께 관리한다.
 
 | 위치 | 역할 |
 | --- | --- |
-| [sdk/java](sdk/java/) | 빌드 버전을 비교하고 OpenTelemetry에서 실행 문맥을 읽는 Java 라이브러리 두 개 |
-| [analyzers/java](analyzers/java/) | Java 소스에서 정적 호출 후보를 찾는 분석기 |
-| [collectors](collectors/) | GitHub 변경 동기화와 실행 기록 수집 |
-| [platform/evidence](platform/evidence/) | 버전별 근거 저장과 조회 |
-| [packages/contracts](packages/contracts/) | 인벤토리와 실험이 공유하는 Python 근거 계약 |
-| [apps/web](apps/web/) | 실제 근거를 조회하는 웹 서버의 실행 진입점 |
-| [tools](tools/) | [웹 화면과 조회 로직](tools/evidence_web/README.md), 연동 도구와 기존 명령 |
+| [jjamtong/sdk/java](jjamtong/sdk/java/) | 빌드 버전을 비교하고 OpenTelemetry에서 실행 문맥을 읽는 Java 라이브러리 두 개 |
+| [jjamtong/analyzers/java](jjamtong/analyzers/java/) | Java 소스에서 정적 호출 후보를 찾는 분석기 |
+| [jjamtong/collectors](jjamtong/collectors/) | GitHub 변경 동기화와 실행 기록 수집 |
+| [jjamtong/platform/evidence](jjamtong/platform/evidence/) | 버전별 근거 저장과 조회 |
+| [jjamtong/packages/contracts](jjamtong/packages/contracts/) | 인벤토리와 실험이 공유하는 Python 근거 계약 |
+| [jjamtong/apps/web](jjamtong/apps/web/) | 실제 근거를 조회하는 웹 서버의 실행 진입점 |
+| [jjamtong/tools](jjamtong/tools/) | [웹 화면과 조회 로직](jjamtong/tools/evidence_web/README.md), 연동 도구와 기존 명령 |
 | [experiments](experiments/README.md) | 합성 예제, 비교 실험과 로컬 측정 결과 |
 | [tests](tests/) | 여러 모듈을 함께 검증하는 회귀 시험 |
 
-저장소 루트에서 웹 서버는 `python3 -m apps.web --help`로 실행 옵션을 확인한다. 이 명령에는 PostgreSQL 연결 패키지인 psycopg가 필요하다. 기존 `python3 -m tools.evidence_web` 명령도 유지한다. Java 모듈과 Python 수집기·저장소의 이전 경로는 상대 심볼릭 링크이므로 체크아웃할 때 링크를 보존해야 한다. Python에서는 기존 `tools.trace_ingest`, `tools.github_evidence_sync`, `tools.evidence_store` 이름으로 가져온다.
+루트의 `tools/`에는 개발 자동화와 기존 명령을 위한 링크를 둔다. `libraries/`, `apps`, `packages`도 기존 경로와 호환되도록 연결한다. 같은 코드를 두 곳에 복사하지 않는다.
+
+저장소 루트 또는 `jjamtong/`에서 웹 서버는 `python3 -m apps.web --help`로 실행 옵션을 확인한다. 이 명령에는 PostgreSQL 연결 패키지인 psycopg가 필요하다. 기존 `python3 -m tools.evidence_web` 명령도 유지한다. Java 모듈과 Python 수집기·저장소의 이전 경로는 상대 심볼릭 링크이므로 체크아웃할 때 링크를 보존해야 한다. Python에서는 기존 `tools.trace_ingest`, `tools.github_evidence_sync`, `tools.evidence_store` 이름으로 가져온다.
 
 ## 합성 예제로 시작하기
 
@@ -32,19 +36,19 @@
 python3 -m experiments.web_preview
 ```
 
-`build-b`의 **Trace** 탭에서 실행 기록을 선택한 뒤 `build-a`로 바꿔 본다. 같은 실행 기록을 두 빌드와 각각 대조해 [어떤 경우에 메서드 연결을 거부하는지](tools/evidence_web/README.md#합성-예제로-빌드-비교하기) 확인할 수 있다.
+`build-b`의 **Trace** 탭에서 실행 기록을 선택한 뒤 `build-a`로 바꿔 본다. 같은 실행 기록을 두 빌드와 각각 대조해 [어떤 경우에 메서드 연결을 거부하는지](jjamtong/tools/evidence_web/README.md#합성-예제로-빌드-비교하기) 확인할 수 있다.
 
 ## 구현과 검증 범위
 
-[버전별 메서드 근거 저장 공통부](platform/evidence/README.md)는 PostgreSQL에 불변 분석 이력을 보관하고, 그래프 조회를 교체 가능한 계약으로 분리한다. 첫 로컬 구현의 범위와 대안은 [ADR 0005](docs/decisions/0005-local-versioned-evidence-store.md), 실제 시험과 기존 Java 근거의 재조회는 [검증 결과](docs/experiments/VERSIONED-EVIDENCE-STORE.md)에 남긴다.
+[버전별 메서드 근거 저장 공통부](jjamtong/platform/evidence/README.md)는 PostgreSQL에 불변 분석 이력을 보관하고, 그래프 조회를 교체 가능한 계약으로 분리한다. 첫 로컬 구현의 범위와 대안은 [ADR 0005](docs/decisions/0005-local-versioned-evidence-store.md), 실제 시험과 기존 Java 근거의 재조회는 [검증 결과](docs/experiments/VERSIONED-EVIDENCE-STORE.md)에 남긴다.
 
-[GitHub 분석 결과 수집기](collectors/github_evidence_sync/README.md)는 별도 Playground의 성공한 Actions 실행에서 정적 분석 결과를 가져와 로컬 DB에 저장한다. 첫 대상은 일반 Java JAR인 `method-fixture`이며, [실제 커밋별 갱신·이력 검증](docs/experiments/GITHUB-EVIDENCE-SYNC.md)과 [ADR 0006](docs/decisions/0006-github-method-evidence-pull.md)에 범위를 남긴다. Spring Boot 서비스 전체 분석·trace 지속 수집·화면 자동 갱신은 아직 연결하지 않았다.
+[GitHub 분석 결과 수집기](jjamtong/collectors/github_evidence_sync/README.md)는 별도 Playground의 성공한 Actions 실행에서 정적 분석 결과를 가져와 로컬 DB에 저장한다. 첫 대상은 일반 Java JAR인 `method-fixture`이며, [실제 커밋별 갱신·이력 검증](docs/experiments/GITHUB-EVIDENCE-SYNC.md)과 [ADR 0006](docs/decisions/0006-github-method-evidence-pull.md)에 범위를 남긴다. Spring Boot 서비스 전체 분석·trace 지속 수집·화면 자동 갱신은 아직 연결하지 않았다.
 
 [실제 Spring Boot 메서드 근거](docs/experiments/BOOT-METHOD-EVIDENCE.md)는 별도 게시판의 실행 JAR 두 빌드를 분석하고, 실제 요청의 Controller·Service·private 메서드 기록을 같은 빌드의 DB 색인과 대조한다. 다른 실제 빌드와 색인 해시는 거부한다. 첫 로컬 연결이며 Boot의 CI 발행·trace 지속 수집은 다음 검증 범위다. [ADR 0007](docs/decisions/0007-local-boot-method-evidence.md)에 입력과 호출 후보의 의미를 남긴다.
 
-[로컬 근거 화면](tools/evidence_web/README.md)은 실제 DB의 분석본·메서드·정적 호출 후보와 저장된 Trace를 브라우저에서 조회한다. 다른 빌드의 기록과 미해결 메서드를 구분하며, 새 의존성 없이 로컬 HTTP 서버로 실행한다. 기존 JJAM-TONG 프로토타입 HTML의 디자인과 메뉴를 재사용하며 `/demo`에서는 전체 제품의 합성 시안을 체험한다. 화면의 시나리오와 검증은 [로컬 화면 QA](docs/experiments/LOCAL-EVIDENCE-WORKSPACE.md)에 남긴다.
+[로컬 근거 화면](jjamtong/tools/evidence_web/README.md)은 실제 DB의 분석본·메서드·정적 호출 후보와 저장된 Trace를 브라우저에서 조회한다. 다른 빌드의 기록과 미해결 메서드를 구분하며, 새 의존성 없이 로컬 HTTP 서버로 실행한다. 기존 JJAM-TONG 프로토타입 HTML의 디자인과 메뉴를 재사용하며 `/demo`에서는 전체 제품의 합성 시안을 체험한다. 화면의 시나리오와 검증은 [로컬 화면 QA](docs/experiments/LOCAL-EVIDENCE-WORKSPACE.md)에 남긴다.
 
-[서비스 소스 탐색](tools/service_analysis/README.md)은 외부 Java 프로젝트를 기동하지 않고 API 경로·메서드별 정적 후보를 읽는 별도 로컬 화면이다. private 표시와 호출 위치의 분기 문맥을 다루며, 수집한 원본과 화면에서 숨긴 항목을 구분한다.
+[서비스 소스 탐색](jjamtong/tools/service_analysis/README.md)은 외부 Java 프로젝트를 기동하지 않고 API 경로·메서드별 정적 후보를 읽는 별도 로컬 화면이다. private 표시와 호출 위치의 분기 문맥을 다루며, 수집한 원본과 화면에서 숨긴 항목을 구분한다.
 
 [소스·실행·로그·SBOM의 세대 교체](docs/experiments/SERVICE-WORKSPACE-PUBLICATION.md)는 입력을 고정한 바이트에서 함께 채택하고 손상된 새 후보는 `STALE`과 이전 분석 전체로 처리한다. [서비스 → 변경 → 빌드·분석본의 탐색 계약](docs/requirements/SERVICE-HISTORY.md)에 따라 고정 snapshot의 로컬 reader와 [Python 페이지 조회 경계](docs/contracts/SERVICE-HISTORY-QUERY.md)를 구현했다. 실제 HTTP 연결과 서비스 목록·이력 화면은 후속 구현 범위다.
 
@@ -60,7 +64,7 @@ python3 -m experiments.web_preview
 
 자동 갱신은 [비교 실험실](experiments/architecture_lab/README.md)에서 세 방식으로 구현해 실행했다. [16개 시나리오의 결과](docs/experiments/RESULTS.md)와 [방법론·아키텍처 비교 계획](docs/experiments/ARCHITECTURE-EXPERIMENTS.md)을 공개한다. 합성 공급원·동일 SQLite의 로컬 실험이며 실제 GitHub·코드 계측·AWS 통합이나 전체 BDD 통과를 뜻하지 않는다.
 
-다음 [원본 재확인 실험](experiments/reconciliation_lab/README.md)은 실제 Git 원본·loopback 웹훅·공개 GitHub REST 읽기와 in-process/one-shot worker를 비교한다. [주기적 확인과 변경 알림의 결합](docs/decisions/0001-reconciliation-baseline.md)을 관계 갱신의 검증 기본안으로 기록했으며, [실행 결과](docs/experiments/HYBRID-RESULTS.md)에서 실측·주입 장애·미실행을 구분한다. 이 갱신 실험의 색인은 파일·blob 관계다. 메서드 근거는 별도 [분석 어댑터](analyzers/java/README.md)와 [버전별 연결 도구](tools/method_evidence/README.md)로 비교한다.
+다음 [원본 재확인 실험](experiments/reconciliation_lab/README.md)은 실제 Git 원본·loopback 웹훅·공개 GitHub REST 읽기와 in-process/one-shot worker를 비교한다. [주기적 확인과 변경 알림의 결합](docs/decisions/0001-reconciliation-baseline.md)을 관계 갱신의 검증 기본안으로 기록했으며, [실행 결과](docs/experiments/HYBRID-RESULTS.md)에서 실측·주입 장애·미실행을 구분한다. 이 갱신 실험의 색인은 파일·blob 관계다. 메서드 근거는 별도 [분석 어댑터](jjamtong/analyzers/java/README.md)와 [버전별 연결 도구](jjamtong/tools/method_evidence/README.md)로 비교한다.
 
 ```sh
 python3 -m unittest discover -s experiments/architecture_lab -p 'test_*.py' -v
@@ -69,7 +73,7 @@ python3 -m unittest experiments.reconciliation_lab.test_reconciliation -v
 python3 -m experiments.reconciliation_lab.run --repetitions 3
 ```
 
-[정확 입력 분석 재사용](tools/analysis_reuse/README.md)은 소스·원본 JAR·도구·설정이 같은 전체 결과를 재사용한다. [실제 규모 비교](docs/experiments/ANALYSIS-REUSE-RESULTS.md)에서 10만 줄 동일 입력의 재사용 결과와 복잡 구조에서 확인한 호출 후보·해석 공백을 제시했으며, 30만 줄 단일 입력은 기존 힙 제한에서 실패했다. 메서드 단위 증분 분석과 기존 CI·DB·화면 연동은 다음 검증 범위다.
+[정확 입력 분석 재사용](jjamtong/tools/analysis_reuse/README.md)은 소스·원본 JAR·도구·설정이 같은 전체 결과를 재사용한다. [실제 규모 비교](docs/experiments/ANALYSIS-REUSE-RESULTS.md)에서 10만 줄 동일 입력의 재사용 결과와 복잡 구조에서 확인한 호출 후보·해석 공백을 제시했으며, 30만 줄 단일 입력은 기존 힙 제한에서 실패했다. 메서드 단위 증분 분석과 기존 CI·DB·화면 연동은 다음 검증 범위다.
 
 [파서 메모리 후속 검증](docs/experiments/JAVA-PARSER-MEMORY.md)에서는 분석기 0.2.1로 소스 위치를 보존하면서 같은 1 GiB 힙에서 30만 줄 합성 입력을 완료했다. 이전 기준 결과와 위치·관계를 대조했으며, 40만 줄은 출력 상한으로 발행되지 않았다. [ADR 0009](docs/decisions/0009-java-parser-retention.md)는 선택·탈락한 설정과 범위를 기록한다. 실제 기업 코드의 수용량과 전체 파이프라인 연동은 앞으로 검증한다.
 

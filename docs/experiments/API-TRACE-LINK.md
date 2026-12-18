@@ -26,7 +26,7 @@ API 경로에서 핸들러와 정적 호출 후보를 확인하고, 그 핸들�
 
 ## 로컬 실행
 
-기존 Java 수집기와 PostgreSQL을 재사용한다. 대상 앱은 별도 Playground이며 업무 코드를 이 저장소로 복사하지 않는다. `JJAMTONG_EVIDENCE_DSN`은 [기존 로컬 DB 안내](../../platform/evidence/README.md)를 따른다.
+기존 Java 수집기와 PostgreSQL을 재사용한다. 대상 앱은 별도 Playground이며 업무 코드를 이 저장소로 복사하지 않는다. `JJAMTONG_EVIDENCE_DSN`은 [기존 로컬 DB 안내](../../jjamtong/platform/evidence/README.md)를 따른다.
 
 ```sh
 python3 -m tools.service_analysis.collect \

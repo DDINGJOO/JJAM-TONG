@@ -53,7 +53,7 @@ tombstone의 실제 메모리 크기를 측정한 값이 아니다. 이는 프�
 `tools.evidence_web.history_main`은 명시한 manifest의 catalog/history/analysis를 시작 시 한 번
 고정한다. 기존 PostgreSQL workspace 서버와 별도 프로세스이며 `current`나 최신 브랜치를 조회하지
 않는다. schema는 `jjamtong.local-history-http-manifest.v1`이다. manifest의 필드, 실행 방법과
-호출 예시는 [조회 서버 README](../../tools/evidence_web/README.md#별도-로컬-이력-http-조회)에 둔다.
+호출 예시는 [조회 서버 README](../../jjamtong/tools/evidence_web/README.md#별도-로컬-이력-http-조회)에 둔다.
 manifest는 64 KiB, 각 snapshot은 4 MiB 이하이며, Unix의 no-follow·directory FD·nonblocking open
 기능으로 파일을 읽는다. 필요한 기능이 없거나 파일 종류·크기·읽기 전후 식별·ID·SHA·tenant 검사가
 실패하면 시작하지 않는다. 네트워크 파일 시스템의 원자성이나 여러 서버의 동기화를 보장하지 않는다.
@@ -111,7 +111,7 @@ collection의 제한도 빌드 목록을 막지 않는다. 이 동작은 조직 
 [#162](https://github.com/DDINGJOO/JJAM-TONG/issues/162)의 에이전트 조회와
 [#163](https://github.com/DDINGJOO/JJAM-TONG/issues/163)의 화면에 같은 근거를 전달한다.
 기존 로컬 manifest 최상위에 `"profile": "jjamtong.history-public-record.v1"`을 명시할 때만
-활성화한다. 형식과 합성 입력 예제는 [소비자 시험](../../tools/evidence_web/test_history_public.py)의
+활성화한다. 형식과 합성 입력 예제는 [소비자 시험](../../jjamtong/tools/evidence_web/test_history_public.py)의
 `manifest_at`에서 확인할 수 있다. 세 원본의 내용이 달라지면 변경한 파일의 SHA-256도 다시 고정해야 한다.
 
 ```sh
@@ -134,7 +134,7 @@ python3 -m tools.evidence_web.history_main --manifest ./chosen.manifest.json --p
 | `GET /api/history/analyses/{analysisRunId}/entries` | 고정된 분석 실행과 색인 해시 안에서 모듈, API와 메서드의 식별자를 조회한다. |
 
 공개 항목은 `schema`, `record`, `status`, `provenance`를 갖는다. 자료 제공자가 지정한
-출처만 허용하며 정의는 [검증기](../../tools/service_analysis/history_public.py)의
+출처만 허용하며 정의는 [검증기](../../jjamtong/tools/service_analysis/history_public.py)의
 `_ORIGINS`에 있다. 시각은 UTC의 실제 날짜와 시간으로 검증한다. 모르는 시각은
 `null`과 필드별 사유로 표시한다. 유효 구간 양끝이 모두 미상일 때는
 `EFFECTIVE_TIME_UNKNOWN` 한 개로도 표시할 수 있다. 버전은 `v3.1` 같은 생산자 버전 또는

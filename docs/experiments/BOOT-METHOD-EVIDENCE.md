@@ -2,7 +2,7 @@
 
 2026-11-14, 별도 Playground의 `board-api`에서 **실행 JAR 분석 → 실제 게시글 등록 → OpenTelemetry 메서드 기록 → PostgreSQL의 같은 빌드 조회**를 연결했다. 기존 GitHub 수집 경로의 작은 검증용 코드에서 실제 Boot 서비스 한 모듈로 로컬 검증 범위를 넓혔다.
 
-[구조화한 결과](boot-method-evidence-results.json) · [ADR 0007](../decisions/0007-local-boot-method-evidence.md) · [분석 도구](../../analyzers/java/README.md) · [T25 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44)
+[구조화한 결과](boot-method-evidence-results.json) · [ADR 0007](../decisions/0007-local-boot-method-evidence.md) · [분석 도구](../../jjamtong/analyzers/java/README.md) · [T25 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44)
 
 ## 무엇을 실행했나
 
@@ -74,7 +74,7 @@ python3 -m tools.boot_evidence --target "$TARGET_ROOT" \
   --run-id boot-local-b2-r2 --output .local/boot-evidence/index-b2-r2
 ```
 
-그다음 [기존 DB 안내](../../platform/evidence/README.md)에 따라 로컬 저장소를 준비하고, Psycopg 3.2.12가 있는 Python 환경에서 실행한다. `JJAMTONG_EVIDENCE_DSN`에는 해당 로컬 DB 연결 정보를 설정한다. 새 출력 경로는 제품 저장소에서 무시하는 `.local` 아래에 있어야 한다.
+그다음 [기존 DB 안내](../../jjamtong/platform/evidence/README.md)에 따라 로컬 저장소를 준비하고, Psycopg 3.2.12가 있는 Python 환경에서 실행한다. `JJAMTONG_EVIDENCE_DSN`에는 해당 로컬 DB 연결 정보를 설정한다. 새 출력 경로는 제품 저장소에서 무시하는 `.local` 아래에 있어야 한다.
 
 ```sh
 python3 -m experiments.boot_evidence_smoke --target "$TARGET_ROOT" \
@@ -120,7 +120,7 @@ python3 -m experiments.boot_evidence_smoke --target "$TARGET_ROOT" \
 
 이번 결과는 실제 Boot 게시판 모듈의 **로컬 정적 분석과 단일 요청 조회**다. DB에는 정적 색인을 보관하고, trace는 비공개 로컬 파일을 읽어 조회했다. 상시 trace 저장·GitHub의 Boot 결과 발행·화면 자동 갱신은 다음 연결 범위다. 기존 CI bundle v1과 수집기는 여전히 `method-fixture`를 대상으로 한다.
 
-일반 Java 분석은 기존 `plain`·`main` 기본값을 유지한다. Boot 분석은 `spring-boot`·`all-included-methods`를 함께 지정하며 혼합 설정을 거부한다. 원본 JAR·추출량·힙·시간·출력 상한과 회귀 검사 조건은 [분석 도구 안내](../../analyzers/java/README.md)에 있다. 중첩 JAR 자체의 바이트 상한은 그 내부 전체 압축 해제량의 상한을 뜻하지 않는다.
+일반 Java 분석은 기존 `plain`·`main` 기본값을 유지한다. Boot 분석은 `spring-boot`·`all-included-methods`를 함께 지정하며 혼합 설정을 거부한다. 원본 JAR·추출량·힙·시간·출력 상한과 회귀 검사 조건은 [분석 도구 안내](../../jjamtong/analyzers/java/README.md)에 있다. 중첩 JAR 자체의 바이트 상한은 그 내부 전체 압축 해제량의 상한을 뜻하지 않는다.
 
 빌드 부속 정보는 호출자가 제공한 근거를 로컬에서 대조한 것이며 원격 빌드 출처 인증이 아니다. 정확한 overload 실행 식별, 부분 재분석, HTTP→예약 outbox의 추적 문맥, Redis 관측 공백·실제 전송 유실·지속 수용량·운영 권한은 열린 검증 항목으로 유지한다. 같은 요청의 trace에 Kafka 후속 처리가 이어졌다고 주장하지 않는다.
 

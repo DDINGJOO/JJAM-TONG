@@ -6,6 +6,7 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+PRODUCT = ROOT / "jjamtong"
 
 
 class ProductLayoutTest(unittest.TestCase):
@@ -13,14 +14,32 @@ class ProductLayoutTest(unittest.TestCase):
         for old, new in (("trace_ingest", "collectors/trace_ingest"),
                          ("github_evidence_sync", "collectors/github_evidence_sync"),
                          ("evidence_store", "platform/evidence")):
-            with self.subTest(old=old):
-                self.assertTrue((ROOT / "tools" / old).samefile(ROOT / new))
+            for base in (ROOT, PRODUCT):
+                with self.subTest(old=old, base=base):
+                    self.assertTrue((base / "tools" / old).samefile(PRODUCT / new))
+        for name in ("apps", "packages"):
+            self.assertTrue((ROOT / name).samefile(PRODUCT / name))
+        for name in ("platform", "collectors"):
+            self.assertFalse((ROOT / name).exists())
+            self.assertFalse((ROOT / name).is_symlink())
+
+    def test_collector_launches_from_repository_and_product(self):
+        for base in (ROOT, PRODUCT):
+            with self.subTest(base=base):
+                result = subprocess.run([sys.executable, "-E", "-m", "tools.github_evidence_sync", "--help"],
+                                        capture_output=True, text=True, cwd=base)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("pull-gradle", result.stdout)
 
     def test_production_does_not_import_experiments(self):
-        aliases = {"tools/evidence_web/preview.py", "tools/evidence_web/preview_data.py"}
-        for folder in ("tools", "platform", "collectors", "packages", "apps", "sdk", "analyzers"):
-            for path in (ROOT / folder).rglob("*.py"):
-                if path.name.startswith("test_") or path.relative_to(ROOT).as_posix() in aliases:
+        aliases = {PRODUCT / "tools/evidence_web/preview.py", PRODUCT / "tools/evidence_web/preview_data.py"}
+        for folder in (ROOT / "tools", PRODUCT / "tools", PRODUCT / "platform", PRODUCT / "collectors",
+                       PRODUCT / "packages", PRODUCT / "apps", PRODUCT / "sdk", PRODUCT / "analyzers"):
+            self.assertTrue(folder.is_dir(), str(folder))
+            for path in folder.rglob("*.py"):
+                if folder == ROOT / "tools" and path.is_symlink():
+                    continue
+                if path.name.startswith("test_") or path in aliases:
                     continue
                 for node in ast.walk(ast.parse(path.read_bytes(), filename=str(path))):
                     if isinstance(node, ast.Import):

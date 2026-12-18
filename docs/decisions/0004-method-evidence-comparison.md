@@ -12,7 +12,7 @@ JavaParser는 소스가 참조한 선언을 해석한다. WALA는 클래스 계�
 
 WALA는 Maven Central에 배포된 바이너리로 실행한다. WALA 자체 소스 빌드가 요구하는 JDK 27을 새로 설치하지 않는다. 어댑터는 Java 17 클래스 형식의 일반 JAR과 JDK 17·21 실행을 검증 범위로 제한한다. 플랫폼의 다른 언어·환경 지원을 이 형식으로 고정하지 않는다.
 
-WALA가 실행 의존성으로 사용하는 Gson 2.14.0을 JSON 입출력에 재사용한다. 직접 바이너리·공식 원문·라이선스 해시와 전체 해석 의존성 해시를 남긴다. JavaParser의 Apache-2.0 선택지와 WALA의 EPL-2.0 표기를 확인했으며, 전이 의존성 전체의 법률·보안 검토나 플랫폼 라이선스 결정은 별도다. [원문 근거](../../analyzers/java/dependency-provenance.json).
+WALA가 실행 의존성으로 사용하는 Gson 2.14.0을 JSON 입출력에 재사용한다. 직접 바이너리·공식 원문·라이선스 해시와 전체 해석 의존성 해시를 남긴다. JavaParser의 Apache-2.0 선택지와 WALA의 EPL-2.0 표기를 확인했으며, 전이 의존성 전체의 법률·보안 검토나 플랫폼 라이선스 결정은 별도다. [원문 근거](../../jjamtong/analyzers/java/dependency-provenance.json).
 
 ## 연결 계약과 보류한 대안
 

@@ -22,7 +22,7 @@ Java 소스의 이전·현재 스냅샷을 비교해 변경된 코드와 관련�
 
 ## Playground에서 확인하는 흐름
 
-대상은 공개 합성 프로젝트 [JJAM-TONG-playground](https://github.com/DDINGJOO/JJAM-TONG-playground)다. 원본 체크아웃을 보존하고 Git에서 제외한 로컬 복사본 두 개에서 이전·현재 소스를 수집한다. [수집·서버 실행 방법](../../tools/service_analysis/README.md#변경된-코드에서-관련-api-찾기)에 따라 두 JSON을 지정한다.
+대상은 공개 합성 프로젝트 [JJAM-TONG-playground](https://github.com/DDINGJOO/JJAM-TONG-playground)다. 원본 체크아웃을 보존하고 Git에서 제외한 로컬 복사본 두 개에서 이전·현재 소스를 수집한다. [수집·서버 실행 방법](../../jjamtong/tools/service_analysis/README.md#변경된-코드에서-관련-api-찾기)에 따라 두 JSON을 지정한다.
 
 로컬 비교 화면은 `http://127.0.0.1:28743/service-analysis`다. `변경 영향`에서 `변경·영향 API`를 선택하고 API를 눌러 변경 선언과 버전을 확인한다. API 경로를 바꾸면 이전 경로의 삭제와 새 경로의 추가가 각각 남는다. 호출하지 않는 보조 메서드를 바꾼 경우에는 API 영향 경로를 만들지 않는다.
 

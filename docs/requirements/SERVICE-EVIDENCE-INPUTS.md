@@ -39,8 +39,8 @@ SBOM 문서 해시는 기존 Trace 설정에 없으므로 별도로 제공해야
 }
 ```
 
-로그 입력은 기존 [OTLP 로그 도구](../../tools/log_evidence/README.md)의 JSON export다.
-SBOM 입력은 기존 [SBOM importer](../../tools/sbom_evidence/README.md)가 만든 정규화 결과다.
+로그 입력은 기존 [OTLP 로그 도구](../../jjamtong/tools/log_evidence/README.md)의 JSON export다.
+SBOM 입력은 기존 [SBOM importer](../../jjamtong/tools/sbom_evidence/README.md)가 만든 정규화 결과다.
 둘 중 필요한 입력만 제공할 수 있다. 파일 경로는 설정 파일 기준 상대 경로 또는 명시한
 절대 경로다. 서버 시작 시 바이트를 읽어 고정하며, 이후 원본 파일 교체를 자동 반영하지 않는다.
 새 분석 세대에서도 ref가 맞지 않는 입력을 성공으로 재사용하지 않는다.

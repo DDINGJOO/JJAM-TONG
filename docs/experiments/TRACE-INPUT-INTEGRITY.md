@@ -78,7 +78,7 @@ DB 집합은 같았고, 저장한 정규화 속성도 기존 입력과 일치했
 
 ## 대조 도구와 판정의 한계
 
-[대조 도구](../../tools/trace_integrity/README.md)는 두 JSONL 입력과 출처 선언을 받는다.
+[대조 도구](../../jjamtong/tools/trace_integrity/README.md)는 두 JSONL 입력과 출처 선언을 받는다.
 같은 tenant·source·분석본·시간 범위와 서로 다른 획득 세대를 요구한다. 출처 선언은
 운영자가 제공한 비교 전제이며 인증된 원본이라는 증거가 아니다.
 
