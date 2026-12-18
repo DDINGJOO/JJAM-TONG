@@ -882,3 +882,108 @@ def query_resource_changes(before, after, *, execution_grants):
                 environment=before.environment, service=before.service,
                 validAt=[before.valid_at, after.valid_at], knownAt=[before.known_at, after.known_at],
                 changes=changes)
+
+
+@dataclass(frozen=True)
+class Rollback:
+    """An explicit rollback report with three observed execution intervals."""
+    original: Link
+    replacement: Link
+    restored: Link
+    source: str
+    collected_at: int
+
+
+def query_rollback_requests(records, observations, *, known_at, execution_grants=(),
+                            source_grants=(), complete=False):
+    """Compare reports of one rollback and pre-scoped (Execution, Request) pairs.
+
+    Only sequential, non-overlapping runs are supported. Coverage applies to
+    the supplied sample at the knowledge cutoff, never to incident recovery.
+    """
+    def unavailable(status, reason):
+        return dict(status=status, reason=reason, phases=[])
+
+    if type(known_at) is not int or not isinstance(records, (list, tuple)) or not records:
+        return unavailable("unknown", "rollback_record")
+    grants = _execution_grants(execution_grants)
+    if not isinstance(source_grants, (tuple, list, set, frozenset)) or not all(
+            _present(s) for s in source_grants):
+        return unavailable("restricted", "source_scope")
+    selected = None
+    reports = []
+    for record in records:
+        if not isinstance(record, Rollback) or type(record.collected_at) is not int:
+            return unavailable("unknown", "rollback_record")
+        if record.collected_at > known_at:
+            continue
+        links = record.original, record.replacement, record.restored
+        if not all(isinstance(link, Link) and _complete_execution(link.execution)
+                   and _present(link.source) for link in links):
+            return unavailable("partial", "incomplete_link")
+        if (not _present(record.source) or record.source not in source_grants
+                or any(link.source not in source_grants for link in links)):
+            return unavailable("restricted", "source_scope")
+        if any(link.execution not in grants for link in links):
+            return unavailable("restricted", "execution_scope")
+        runs = [link.execution for link in links]
+        if len({(run.organization, run.environment, run.service) for run in runs}) != 1:
+            return unavailable("mismatch", "service_scope")
+        if (len({run.deployment for run in runs}) != 3
+                or runs[0].build != runs[2].build):
+            return unavailable("mismatch", "rollback_identity")
+        if any(link.kind != "observed" or not all(type(t) is int for t in (
+                link.valid_from, link.valid_until, link.collected_at))
+               or link.valid_from >= link.valid_until
+               or not link.valid_from <= link.collected_at <= known_at for link in links):
+            return unavailable("partial", "unobserved_execution")
+        if (links[0].valid_until > links[1].valid_from
+                or links[1].valid_until > links[2].valid_from
+                or record.collected_at < links[2].valid_from):
+            return unavailable("unknown", "rollback_time")
+        if selected is not None and selected != links:
+            return unavailable("conflict", "rollback_reports")
+        selected = links
+        reports.append(dict(source=record.source, collectedAt=record.collected_at))
+    if selected is None:
+        return unavailable("unknown", "rollback_record")
+    if not isinstance(observations, (list, tuple)):
+        return unavailable("partial", "missing_observations")
+
+    phases = {}
+    for name, link in zip(("original", "replacement", "restored"), selected):
+        run = link.execution
+        phases[run] = dict(phase=name, deployment=run.deployment, build=run.build,
+                           resource=list(run.resource), source=link.source,
+                           validFrom=link.valid_from, validUntil=link.valid_until,
+                           collectedAt=link.collected_at, requests=[])
+    partial = complete is not True
+    for item in observations:
+        if (not isinstance(item, (list, tuple)) or len(item) != 2
+                or not _complete_execution(item[0]) or not isinstance(item[1], Request)):
+            partial = True
+            continue
+        run, request = item
+        if run not in phases:
+            continue
+        if type(request.collected_at) is int and request.collected_at > known_at:
+            continue
+        if not _present(request.source, request.request_id) or type(request.occurred_at) is not int:
+            partial = True
+            continue
+        if request.source not in source_grants:
+            return unavailable("restricted", "source_scope")
+        row, = query_workload_requests(
+            [request], selected, organization=run.organization, environment=run.environment,
+            service=run.service, known_at=known_at, execution_grants=grants)
+        if row["status"] != "match" or row["execution"] != run:
+            partial = True
+            continue
+        phases[run]["requests"].append(dict(
+            requestId=request.request_id, occurredAt=request.occurred_at,
+            collectedAt=request.collected_at, source=request.source))
+    run_scope = selected[0].execution
+    return dict(status="partial" if partial else "complete", reason="coverage" if partial else None,
+                organization=run_scope.organization, environment=run_scope.environment,
+                service=run_scope.service, knownAt=known_at, reports=reports,
+                phases=list(phases.values()))
