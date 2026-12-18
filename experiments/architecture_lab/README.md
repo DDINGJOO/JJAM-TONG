@@ -6,7 +6,7 @@
 
 ```sh
 python3 -m unittest discover -s experiments/architecture_lab -p 'test_*.py' -v
-python3 -m experiments.architecture_lab.lab --output results/architecture-lab --changes 200
+python3 -m experiments.architecture_lab.lab --output experiments/results/architecture-lab --changes 200
 ```
 
 Python 3.9 이상을 대상으로 작성했고 실제 확인 환경은 공개한 결과 JSON에 기록한다. `-O` 최적화 모드는 판정용 assertion을 비활성화하므로 실행을 거절한다. 결과 폴더는 git에서 제외하며 실행마다 JSON·Markdown을 만든다. 공개 실험 스냅샷은 [실험 결과](../../docs/experiments/RESULTS.md)에 있다.

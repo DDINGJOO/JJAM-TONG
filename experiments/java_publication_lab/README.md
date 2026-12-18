@@ -40,7 +40,7 @@ python3 -m unittest experiments.java_publication_lab.test_formats \
 
 ## 선택한 공백 표현을 실제 DB에 연결한다
 
-[로컬 DB 준비](../../tools/evidence_store/README.md#로컬에서-실행한다)의 기존 가상 환경·고정 의존성과 합성 전용 PostgreSQL을 사용한다. `PYTHON`과 `JJAMTONG_EVIDENCE_DSN`은 그 안내에 따라 명시적으로 설정한다. 이 실행은 해당 DB에 스키마를 초기화하고 지정한 조직 라벨에 합성 이전·새 빌드를 저장한다. 새 분석 ID를 발행하며 기존 분석은 덮어쓰지 않는다.
+[로컬 DB 준비](../../jjamtong/platform/evidence/README.md#로컬에서-실행한다)의 기존 가상 환경·고정 의존성과 합성 전용 PostgreSQL을 사용한다. `PYTHON`과 `JJAMTONG_EVIDENCE_DSN`은 그 안내에 따라 명시적으로 설정한다. 이 실행은 해당 DB에 스키마를 초기화하고 지정한 조직 라벨에 합성 이전·새 빌드를 저장한다. 새 분석 ID를 발행하며 기존 분석은 덮어쓰지 않는다.
 
 앞에서 만든 이전 입력에 대응하는 새 빌드를 준비한다. 같은 모듈에서 `m19`와 호출부를 `m19Updated`로 바꾼 검증용 입력이다.
 

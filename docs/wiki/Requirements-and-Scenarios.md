@@ -74,7 +74,7 @@ BDD는 사용자의 행동과 기대 결과를 시나리오로 표현하는 방�
 
 [근거의 식별과 시간 모델](../requirements/EVIDENCE-MODEL.md)과 [BDD-MDL-001~013](../../specs/features/13-evidence-model.feature)은 같은 커밋의 다른 산출물, 모듈·서비스의 다대다, 롤링 배포, 자원 재생성·공유, 지연 수집·정정·충돌·조회 제한을 다룬다. #65의 하위 #76에서 작은 계약 실험과 기존 분석의 메타데이터 연결을 검증하며, 전체 도메인 수집·운영 권한 구현과 구분한다.
 
-[로컬 SBOM 입력 계약](../../tools/sbom_evidence/README.md)은 소프트웨어 자재 명세서(SBOM)에 선언된 구성요소·직접 관계와 출처를 기록한다. CycloneDX JSON 1.6과 SPDX JSON 2.3의 합성 입력으로 문서 바이트의 SHA-256을 기록하고, 로컬 산출물의 SHA-256을 호출자가 선언한 값과 대조하는 동작을 검증했다. 원본의 구성요소와 관계는 작성자의 선언으로 보존하며, 출처의 신뢰성 검증에는 별도 근거가 필요하다. 공백뿐인 대상 선언은 그대로 보존하며, 산출물 바이트의 해시가 일치해도 연결은 미확인(`UNKNOWN`)으로 남긴다. [#143](https://github.com/DDINGJOO/JJAM-TONG/issues/143) · [#152](https://github.com/DDINGJOO/JJAM-TONG/issues/152)
+[로컬 SBOM 입력 계약](../../jjamtong/tools/sbom_evidence/README.md)은 소프트웨어 자재 명세서(SBOM)에 선언된 구성요소·직접 관계와 출처를 기록한다. CycloneDX JSON 1.6과 SPDX JSON 2.3의 합성 입력으로 문서 바이트의 SHA-256을 기록하고, 로컬 산출물의 SHA-256을 호출자가 선언한 값과 대조하는 동작을 검증했다. 원본의 구성요소와 관계는 작성자의 선언으로 보존하며, 출처의 신뢰성 검증에는 별도 근거가 필요하다. 공백뿐인 대상 선언은 그대로 보존하며, 산출물 바이트의 해시가 일치해도 연결은 미확인(`UNKNOWN`)으로 남긴다. [#143](https://github.com/DDINGJOO/JJAM-TONG/issues/143) · [#152](https://github.com/DDINGJOO/JJAM-TONG/issues/152)
 
 [서비스별 변경 이력](../requirements/SERVICE-HISTORY.md)은 서비스와 저장소를 구분하고 `서비스 → PR·커밋 → 정확한 빌드·분석본 → API·메서드 → 같은 빌드 Trace`의 탐색 계약을 제안한다. #162의 로컬 reader는 세 고정 snapshot에서 build·artifact·재분석·source-only·잘못된 Trace 상위 관계를 독립 합성값으로 판별한다. [BDD-HIST-001~012](../../specs/features/17-service-history.feature)와 합성 oracle 26개는 기대값이며 서비스 목록·이력 화면 구현은 아니다. 빌드의 정적 그래프·SBOM과 개별 Trace의 실제 실행·로그 범위는 다르게 읽는다.
 

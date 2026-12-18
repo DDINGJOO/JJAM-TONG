@@ -104,7 +104,7 @@ span link도 따로 반환하며 둘을 직접 동기 소스 호출로 바꾸지
 
 고정한 소스와 실행 설정을 사용할 때는 `--snapshot`과 `--runtime-config`에
 `--accounts`, `--tls-cert`, `--tls-key`, `--service-access`를 함께 지정할 수 있다.
-HTTPS는 전송을 암호화하고, [기존 로컬 계정 파일](../../tools/evidence_web/README.md)은
+HTTPS는 전송을 암호화하고, [기존 로컬 계정 파일](../../jjamtong/tools/evidence_web/README.md)은
 매 요청의 사용자를 확인한다. 서비스 접근 정책은 시작할 때 한 번 읽는다. 정책을 바꾸면
 서버를 다시 시작한다. 계정 비활성화는 다음 요청부터 적용된다. 실행 중 분석본이 바뀌는
 `--workspace-pointer`와 이 접근 정책을 함께 지정하면 시작을 거부한다.

@@ -2,7 +2,7 @@
 
 2026-11-13에 별도 [Playground](https://github.com/DDINGJOO/JJAM-TONG-playground)의 실제 커밋 두 개를 GitHub Actions에서 분석하고, 로컬 PostgreSQL에서 버전별 관계를 조회했다. 첫 결과는 지정 수집으로 가져왔고, 두 번째 결과는 실행 중인 수집기의 주기 확인으로 자동 저장됐다. **메서드 이름 변경·추가·삭제가 새 분석에 반영됐고 이전 분석은 보존됐다.**
 
-연결: [T25 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44), [ADR 0006](../decisions/0006-github-method-evidence-pull.md), [실행 명령](../../tools/github_evidence_sync/README.md), [구조화한 실제 결과](github-evidence-sync-results.json), [기존 저장 검증](VERSIONED-EVIDENCE-STORE.md).
+연결: [T25 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44), [ADR 0006](../decisions/0006-github-method-evidence-pull.md), [실행 명령](../../jjamtong/collectors/github_evidence_sync/README.md), [구조화한 실제 결과](github-evidence-sync-results.json), [기존 저장 검증](VERSIONED-EVIDENCE-STORE.md).
 
 ## 분석과 저장을 나눈 구성
 

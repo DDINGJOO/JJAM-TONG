@@ -4,6 +4,8 @@
 
 현재는 사용자 행동을 시나리오로 정리하는 BDD 방식으로 요구사항을 작성·검토하고, 제한된 비교 실험을 수행하는 단계다. 아래에서 제품 목표, 설계 제안, 채택한 결정, 실제 검증 결과를 구분해 찾아볼 수 있다.
 
+[기능별 작업 배정과 검토](../engineering/AGENT-ORCHESTRATION.md#작업-배정과-책임) · [제품 코드 위치](../../jjamtong/README.md) · [실험 실행과 결과 보관](../../experiments/README.md) · [구조 변경 이슈 #326](https://github.com/DDINGJOO/JJAM-TONG/issues/326)
+
 ## 분야별 문서
 
 | 분야 | 이 페이지에서 찾을 것 |
@@ -26,12 +28,12 @@ SRE 분석 초안의 합성 예제는 요청 지연을 실행 당시 빌드의 �
 
 상세 명세·결정·결과의 원본은 저장소 문서이고, 작업 상태의 기준은 [GitHub Issues](https://github.com/DDINGJOO/JJAM-TONG/issues)다. 위키는 이를 연결하는 입구다. [위키 원본과 발행 방법](README.md)에서 갱신 규칙을 확인한다.
 
-Gradle 평가에서 확인한 Java 소스로 특정 커밋의 API와 정적 호출 후보를 조회하는 절차를 로컬에서 재현할 수 있다. [명세 생성과 조회 방법](../../tools/build_inventory/README.md#소유자-gradle-실행에서-java-소스-명세-생성-208) · [#208](https://github.com/DDINGJOO/JJAM-TONG/issues/208)
+Gradle 평가에서 확인한 Java 소스로 특정 커밋의 API와 정적 호출 후보를 조회하는 절차를 로컬에서 재현할 수 있다. [명세 생성과 조회 방법](../../jjamtong/tools/build_inventory/README.md#소유자-gradle-실행에서-java-소스-명세-생성-208) · [#208](https://github.com/DDINGJOO/JJAM-TONG/issues/208)
 
-Playground 검증 브랜치에서 실제 GitHub Actions가 생성한 두 커밋의 Gradle 소스 명세를 가져와 API 변경과 버전별 호출 그래프를 확인했다. [정확한 실행의 수집 계약](../../tools/github_evidence_sync/README.md#특정-actions-실행의-gradle-java-소스를-가져온다) · [#209](https://github.com/DDINGJOO/JJAM-TONG/issues/209)
+Playground 검증 브랜치에서 실제 GitHub Actions가 생성한 두 커밋의 Gradle 소스 명세를 가져와 API 변경과 버전별 호출 그래프를 확인했다. [정확한 실행의 수집 계약](../../jjamtong/collectors/github_evidence_sync/README.md#특정-actions-실행의-gradle-java-소스를-가져온다) · [#209](https://github.com/DDINGJOO/JJAM-TONG/issues/209)
 
-`watch-gradle`은 지정 브랜치의 새 커밋과 Actions 실행을 발견한다. 검증된 자료를 게시하면 열려 있는 서비스 분석 화면이 갱신된다. Playground에 커밋을 추가로 푸시해 수집기가 실행 ID 입력 없이 발견했고, Actions 실행 중에는 이전 버전을 유지했다. 새 API의 추가와 이전 API의 삭제는 새로고침 없이 표시됐다. [상시 수집 실행 방법](../../tools/github_evidence_sync/README.md#github-브랜치의-gradle-소스-명세를-계속-수집한다) · [#211](https://github.com/DDINGJOO/JJAM-TONG/issues/211)
+`watch-gradle`은 지정 브랜치의 새 커밋과 Actions 실행을 발견한다. 검증된 자료를 게시하면 열려 있는 서비스 분석 화면이 갱신된다. Playground에 커밋을 추가로 푸시해 수집기가 실행 ID 입력 없이 발견했고, Actions 실행 중에는 이전 버전을 유지했다. 새 API의 추가와 이전 API의 삭제는 새로고침 없이 표시됐다. [상시 수집 실행 방법](../../jjamtong/collectors/github_evidence_sync/README.md#github-브랜치의-gradle-소스-명세를-계속-수집한다) · [#211](https://github.com/DDINGJOO/JJAM-TONG/issues/211)
 
-로컬 개발 Mac에는 로그인할 때 수집기와 조회 서버를 함께 실행하도록 설정했다. [자동 시작과 상태 확인](../../tools/github_evidence_sync/README.md#macos-로그인-시-자동-시작) · [#212](https://github.com/DDINGJOO/JJAM-TONG/issues/212)
+로컬 개발 Mac에는 로그인할 때 수집기와 조회 서버를 함께 실행하도록 설정했다. [자동 시작과 상태 확인](../../jjamtong/collectors/github_evidence_sync/README.md#macos-로그인-시-자동-시작) · [#212](https://github.com/DDINGJOO/JJAM-TONG/issues/212)
 
 로컬에서 서비스 이력을 조회할 때는 [서비스·저장소 카탈로그 읽기 계약](../contracts/SERVICE-REPOSITORY-CATALOG.md)을 따르는 `tools.service_analysis.history`를 사용한다. catalog/history/analysis의 고정 snapshot ID·digest·테넌트 범위에서 명시 관계를 읽고, 같은 commit의 다른 build/artifact·같은 build의 재분석·source-only·잘못된 Trace 상위 관계를 정확한 ID로 구분한다. 이 reader는 합성 로컬 입력만 다루며 표시명 추정·원격 수집·조직 인가·cursor·HTTP·전체 이력 화면은 포함하지 않는다. 전체 탐색 요구는 [서비스 이력 요구사항](../requirements/SERVICE-HISTORY.md)에서 이어진다.

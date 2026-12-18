@@ -74,7 +74,7 @@ python3 -m experiments.evidence_model_lab.run \
   --output docs/experiments/evidence-model-results.json
 ```
 
-DB 대조에는 기존 [저장 도구의 Psycopg 실행 환경](../../tools/evidence_store/README.md)과 정확한 분석 두 개가 필요하다. `JJAMTONG_EVIDENCE_DSN`은 기존 로컬 합성 DB의 접속 정보로 설정한다. 아래 상대 경로는 이번 실행에서 보존한 파일의 위치이며 저장소에 포함된 입력은 아니다. 다른 입력으로 실행하면 보고서의 해시와 판정도 해당 입력을 기준으로 생성된다.
+DB 대조에는 기존 [저장 도구의 Psycopg 실행 환경](../../jjamtong/platform/evidence/README.md)과 정확한 분석 두 개가 필요하다. `JJAMTONG_EVIDENCE_DSN`은 기존 로컬 합성 DB의 접속 정보로 설정한다. 아래 상대 경로는 이번 실행에서 보존한 파일의 위치이며 저장소에 포함된 입력은 아니다. 다른 입력으로 실행하면 보고서의 해시와 판정도 해당 입력을 기준으로 생성된다.
 
 ```sh
 .local/storage-lab/venv/bin/python -m experiments.evidence_model_lab.verify_store \

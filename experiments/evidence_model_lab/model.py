@@ -7,26 +7,15 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import Enum
-import copy
-import hashlib
-import json
 
-
-class EntityKind(str, Enum):
-    REPOSITORY = "REPOSITORY"
-    SOURCE_REVISION = "SOURCE_REVISION"
-    MODULE = "MODULE"
-    MODULE_BUILD = "MODULE_BUILD"
-    ARTIFACT = "ARTIFACT"
-    ANALYSIS_SNAPSHOT = "ANALYSIS_SNAPSHOT"
-    SERVICE = "SERVICE"
-    DEPLOYMENT = "DEPLOYMENT"
-    WORKLOAD = "WORKLOAD"
-    POD = "POD"
-    RUNTIME = "RUNTIME"
-    RESOURCE = "RESOURCE"
-    REQUEST = "REQUEST"
-    METHOD_VERSION = "METHOD_VERSION"
+from packages.contracts.evidence import (
+    EntityKind,
+    EntityRef,
+    V1Bridge as V1Bridge,
+    import_v1 as import_v1,
+    require_exact_bridge as require_exact_bridge,
+    validate_reference_text as _text,
+)
 
 
 class EvidenceMode(str, Enum):
@@ -83,11 +72,6 @@ _RULES = {
 _APPLICABILITY_RELATION = RelationKind.HAS_POD
 
 
-def _text(value: str, field: str) -> None:
-    if not isinstance(value, str) or not value.strip() or value != value.strip() or len(value) > 512:
-        raise ValueError(f"invalid {field}")
-
-
 def _utc(value: datetime, field: str) -> None:
     if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None or value.utcoffset().total_seconds() != 0:
         raise ValueError(f"{field} must be timezone-aware UTC")
@@ -103,27 +87,6 @@ def _valid_interval(valid_from: datetime, valid_to: datetime | None) -> None:
 
 def _covers(valid_from: datetime, valid_to: datetime | None, at: datetime) -> bool:
     return valid_from <= at and (valid_to is None or at < valid_to)
-
-
-@dataclass(frozen=True, order=True)
-class EntityRef:
-    kind: EntityKind
-    tenant: str
-    provider: str
-    native_id: str
-    incarnation: str = ""
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.kind, EntityKind):
-            raise ValueError("unknown entity kind")
-        for field in ("tenant", "provider", "native_id"):
-            _text(getattr(self, field), field)
-        if not isinstance(self.incarnation, str) or (self.incarnation and (not self.incarnation.strip() or self.incarnation != self.incarnation.strip())) or len(self.incarnation) > 512:
-            raise ValueError("invalid incarnation")
-
-    def to_dict(self) -> dict:
-        return {"kind": self.kind.value, "tenant": self.tenant, "provider": self.provider,
-                "nativeId": self.native_id, "incarnation": self.incarnation}
 
 
 @dataclass(frozen=True, order=True)
@@ -502,57 +465,3 @@ class ClaimLog:
         else:
             status, reasons = no_match, (no_match, "RELATION_APPLICABLE")
         return QueryResult(status, (), (), reasons, applicability_evidence=tuple(visible[:request.limit]))
-
-
-@dataclass(frozen=True)
-class V1Bridge:
-    tenant: str
-    build_identity: tuple[tuple[str, str], ...]
-    analysis_run_id: str
-    index_sha256: str
-    config_sha256: str
-    repository: EntityRef
-    source_revision: EntityRef
-    module: EntityRef
-    module_build: EntityRef
-    artifact: EntityRef
-    analysis_snapshot: EntityRef
-
-    def to_dict(self) -> dict:
-        return {"tenant": self.tenant, "buildIdentity": dict(self.build_identity), "analysisRunId": self.analysis_run_id,
-                "indexSha256": self.index_sha256, "configSha256": self.config_sha256,
-                "refs": {"repository": self.repository.to_dict(), "sourceRevision": self.source_revision.to_dict(),
-                         "module": self.module.to_dict(), "moduleBuild": self.module_build.to_dict(),
-                         "artifact": self.artifact.to_dict(), "analysisSnapshot": self.analysis_snapshot.to_dict()},
-                "limitations": ["metadata-only bridge", "no method inventory imported", "no service, deployment, workload, pod, runtime, or trace inferred"]}
-
-
-def import_v1(index: dict, tenant: str, provider: str = "method-index-v1") -> V1Bridge:
-    """Strictly validate a v1 index, then map only its immutable identity metadata."""
-    from tools.evidence_store.contracts import prepare
-    snapshot = copy.deepcopy(index)
-    prepare(snapshot)
-    _text(tenant, "tenant")
-    _text(provider, "provider")
-    identity = snapshot["buildIdentity"]
-    fields = ("repository", "revision", "build", "module", "artifactSha256")
-    bindings = tuple((field, identity[field]) for field in fields)
-    def composite_id(*field_names: str) -> str:
-        payload = {field: identity[field] for field in field_names}
-        encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        return "sha256:" + hashlib.sha256(encoded).hexdigest()
-    repository = EntityRef(EntityKind.REPOSITORY, tenant, provider, identity["repository"])
-    revision = EntityRef(EntityKind.SOURCE_REVISION, tenant, provider, composite_id("repository", "revision"))
-    module = EntityRef(EntityKind.MODULE, tenant, provider, composite_id("repository", "module"))
-    build = EntityRef(EntityKind.MODULE_BUILD, tenant, provider, composite_id(*fields))
-    artifact = EntityRef(EntityKind.ARTIFACT, tenant, provider, identity["artifactSha256"])
-    analysis_snapshot = EntityRef(EntityKind.ANALYSIS_SNAPSHOT, tenant, provider, snapshot["analysisRunId"], snapshot["indexSha256"])
-    return V1Bridge(tenant, bindings, snapshot["analysisRunId"], snapshot["indexSha256"], snapshot["configSha256"], repository, revision, module, build, artifact, analysis_snapshot)
-
-
-def require_exact_bridge(bridge: V1Bridge, build_identity: dict, index_sha256: str, config_sha256: str) -> V1Bridge:
-    if tuple((field, build_identity.get(field)) for field, _ in bridge.build_identity) != bridge.build_identity:
-        raise ValueError("exact build identity mismatch")
-    if bridge.index_sha256 != index_sha256 or bridge.config_sha256 != config_sha256:
-        raise ValueError("exact analysis or configuration hash mismatch")
-    return bridge

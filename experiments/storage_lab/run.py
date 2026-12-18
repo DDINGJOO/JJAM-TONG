@@ -19,6 +19,7 @@ from .provenance import source_hashes, stamped
 from .stores import STORES, Postgres
 
 ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_RESULTS = ROOT / "experiments/results/storage-lab"
 COMPOSE = ["docker", "compose", "-f", str(Path(__file__).with_name("compose.yaml"))]
 IMAGES = {"postgres": "postgres:17.11-alpine", "neo4j": "neo4j:5.26.33-community",
           "elasticsearch": "docker.elastic.co/elasticsearch/elasticsearch:9.5.6",
@@ -391,7 +392,7 @@ def main():
     parser.add_argument("--repetitions", type=int, default=20)
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--no-pipeline", action="store_true")
-    parser.add_argument("--output", type=Path, default=ROOT / "results/storage-lab")
+    parser.add_argument("--output", type=Path, default=DEFAULT_RESULTS)
     args = parser.parse_args()
     if args.repetitions < 1:
         parser.error("repetitions must be positive")

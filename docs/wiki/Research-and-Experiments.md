@@ -33,9 +33,9 @@
 
 ## 로컬 통합 화면에서 근거 확인하기
 
-[통합 화면 실행 방법](../../tools/evidence_web/README.md#한-화면에서-서비스-분석과-저장된-빌드-보기)에 따라 현재·이전 분석본에서 API와 메서드를 찾고 호출 후보를 확인할 수 있다. [#117](https://github.com/DDINGJOO/JJAM-TONG/issues/117)의 로컬 검증에서는 별도 시험 앱의 빌드 두 개와 실제 HTTP 요청 세 건의 저장 기록을 대조했다. 실행한 빌드에서 각 요청의 구간 열 개를 확인했다. 부모 구간이 일부 빠져 부분 수집으로 판정했다. 다른 빌드에서는 세 건 모두 불일치로 판정했다.
+[통합 화면 실행 방법](../../jjamtong/tools/evidence_web/README.md#한-화면에서-서비스-분석과-저장된-빌드-보기)에 따라 현재·이전 분석본에서 API와 메서드를 찾고 호출 후보를 확인할 수 있다. [#117](https://github.com/DDINGJOO/JJAM-TONG/issues/117)의 로컬 검증에서는 별도 시험 앱의 빌드 두 개와 실제 HTTP 요청 세 건의 저장 기록을 대조했다. 실행한 빌드에서 각 요청의 구간 열 개를 확인했다. 부모 구간이 일부 빠져 부분 수집으로 판정했다. 다른 빌드에서는 세 건 모두 불일치로 판정했다.
 
-이후 같은 빌드의 [소스 분석과 실행 기록을 연결했다](../../tools/evidence_web/README.md#같은-빌드의-소스와-새-실행-기록-연결하기). 소스 파일 33개의 지문을 대조한 뒤 처리 메서드에서 저장된 요청 세 건을 찾았다. 이어서 로컬 HTTP 시험 도구가 실제 빌드의 입력 검증 메서드를 호출했다. 빈 입력에 대해 예상한 오류 응답(HTTP 400)을 받았고, 서버를 재시작하지 않고도 새 요청 한 건과 실행 구간 여섯 개를 확인했다. 별도 시험에서 새 요청의 로그를 파일 끝에 추가하자 화면에서 선택한 항목이 유지된 채 후보가 세 건에서 네 건으로 늘었다. 처리 메서드의 실행 여부를 대조한 결과다. 앱 전체의 라우팅과 데이터베이스 저장, 운영 환경의 지속 수집은 검증하지 않았다.
+이후 같은 빌드의 [소스 분석과 실행 기록을 연결했다](../../jjamtong/tools/evidence_web/README.md#같은-빌드의-소스와-새-실행-기록-연결하기). 소스 파일 33개의 지문을 대조한 뒤 처리 메서드에서 저장된 요청 세 건을 찾았다. 이어서 로컬 HTTP 시험 도구가 실제 빌드의 입력 검증 메서드를 호출했다. 빈 입력에 대해 예상한 오류 응답(HTTP 400)을 받았고, 서버를 재시작하지 않고도 새 요청 한 건과 실행 구간 여섯 개를 확인했다. 별도 시험에서 새 요청의 로그를 파일 끝에 추가하자 화면에서 선택한 항목이 유지된 채 후보가 세 건에서 네 건으로 늘었다. 처리 메서드의 실행 여부를 대조한 결과다. 앱 전체의 라우팅과 데이터베이스 저장, 운영 환경의 지속 수집은 검증하지 않았다.
 
 ## API 조사에서 시작하는 작업 화면
 
@@ -77,23 +77,23 @@ Backstage의 카탈로그, Flux의 원본 확인, Crossplane의 자원 제어, �
 
 [호출 그래프 전략의 동일 입력 비교](../experiments/CALLGRAPH-STRATEGY-RESULTS.md)는 같은 합성 JAR에서 CHA·0-CFA·0-1-CFA를 각각 세 번씩, 두 입력에서 총 18회 실행했다. 세 전략 모두 필수 관계 13개를 찾았고, 불가능한 후보는 각각 8개·4개·2개였다. 원시 그래프를 이용한 독립 재계산과 회귀 검사 22개가 통과했다. 생성자로 참조를 전달한 사례에는 불가능한 후보 두 개가 남았으며, 그 원인과 실제 Spring 프로젝트의 동작을 이어서 검증해야 한다. [재현 도구](../../experiments/callgraph_strategy/README.md)·[원시 결과와 정답표](../experiments/callgraph-strategy-results.json)·[#131](https://github.com/DDINGJOO/JJAM-TONG/issues/131)·[상위 #82](https://github.com/DDINGJOO/JJAM-TONG/issues/82)를 연결하며, 제품 기본 정책은 확정하지 않는다.
 
-[OpenTelemetry API 문맥 어댑터](../../libraries/otel-context-java/README.md)는 유효한 문맥과 명시적 분석·빌드·계측 설정의 연결을 검증한다. 문맥 식별자를 읽은 상태는 실제 메서드 실행·전송의 증명과 구분한다. [ADR 0014](../decisions/0014-otel-api-runtime-boundary.md)와 [#93](https://github.com/DDINGJOO/JJAM-TONG/issues/93)에 선택 범위와 후속 검증을 기록한다.
+[OpenTelemetry API 문맥 어댑터](../../jjamtong/sdk/java/otel-context/README.md)는 유효한 문맥과 명시적 분석·빌드·계측 설정의 연결을 검증한다. 문맥 식별자를 읽은 상태는 실제 메서드 실행·전송의 증명과 구분한다. [ADR 0014](../decisions/0014-otel-api-runtime-boundary.md)와 [#93](https://github.com/DDINGJOO/JJAM-TONG/issues/93)에 선택 범위와 후속 검증을 기록한다.
 
 [Trace 입력 계약 실험](../../experiments/trace_stream_contract/README.md)은 합성 실행 기록의 중복·충돌·부분 입력과 명시적인 분석·빌드·계측 설정 경계를 확인한다. 충돌 재전송은 기존 기록을 보존하고 해당 Trace 조회에 부분 결과로 남긴다. 메모리 안의 작은 계약 검증이며 OTLP 수신·지속 저장·화면 자동 갱신은 구현하지 않았다. [#88](https://github.com/DDINGJOO/JJAM-TONG/issues/88)에 후속 판단과 검증을 연결한다.
 
-[서비스 소스 탐색](../../tools/service_analysis/README.md)은 API·메서드별 정적 후보를 읽는 로컬 경로다. 수집한 선언은 보존하되 기본 목록에서는 생성자·단순 접근자·고립된 비 API 선언을 숨기고, private 표시는 화면에서 전환한다. private 메서드를 숨기면 짧은 점선으로 경유 경로를 따라갈 수 있다. 호출 위치를 펼치면 원래 호출 후보와 각 위치의 분기 문맥을 확인할 수 있다. 그래프 표시 검증은 [#167](https://github.com/DDINGJOO/JJAM-TONG/issues/167), 서비스 소스 탐색은 [#83](https://github.com/DDINGJOO/JJAM-TONG/issues/83)에서 다룬다. 이 경로는 소스 선언의 분석본을 조회하며 배포 산출물·실행 기록과의 일치를 보장하지 않는다.
+[서비스 소스 탐색](../../jjamtong/tools/service_analysis/README.md)은 API·메서드별 정적 후보를 읽는 로컬 경로다. 수집한 선언은 보존하되 기본 목록에서는 생성자·단순 접근자·고립된 비 API 선언을 숨기고, private 표시는 화면에서 전환한다. private 메서드를 숨기면 짧은 점선으로 경유 경로를 따라갈 수 있다. 호출 위치를 펼치면 원래 호출 후보와 각 위치의 분기 문맥을 확인할 수 있다. 그래프 표시 검증은 [#167](https://github.com/DDINGJOO/JJAM-TONG/issues/167), 서비스 소스 탐색은 [#83](https://github.com/DDINGJOO/JJAM-TONG/issues/83)에서 다룬다. 이 경로는 소스 선언의 분석본을 조회하며 배포 산출물·실행 기록과의 일치를 보장하지 않는다.
 
-[메서드별 실행 기록 후보 조회](../../tools/method_evidence/README.md)에서는 선택한 분석기와 통합 색인의 선언을 각각 확인한다. 메서드의 인수와 반환 타입이 실행 기록에 없을 때 같은 클래스에 이름이 같은 선언이 여러 건이거나 목록이 불완전하면 특정 메서드에 실행을 연결하지 않는다. [검증 범위 #85](https://github.com/DDINGJOO/JJAM-TONG/issues/85)
+[메서드별 실행 기록 후보 조회](../../jjamtong/tools/method_evidence/README.md)에서는 선택한 분석기와 통합 색인의 선언을 각각 확인한다. 메서드의 인수와 반환 타입이 실행 기록에 없을 때 같은 클래스에 이름이 같은 선언이 여러 건이거나 목록이 불완전하면 특정 메서드에 실행을 연결하지 않는다. [검증 범위 #85](https://github.com/DDINGJOO/JJAM-TONG/issues/85)
 
-[소스와 바이트코드의 선언 대조](../../tools/method_evidence/README.md#소스와-바이트코드의-선언-대조)는 같은 빌드에서 두 분석기가 확인한 메서드 선언과 미해결 호출을 구분한다. 분석기별로 호출자나 대상 선언이 없는 기록도 페이지를 넘겨 확인할 수 있다. [합성 앱 실행 시험](../../tools/method_evidence/README.md#합성-앱에서-선언과-데이터베이스-조회-비교)에서는 Spring Data의 같은 메서드를 같은 키로 호출해도 이미 읽은 객체가 남아 있는지에 따라 데이터베이스 조회 횟수가 달라졌다. [검증 범위 #85](https://github.com/DDINGJOO/JJAM-TONG/issues/85)
+[소스와 바이트코드의 선언 대조](../../jjamtong/tools/method_evidence/README.md#소스와-바이트코드의-선언-대조)는 같은 빌드에서 두 분석기가 확인한 메서드 선언과 미해결 호출을 구분한다. 분석기별로 호출자나 대상 선언이 없는 기록도 페이지를 넘겨 확인할 수 있다. [합성 앱 실행 시험](../../jjamtong/tools/method_evidence/README.md#합성-앱에서-선언과-데이터베이스-조회-비교)에서는 Spring Data의 같은 메서드를 같은 키로 호출해도 이미 읽은 객체가 남아 있는지에 따라 데이터베이스 조회 횟수가 달라졌다. [검증 범위 #85](https://github.com/DDINGJOO/JJAM-TONG/issues/85)
 
-[빌드 명세·기준선 비교](../experiments/BUILD-INVENTORY-RESULTS.md)는 정적 후보 발견과 파일 검증, 선언 의존 관계 비교를 분리한다. 단위 시험 44개와 합성·공개 대상 판정 15건을 통과했다. 완전한 컴파일 입력이 없는 두 공개 빌드는 부분 상태로 남겼다. [도구](../../tools/build_inventory/README.md)·[계약](../requirements/BUILD-INVENTORY.md)·[#78](https://github.com/DDINGJOO/JJAM-TONG/issues/78)을 연결하며 실제 배포·Trace나 과거 정답표 전체의 검증으로 확대하지 않는다.
+[빌드 명세·기준선 비교](../experiments/BUILD-INVENTORY-RESULTS.md)는 정적 후보 발견과 파일 검증, 선언 의존 관계 비교를 분리한다. 단위 시험 44개와 합성·공개 대상 판정 15건을 통과했다. 완전한 컴파일 입력이 없는 두 공개 빌드는 부분 상태로 남겼다. [도구](../../jjamtong/tools/build_inventory/README.md)·[계약](../requirements/BUILD-INVENTORY.md)·[#78](https://github.com/DDINGJOO/JJAM-TONG/issues/78)을 연결하며 실제 배포·Trace나 과거 정답표 전체의 검증으로 확대하지 않는다.
 
 [Gradle 평가 출력 변환](../requirements/BUILD-INVENTORY.md#발견-후보와-검증한-명세)은 소유자가 제공한 평가 출력을 기존 빌드 명세로 변환한다. 합성 시험에서 프로젝트 경로와 실제 디렉터리를 구분하고, 누락된 소스 입력은 `unavailable`로 표시하면서 확인한 파일 선언과 출처를 보존했다. [#146](https://github.com/DDINGJOO/JJAM-TONG/issues/146)
 
 [근거의 식별자·시간 모델 실험](../experiments/EVIDENCE-MODEL-RESULTS.md)은 현재 PostgreSQL의 세 테이블과 별도로 코드·실행·배포·자원의 논리 계약을 검증했다. 새 단위 시험 21개와 기대값이 독립적인 합성 시나리오 13개가 통과했다. 기존 합성 Java 분석 두 개를 읽기 전용 트랜잭션으로 원본 전체와 대조하고, 빌드·분석·설정이 다른 선택 16건을 거부했다. 연결부는 여섯 종류의 메타데이터 참조만 만들며 제공되지 않은 서비스·배포·실행은 생성하지 않는다. [논리 모델](../requirements/EVIDENCE-MODEL.md)·[ADR 0012](../decisions/0012-evidence-identity-time-model.md)·[합성 판정](../experiments/evidence-model-results.json)·[DB 읽기 판정](../experiments/evidence-model-store-verification.json)을 연결한다. 실제 인증·인가·수집·용량·저장소 이관과 화면 연결은 앞으로 검증한다.
 
-[버전별 메서드 근거 저장 공통부](../experiments/VERSIONED-EVIDENCE-STORE.md)는 DB 비교 후 진행한 첫 로컬 구현이다. [ADR 0005](../decisions/0005-local-versioned-evidence-store.md)에 따라 PostgreSQL에 원본 분석과 분석기별 관계를 원자적으로 보관하고 그래프 조회 계약을 분리했다. 계약·실제 PostgreSQL 경로·기존 trace 회귀 시험 38개가 통과했다. 두 Java 빌드 × 두 분석기의 그래프를 원본 관계와 대조했고, 기존 trace가 이전 빌드에서만 연결됨을 확인했다. DB 재시작 후 재조회도 수행했다. 기업 인증·인가·대체 그래프 엔진·지속 수용량은 앞으로 검증한다. [구현·명령](../../tools/evidence_store/README.md)과 [원시 결과](../experiments/versioned-evidence-store-replay.json)를 연결한다.
+[버전별 메서드 근거 저장 공통부](../experiments/VERSIONED-EVIDENCE-STORE.md)는 DB 비교 후 진행한 첫 로컬 구현이다. [ADR 0005](../decisions/0005-local-versioned-evidence-store.md)에 따라 PostgreSQL에 원본 분석과 분석기별 관계를 원자적으로 보관하고 그래프 조회 계약을 분리했다. 계약·실제 PostgreSQL 경로·기존 trace 회귀 시험 38개가 통과했다. 두 Java 빌드 × 두 분석기의 그래프를 원본 관계와 대조했고, 기존 trace가 이전 빌드에서만 연결됨을 확인했다. DB 재시작 후 재조회도 수행했다. 기업 인증·인가·대체 그래프 엔진·지속 수용량은 앞으로 검증한다. [구현·명령](../../jjamtong/platform/evidence/README.md)과 [원시 결과](../experiments/versioned-evidence-store-replay.json)를 연결한다.
 
 [버전별 코드 그래프 규모 비교](../experiments/GRAPH-SCALE-COMPARISON.md)는 PostgreSQL과 Neo4j에 빌드당 메서드 1만·10만 개, 기본 호출 2개·6개, 이전·새 빌드를 넣어 조회했다. 두 조회 방식과 동시 클라이언트 1·4·8개를 실행했고, 최종 실행의 순차 조회 3,888건·동시 조회 1,248건이 정답과 일치했다. [구현·재현 명령](../../experiments/graph_scale_lab/README.md)과 [원시 결과](../experiments/graph-scale-run.json)를 연결한다. 빌드당 10만 메서드·기본 호출 6개 조건에서 진입점 6단계의 넓은 순차 조회는 PostgreSQL이, 내부 메서드 12단계의 직접 조회와 여섯 질문을 섞은 짧은 동시 조회는 Neo4j가 더 낮은 지연을 보였다. 이 결과는 10만 메서드 조건 전체나 지속 부하의 우위를 뜻하지 않으므로 질문별로 판단한다. 첫 실행의 시간 초과 코드 분류 실패와 수정·전체 재실행도 남겼다. 합성 관계·단일 노드·서로 다른 클라이언트·재사용한 볼륨의 짧은 표본이며 제품 DB 채택·실제 코드 그래프·지속 수용량은 앞으로 검증한다.
 
@@ -129,19 +129,19 @@ Backstage의 카탈로그, Flux의 원본 확인, Crossplane의 자원 제어, �
 
 ## 첫 라이브러리 구현
 
-[빌드 식별 계약 라이브러리](../../libraries/evidence-contract-java/README.md)는 외부 의존성 없는 Java JAR로 만들었다. JDK 17·21에서 각 23개 계약 검증을 통과했으며, JDK 17 JAR을 JDK 21 소비자가 사용하는 검증도 통과했다. [ADR 0002](../decisions/0002-experimental-build-identity.md)와 [실행 기록](../experiments/library-contract-results.json)에 범위와 조건을 남긴다. 메타데이터의 일치를 확인하는 공통부이며 자동 메서드 분석·실행 수집 완료를 뜻하지 않는다. 사용자 요청에 따라 실제 Kafka·Redis·PostgreSQL을 쓰는 합성 MSA 대상도 별도 로컬 저장소에 만들었다. [외부 앱 적용·장애 복구 9개 시나리오와 실행 한계](../experiments/LOCAL-MSA-TARGET.md)를 확인할 수 있다.
+[빌드 식별 계약 라이브러리](../../jjamtong/sdk/java/evidence-contract/README.md)는 외부 의존성 없는 Java JAR로 만들었다. JDK 17·21에서 각 23개 계약 검증을 통과했으며, JDK 17 JAR을 JDK 21 소비자가 사용하는 검증도 통과했다. [ADR 0002](../decisions/0002-experimental-build-identity.md)와 [실행 기록](../experiments/library-contract-results.json)에 범위와 조건을 남긴다. 메타데이터의 일치를 확인하는 공통부이며 자동 메서드 분석·실행 수집 완료를 뜻하지 않는다. 사용자 요청에 따라 실제 Kafka·Redis·PostgreSQL을 쓰는 합성 MSA 대상도 별도 로컬 저장소에 만들었다. [외부 앱 적용·장애 복구 9개 시나리오와 실행 한계](../experiments/LOCAL-MSA-TARGET.md)를 확인할 수 있다.
 
 가상 스레드·Netty·Kafka를 함께 다루는 [실행 모델과 이벤트 경계 조건](../experiments/CODE-ANALYSIS-COMPARISON.md#실행-모델과-이벤트-경계도-함께-검증한다) 중 일부를 [별도 모듈의 21개 로컬 검증](../experiments/EXECUTION-MODEL-RESULTS.md)으로 실행했다. 수동 문맥 유지·누락 탐지, Kafka 재시도·중복, DB 대기·작업 상한과 타임아웃을 확인했다. 별도 JDK 21·25 입력의 pinning 결과도 남겼다. [ADR 0003](../decisions/0003-execution-model-comparison.md)에 실험 경계를 기록하며, 기존 게시판 9개 검증·자동 계측·전체 BDD와 구분한다.
 
 ## 정적 후보와 자동 실행 근거의 첫 연결
 
-[JavaParser·WALA 어댑터](../../tools/java-call-analysis/README.md)와 [버전별 근거 연결 CLI](../../tools/method_evidence/README.md)를 만들고, 별도 Java 대상에서 [124개 기능 실행·30회 비용 측정·빌드/이력 반례](../experiments/METHOD-OBSERVABILITY-RESULTS.md)를 확인했다. private 호출·비동기 문맥·재귀·오류를 관측하고 정적 후보와 실제 부모 관계를 따로 보관한다. OTel의 descriptor 부재로 정확한 overload 실행 선언은 미해결이며, 실제 부분 재분석과 전체 BDD 통과로 처리하지 않는다. [ADR 0004](../decisions/0004-method-evidence-comparison.md)는 이번 비교와 제품 채택을 구분한다.
+[JavaParser·WALA 어댑터](../../jjamtong/analyzers/java/README.md)와 [버전별 근거 연결 CLI](../../jjamtong/tools/method_evidence/README.md)를 만들고, 별도 Java 대상에서 [124개 기능 실행·30회 비용 측정·빌드/이력 반례](../experiments/METHOD-OBSERVABILITY-RESULTS.md)를 확인했다. private 호출·비동기 문맥·재귀·오류를 관측하고 정적 후보와 실제 부모 관계를 따로 보관한다. OTel의 descriptor 부재로 정확한 overload 실행 선언은 미해결이며, 실제 부분 재분석과 전체 BDD 통과로 처리하지 않는다. [ADR 0004](../decisions/0004-method-evidence-comparison.md)는 이번 비교와 제품 채택을 구분한다.
 
 별도로 [실제 Boot·가상 스레드·Netty·Kafka의 3개 흐름](../experiments/METHOD-OBSERVABILITY-RESULTS.md#실제-boot가상-스레드nettykafka에도-적용했다)에도 OTel을 붙였다. 테스트 앱의 trace 플래그 파서를 수정한 새 빌드에서 앱 처리는 성공했으나, HTTP→예약 outbox 발행의 SDK 추적은 분리됐다. Redis 왕복 성공과 Redis 전용 span 미관측도 구분해 남겼다.
 
 ## GitHub의 코드 변경을 DB 이력으로 가져온다
 
-[별도 Playground](https://github.com/DDINGJOO/JJAM-TONG-playground)의 `method-fixture`를 Actions에서 분석하고, 로컬 수집기가 성공한 실행의 결과를 검증해 PostgreSQL에 저장하는 경로를 연결했다. 커밋별 메서드 추가·이름 변경·삭제와 이전 관계 보존의 실제 판정은 [검증 결과](../experiments/GITHUB-EVIDENCE-SYNC.md)에 있다. [실행 명령](../../tools/github_evidence_sync/README.md)과 [ADR 0006](../decisions/0006-github-method-evidence-pull.md)을 함께 읽는다.
+[별도 Playground](https://github.com/DDINGJOO/JJAM-TONG-playground)의 `method-fixture`를 Actions에서 분석하고, 로컬 수집기가 성공한 실행의 결과를 검증해 PostgreSQL에 저장하는 경로를 연결했다. 커밋별 메서드 추가·이름 변경·삭제와 이전 관계 보존의 실제 판정은 [검증 결과](../experiments/GITHUB-EVIDENCE-SYNC.md)에 있다. [실행 명령](../../jjamtong/collectors/github_evidence_sync/README.md)과 [ADR 0006](../decisions/0006-github-method-evidence-pull.md)을 함께 읽는다.
 
 DB는 로컬 루프백에 두고 Actions에는 DB 접속 권한을 주지 않는다. 수집기는 실행 회차·커밋·artifact와 내부 색인의 해시를 대조하며 최신 버전으로 대체하지 않는다. 첫 연결은 일반 Java JAR의 정적 후보이며, Spring Boot 서비스 전체 분석·trace의 지속 수집·화면 자동 갱신과 구분한다.
 
@@ -149,7 +149,7 @@ DB는 로컬 루프백에 두고 Actions에는 DB 접속 권한을 주지 않는
 
 [PostgreSQL 병렬 시험](../../experiments/workspace_checks/README.md)에서 동시 요청 12개로 처리 한도 8건과 16건을 비교했다. 216건 중 과부하로 거절된 요청은 69건에서 0건으로 줄었고 성공 응답의 95백분위 지연은 늘었다. 별도의 30초 연속 조회에서는 2,726건 모두 기준 응답과 일치했다.
 
-[조직별 행 대조](../../experiments/tenant_reads/README.md)에 이어 실제 조회 계정으로 세 테이블을 읽고 권한 회수 뒤 HTTP 403을 확인했다. [읽기 전환](../../tools/evidence_web/README.md#고정된-분석본을-복원본에서-이어-읽기)을 사용하려면 두 DB의 분석본이 고정돼 있고 두 조회 계정의 권한이 같아야 한다. 주 DB 중단 시 복원본에서 일곱 응답을 확인하고 불완전한 복원본은 거절했다. 운영 복구 목표는 별도 과제다.
+[조직별 행 대조](../../experiments/tenant_reads/README.md)에 이어 실제 조회 계정으로 세 테이블을 읽고 권한 회수 뒤 HTTP 403을 확인했다. [읽기 전환](../../jjamtong/tools/evidence_web/README.md#고정된-분석본을-복원본에서-이어-읽기)을 사용하려면 두 DB의 분석본이 고정돼 있고 두 조회 계정의 권한이 같아야 한다. 주 DB 중단 시 복원본에서 일곱 응답을 확인하고 불완전한 복원본은 거절했다. 운영 복구 목표는 별도 과제다.
 
 [장시간 부하·물리 복제·사용자 인증](../../experiments/workspace_checks/CONTINUOUS.md)을 함께 검증했다. 단일 DB에서 조회 연결을 재사용하도록 수정한 뒤 12개 클라이언트가 10분간 보낸 85,158건이 모두 기준 응답과 일치했다. 로그인과 복제를 켠 2분 시험에서 2,289건 모두 기준 응답과 일치했다. 사용자 인증이 필요하면 401, 복제본의 갱신을 확인할 수 없으면 503, DB가 권한을 거절하면 403으로 구분했다. 한 조직의 로컬 사용자와 주 DB가 고정된 읽기 전용 복제본을 대상으로 했다.
 
@@ -171,13 +171,13 @@ DB는 로컬 루프백에 두고 Actions에는 DB 접속 권한을 주지 않는
 
 ## 실제 근거를 화면에서 확인한다
 
-[두 빌드를 비교하는 합성 예제](../../tools/evidence_web/README.md#합성-예제로-빌드-비교하기)에서는 데이터베이스를 준비하지 않고도 같은 실행 기록을 빌드별로 대조할 수 있다. [로컬 검증 과제 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44) 중 화면과 조회 동작을 다룬다. 실제 수집과 운영 성능은 이 예제의 검증 범위에 포함되지 않는다.
+[두 빌드를 비교하는 합성 예제](../../jjamtong/tools/evidence_web/README.md#합성-예제로-빌드-비교하기)에서는 데이터베이스를 준비하지 않고도 같은 실행 기록을 빌드별로 대조할 수 있다. [로컬 검증 과제 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44) 중 화면과 조회 동작을 다룬다. 실제 수집과 운영 성능은 이 예제의 검증 범위에 포함되지 않는다.
 
-[로컬 근거 화면](../../tools/evidence_web/README.md)에서 DB의 분석본을 선택하고 메서드·정적 호출 후보·저장된 실제 Trace를 확인한다. [화면 시나리오와 QA](../experiments/LOCAL-EVIDENCE-WORKSPACE.md)는 버전 전환·부분 수집·불일치와 크기별 가독성을 함께 검증한다. Trace는 서버 시작 파일의 고정 캡처이며 지속 수집·실시간 갱신과 구분한다. 기존 JJAM-TONG 프로토타입 HTML의 디자인과 메뉴를 실제 조회 화면에 재사용했으며 전체 제품 시안은 `/demo`에서 제공한다. [재사용 QA](../experiments/local-platform-reuse-qa.json)는 실제 조회와 합성 데이터의 구분, 메뉴 탐색과 선택 보존을 확인한다.
+[로컬 근거 화면](../../jjamtong/tools/evidence_web/README.md)에서 DB의 분석본을 선택하고 메서드·정적 호출 후보·저장된 실제 Trace를 확인한다. [화면 시나리오와 QA](../experiments/LOCAL-EVIDENCE-WORKSPACE.md)는 버전 전환·부분 수집·불일치와 크기별 가독성을 함께 검증한다. Trace는 서버 시작 파일의 고정 캡처이며 지속 수집·실시간 갱신과 구분한다. 기존 JJAM-TONG 프로토타입 HTML의 디자인과 메뉴를 실제 조회 화면에 재사용했으며 전체 제품 시안은 `/demo`에서 제공한다. [재사용 QA](../experiments/local-platform-reuse-qa.json)는 실제 조회와 합성 데이터의 구분, 메뉴 탐색과 선택 보존을 확인한다.
 
-[선택 경로 진단 #81](https://github.com/DDINGJOO/JJAM-TONG/issues/81)은 분석 전체의 미해결 건수와 현재 그래프에서 확인한 영향을 구분한다. [그래프 조회 정책](../../tools/evidence_store/README.md)에서 정상 선언, 경로 밖 진단과 영향 미확인의 판정 기준을 확인한다.
+[선택 경로 진단 #81](https://github.com/DDINGJOO/JJAM-TONG/issues/81)은 분석 전체의 미해결 건수와 현재 그래프에서 확인한 영향을 구분한다. [그래프 조회 정책](../../jjamtong/platform/evidence/README.md)에서 정상 선언, 경로 밖 진단과 영향 미확인의 판정 기준을 확인한다.
 
-그래프의 메서드에서 같은 빌드와 계측 설정으로 수집한 Trace 후보를 찾아 상세 화면으로 이동할 수 있다. 분석본에서 같은 클래스와 메서드 이름에 해당하는 식별자가 여러 개면 근거 연결을 보류한다. 빈 결과는 선택한 캡처 범위에서만 해석한다. [조회 계약](../../tools/evidence_web/README.md#화면과-조회-계약) · [#110](https://github.com/DDINGJOO/JJAM-TONG/issues/110)
+그래프의 메서드에서 같은 빌드와 계측 설정으로 수집한 Trace 후보를 찾아 상세 화면으로 이동할 수 있다. 분석본에서 같은 클래스와 메서드 이름에 해당하는 식별자가 여러 개면 근거 연결을 보류한다. 빈 결과는 선택한 캡처 범위에서만 해석한다. [조회 계약](../../jjamtong/tools/evidence_web/README.md#화면과-조회-계약) · [#110](https://github.com/DDINGJOO/JJAM-TONG/issues/110)
 
 ## 적용 전후 성능은 얼마나 다른가
 
@@ -193,7 +193,7 @@ DB는 로컬 루프백에 두고 Actions에는 DB 접속 권한을 주지 않는
 
 ## 대규모 코드와 복잡 구조의 분석
 
-앱 실행 지점의 정적 호출 후보는 [독립 정답표 #124](https://github.com/DDINGJOO/JJAM-TONG/issues/124)와 [첫 수집·조회 #125](https://github.com/DDINGJOO/JJAM-TONG/issues/125)를 바탕으로, [#129](https://github.com/DDINGJOO/JJAM-TONG/issues/129)에서 인수 생략·문자열 가변 인수·타입을 확인한 클래스 배열로 확장했다. 초기화·이름 가림·순환 상속의 반례도 검증했다. API 중심 화면에서 선택적으로 열며 소스 후보와 실제 기동·API 등록·요청 실행을 구분한다. [소스 후보 조회 계약](../../tools/service_analysis/README.md#앱-실행-지점의-소스-후보)과 [v2 재검증·18회 비용 측정](../experiments/CODE-ANALYSIS-COMPARISON.md#직접-수집-예산과-정적-호출-형태-확장의-재검증)에 지원 범위·원시값을 기록한다. [#128](https://github.com/DDINGJOO/JJAM-TONG/issues/128)의 직접 수집 예산은 입력·출력 상한이다. [#130](https://github.com/DDINGJOO/JJAM-TONG/issues/130)은 선택한 Java 바이트를 분석 전에 전용 staging 영역으로 복사하고, 발행 provenance에 SHA-256 manifest를 남기는 제한된 로컬 증분을 검증했다. 수집 뒤 원본의 같은 크기 교체도 다른 manifest로 구분한다. 원본 Git revision의 신뢰나 OS 수준의 RSS·CPU·임시 디스크·동시 실행 격리, timeout/kill/restart 경합은 아직 검증하지 않았다. 이 변경은 로컬 검증 상태다. 전체 [D/J/B/R 혼합 전략 비교](../experiments/CODE-ANALYSIS-COMPARISON.md#프로젝트-발견의-혼합-전략과-성과-비교)와 평가된 빌드 모델·나머지 실행 형태는 계속 구현·검증한다.
+앱 실행 지점의 정적 호출 후보는 [독립 정답표 #124](https://github.com/DDINGJOO/JJAM-TONG/issues/124)와 [첫 수집·조회 #125](https://github.com/DDINGJOO/JJAM-TONG/issues/125)를 바탕으로, [#129](https://github.com/DDINGJOO/JJAM-TONG/issues/129)에서 인수 생략·문자열 가변 인수·타입을 확인한 클래스 배열로 확장했다. 초기화·이름 가림·순환 상속의 반례도 검증했다. API 중심 화면에서 선택적으로 열며 소스 후보와 실제 기동·API 등록·요청 실행을 구분한다. [소스 후보 조회 계약](../../jjamtong/tools/service_analysis/README.md#앱-실행-지점의-소스-후보)과 [v2 재검증·18회 비용 측정](../experiments/CODE-ANALYSIS-COMPARISON.md#직접-수집-예산과-정적-호출-형태-확장의-재검증)에 지원 범위·원시값을 기록한다. [#128](https://github.com/DDINGJOO/JJAM-TONG/issues/128)의 직접 수집 예산은 입력·출력 상한이다. [#130](https://github.com/DDINGJOO/JJAM-TONG/issues/130)은 선택한 Java 바이트를 분석 전에 전용 staging 영역으로 복사하고, 발행 provenance에 SHA-256 manifest를 남기는 제한된 로컬 증분을 검증했다. 수집 뒤 원본의 같은 크기 교체도 다른 manifest로 구분한다. 원본 Git revision의 신뢰나 OS 수준의 RSS·CPU·임시 디스크·동시 실행 격리, timeout/kill/restart 경합은 아직 검증하지 않았다. 이 변경은 로컬 검증 상태다. 전체 [D/J/B/R 혼합 전략 비교](../experiments/CODE-ANALYSIS-COMPARISON.md#프로젝트-발견의-혼합-전략과-성과-비교)와 평가된 빌드 모델·나머지 실행 형태는 계속 구현·검증한다.
 
 [정확 입력 재사용 실험](../experiments/ANALYSIS-REUSE-RESULTS.md)은 실제 JavaParser·WALA로 최초·재사용·변경·독립 전체 분석을 대조한다. 10만 줄의 동일 입력은 재사용했고, 30만 줄 단일 입력은 기존 힙 상한에서 실패했다. 별도 작은 예제에서는 다형성·순환 호출·오버로드·브리지를 구분하고, 리플렉션·람다·메서드 참조의 해석 공백을 확인했다. 독립 단위 세 개의 성공은 실제 얽힌 전체 그래프의 분할 성공과 구분한다. [복잡 구조 요구](../requirements/CODE-ANALYSIS-SCALE.md), [ADR 0008](../decisions/0008-exact-input-analysis-reuse.md), [#61](https://github.com/DDINGJOO/JJAM-TONG/issues/61)에서 다음 검증을 연결한다.
 
@@ -285,5 +285,5 @@ record별 출처·시각을 공개 조회로 연결하는 #173과 전체 이력 
 - [Actions 빌드와 실제 요청](../experiments/CONTINUOUS-API-TRACE.md#actions-산출물로-요청을-다시-확인한-실험)에서 합성 앱의 소스와 배포 파일을 대조했다. 요청 경로가 확인된 경우에도 누락된 부모 스팬은 부분 수집으로 남겼다.
 - [고정 이력 탐색](../contracts/SERVICE-HISTORY-QUERY.md#고정-이력-탐색)은 서비스에서 변경·빌드·분석본으로 이동한다. 같은 커밋의 다른 빌드와 같은 빌드의 재분석을 구분한다.
 - [여러 서비스의 요청 추적](../contracts/RUNTIME-FEDERATION.md#로컬-계정별-조회-범위)은 허용된 서비스의 정확한 빌드만 조회한다. 부모 스팬과 별도 연결을 구분하고 권한 밖의 실행은 추정하지 않는다.
-- [화면과 조회 서버의 계약](../../tools/service_analysis/README.md)은 호환성 오류와 미설정을 구분한다. 첫 업무 API 선택에만 검증한 실행 모듈을 적용하며, 사용자가 직접 선택한 뒤에는 늦은 응답이 선택을 바꾸지 않는다.
+- [화면과 조회 서버의 계약](../../jjamtong/tools/service_analysis/README.md)은 호환성 오류와 미설정을 구분한다. 첫 업무 API 선택에만 검증한 실행 모듈을 적용하며, 사용자가 직접 선택한 뒤에는 늦은 응답이 선택을 바꾸지 않는다.
 - [동시 조회 비용](../experiments/WORKSPACE-VALIDATION-CAPACITY.md)은 두 전략의 입력 교체·손상·복구 결과를 비교한다. [네 신호의 사전 검사](../experiments/MULTI-SIGNAL-PREFLIGHT.md)는 사람이 독립적으로 작성한 기대값의 유무와 합성 시험 결과를 구분한다.

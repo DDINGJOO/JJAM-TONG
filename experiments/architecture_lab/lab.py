@@ -378,7 +378,7 @@ def render_report(result):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", type=Path, default=Path("results/architecture-lab"))
+    parser.add_argument("--output", type=Path, default=HERE.parent / "results/architecture-lab")
     parser.add_argument("--changes", type=int, default=200)
     args = parser.parse_args()
     if not __debug__:

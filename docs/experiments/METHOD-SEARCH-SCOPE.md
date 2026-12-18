@@ -32,4 +32,4 @@ JDK 21.0.11과 JavaParser 3.28.2를 사용해 기존 분석기로 합성 Java �
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests.test_method_search_scope -v
 ```
 
-[회귀 테스트](../../tests/test_method_search_scope.py)는 Python 표준 라이브러리로 `SourceWorkspace.methods`와 `SourceWorkspace.summary`의 구조화된 응답을 확인한다. 재현 명령은 고정 스냅샷을 읽으므로 Java 재수집이나 외부 서비스 연결이 필요 없다. 브라우저에서 빈 결과와 파일 진단을 찾아가는 흐름은 미평가 상태다. 검색 응답에서 수집 한계를 직접 전달하는 개선은 상위 이슈 #90에서 다룬다. [서비스 소스 탐색 문서](../../tools/service_analysis/README.md)와 [실험 위키](../wiki/Research-and-Experiments.md)에서 관련 범위를 확인할 수 있다.
+[회귀 테스트](../../tests/test_method_search_scope.py)는 Python 표준 라이브러리로 `SourceWorkspace.methods`와 `SourceWorkspace.summary`의 구조화된 응답을 확인한다. 재현 명령은 고정 스냅샷을 읽으므로 Java 재수집이나 외부 서비스 연결이 필요 없다. 브라우저에서 빈 결과와 파일 진단을 찾아가는 흐름은 미평가 상태다. 검색 응답에서 수집 한계를 직접 전달하는 개선은 상위 이슈 #90에서 다룬다. [서비스 소스 탐색 문서](../../jjamtong/tools/service_analysis/README.md)와 [실험 위키](../wiki/Research-and-Experiments.md)에서 관련 범위를 확인할 수 있다.

@@ -2,7 +2,7 @@
 
 날짜: 2026-11-13. 상태: **별도 Java 검증 모듈의 첫 GitHub 연동에 적용**.
 
-연결: [T25 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44), [갱신 기본안](0001-reconciliation-baseline.md), [저장 계약](0005-local-versioned-evidence-store.md), [실행 명령](../../tools/github_evidence_sync/README.md), [검증 결과](../experiments/GITHUB-EVIDENCE-SYNC.md).
+연결: [T25 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44), [갱신 기본안](0001-reconciliation-baseline.md), [저장 계약](0005-local-versioned-evidence-store.md), [실행 명령](../../jjamtong/collectors/github_evidence_sync/README.md), [검증 결과](../experiments/GITHUB-EVIDENCE-SYNC.md).
 
 ## 코드 변경과 저장을 연결한다
 

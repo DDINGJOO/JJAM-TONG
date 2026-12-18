@@ -10,7 +10,7 @@
 python3 -m unittest experiments.execution_lab.test_oracles -v
 python3 experiments/execution_lab/compare.py \
   --expected-target-revision 9f56f1d54c35ced8a5712efaadbe875a4d1aa5c4 \
-  --output results/execution-comparison.json
+  --output experiments/results/execution-comparison.json
 ```
 
 각 구성에서 12개 요청의 문맥 분리, Kafka 재시도·중복·문맥 누락, 롤백·느린 DB·클라이언트 타임아웃을 검사한다. 누락된 문맥을 정상 연결로 판정하는 반례와 빌드 식별이 틀린 반례도 검사한다. 원시 결과에는 합성 문맥·이벤트 식별자가 포함된다.
@@ -23,7 +23,7 @@ python3 experiments/execution_lab/compare.py \
 python3 experiments/execution_lab/pinning.py \
   --java21 /path/to/jdk-21 \
   --java-new /path/to/jdk-25 \
-  --output results/execution-pinning
+  --output experiments/results/execution-pinning
 ```
 
 JDK 21과 24 이상인 실제 설치 경로를 지정한다. 호스트에 JDK를 설치하거나 기존 앱을 변경하지 않는다. 원시 `.jfr`와 JSON을 지정한 출력 폴더에 저장한다. JFR에는 실행 환경 정보가 들어가므로 공개 결과는 필요한 합성 요약·해시만 기록한다.

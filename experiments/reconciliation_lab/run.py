@@ -217,7 +217,7 @@ def main():
     if not __debug__:
         raise RuntimeError("oracle assertions require normal Python execution, not -O")
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", type=Path, default=Path("results/reconciliation-lab"))
+    parser.add_argument("--output", type=Path, default=HERE.parent / "results/reconciliation-lab")
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--live-github", action="store_true")
     args = parser.parse_args()

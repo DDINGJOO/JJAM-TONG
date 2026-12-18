@@ -85,6 +85,6 @@ Gradle의 논리 프로젝트 경로(`:`는 루트)와 물리 위치인 `project
 
 변환 결과는 기존 수집기가 읽는 `jjamtong.source-layout.v1` 형식이다. 완전한 선언만 변환한다. 선언이나 선택이 누락되거나 모호한 경우, 선택한 집합의 상태가 완전하지 않은 경우, 경로가 안전하지 않은 경우에는 `ValueError`로 거부한다. `.git` 메타데이터 디렉터리와 심볼릭 링크는 소스 루트로 사용할 수 없다. 다른 표기의 경로가 실제로 같은 디렉터리를 가리키거나 디렉터리 범위가 겹쳐도 변환을 거부한다.
 
-출력 레이아웃에는 모듈 식별자와 경로만 담는다. 호출자는 원래 선언의 출처와 상태, 저장소·커밋·빌드의 대응 관계를 별도 근거로 보존한다. [사용 방법](../../tools/build_inventory/README.md#explicit-evaluated-source-root-bridge-151)
+출력 레이아웃에는 모듈 식별자와 경로만 담는다. 호출자는 원래 선언의 출처와 상태, 저장소·커밋·빌드의 대응 관계를 별도 근거로 보존한다. [사용 방법](../../jjamtong/tools/build_inventory/README.md#explicit-evaluated-source-root-bridge-151)
 
-[#208](https://github.com/DDINGJOO/JJAM-TONG/issues/208)에서는 Java 소스 명세를 소유자 Gradle 실행으로 생성한다. 로컬 수집기는 선택한 파일의 바이트와 Git 리비전을 확인한 뒤 해당 버전의 API와 정적 호출 후보를 조회할 수 있게 한다. 빌드 출처 증명과 영구 보관은 후속 작업이다. [실행 방법](../../tools/build_inventory/README.md#소유자-gradle-실행에서-java-소스-명세-생성-208)
+[#208](https://github.com/DDINGJOO/JJAM-TONG/issues/208)에서는 Java 소스 명세를 소유자 Gradle 실행으로 생성한다. 로컬 수집기는 선택한 파일의 바이트와 Git 리비전을 확인한 뒤 해당 버전의 API와 정적 호출 후보를 조회할 수 있게 한다. 빌드 출처 증명과 영구 보관은 후속 작업이다. [실행 방법](../../jjamtong/tools/build_inventory/README.md#소유자-gradle-실행에서-java-소스-명세-생성-208)

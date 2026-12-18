@@ -64,13 +64,13 @@ python3 -m tools.project_analysis record-build \
 
 이 입력은 루트 모듈, 중첩 모듈, 논리 이름과 경로가 다른 모듈, 여러 소스 루트를 명시하는 경로를 제공한다. 빌드 도구의 동적 설정을 자동 평가하거나 임의 저장소를 자동 온보딩하는 기능은 계속 구현해야 한다. 원격 Git 변경 감지와 안전한 빌드 실행도 이 진입점 자체의 기능은 아니다. 기존 [지속 연결 실험](../experiments/CONTINUOUS-API-TRACE.md)의 대상별 실행 설정을 공통 지원의 증거로 확대하지 않는다.
 
-Gradle 모듈 후보는 `settings.gradle(.kts)`의 `include`와 `projectDir`에서 발견한다. 실제 소스 루트는 각 빌드와 플러그인이 평가한 `sourceSets` 정보가 필요하다. 기존 [발견기](../../tools/build_inventory/README.md)는 정적 선언만 읽으며, 평가된 빌드 정보를 공통 입력으로 잇는 작업은 [#122](https://github.com/DDINGJOO/JJAM-TONG/issues/122)에 남긴다. [Gradle 프로젝트 구성](https://docs.gradle.org/current/userguide/multi_project_builds.html)과 [Java 플러그인의 소스 집합](https://docs.gradle.org/current/userguide/java_plugin.html)을 기준으로 후보와 실제 입력을 구분한다.
+Gradle 모듈 후보는 `settings.gradle(.kts)`의 `include`와 `projectDir`에서 발견한다. 실제 소스 루트는 각 빌드와 플러그인이 평가한 `sourceSets` 정보가 필요하다. 기존 [발견기](../../jjamtong/tools/build_inventory/README.md)는 정적 선언만 읽으며, 평가된 빌드 정보를 공통 입력으로 잇는 작업은 [#122](https://github.com/DDINGJOO/JJAM-TONG/issues/122)에 남긴다. [Gradle 프로젝트 구성](https://docs.gradle.org/current/userguide/multi_project_builds.html)과 [Java 플러그인의 소스 집합](https://docs.gradle.org/current/userguide/java_plugin.html)을 기준으로 후보와 실제 입력을 구분한다.
 
-`SpringApplication.run()`의 직접 정적 호출은 [소스 후보 조회](../../tools/service_analysis/README.md#앱-실행-지점의-소스-후보)로 보존한다. [#129](https://github.com/DDINGJOO/JJAM-TONG/issues/129)의 v2 정책은 클래스 리터럴과 문자열 가변 인수, 또는 `Class<?>[]`와 `String[]`을 구분하며 타입·이름 결합이 불확실하면 성공으로 승격하지 않는다. 이것은 명시한 소스 범위의 J 전략이며 자동 모듈 발견이나 기동 확인을 뜻하지 않는다. 인스턴스·Builder·서블릿·Kotlin 등 남은 형태와 빌드 선언·평가된 입력·선택적 런타임 등록 정보의 [비교 계획](../experiments/CODE-ANALYSIS-COMPARISON.md#프로젝트-발견의-혼합-전략과-성과-비교)은 [#123](https://github.com/DDINGJOO/JJAM-TONG/issues/123)에서 계속 다룬다. 앱을 시작하는 지점과 API 요청 핸들러는 구분하며, 소스의 `run()` 호출만으로 기동·API 등록·실제 실행을 확정하지 않는다. 기존 Boot 산출물·Trace 연결 검증은 이 자동 발견 기능의 완료 근거가 아니다.
+`SpringApplication.run()`의 직접 정적 호출은 [소스 후보 조회](../../jjamtong/tools/service_analysis/README.md#앱-실행-지점의-소스-후보)로 보존한다. [#129](https://github.com/DDINGJOO/JJAM-TONG/issues/129)의 v2 정책은 클래스 리터럴과 문자열 가변 인수, 또는 `Class<?>[]`와 `String[]`을 구분하며 타입·이름 결합이 불확실하면 성공으로 승격하지 않는다. 이것은 명시한 소스 범위의 J 전략이며 자동 모듈 발견이나 기동 확인을 뜻하지 않는다. 인스턴스·Builder·서블릿·Kotlin 등 남은 형태와 빌드 선언·평가된 입력·선택적 런타임 등록 정보의 [비교 계획](../experiments/CODE-ANALYSIS-COMPARISON.md#프로젝트-발견의-혼합-전략과-성과-비교)은 [#123](https://github.com/DDINGJOO/JJAM-TONG/issues/123)에서 계속 다룬다. 앱을 시작하는 지점과 API 요청 핸들러는 구분하며, 소스의 `run()` 호출만으로 기동·API 등록·실제 실행을 확정하지 않는다. 기존 Boot 산출물·Trace 연결 검증은 이 자동 발견 기능의 완료 근거가 아니다.
 
 입력은 최대 128개 모듈, 모듈당 32개 및 전체 256개 소스 루트로 제한한다. 겹치는 루트와 경로 이탈·심볼릭 링크를 거부한다. 분석 시간·출력·소스 바이트의 상한도 적용하며, 상한 안의 입력이 모든 동적 호출을 해석한다는 뜻은 아니다.
 
-직접 수집 launcher에도 [별도 예산](../../tools/service_analysis/README.md#직접-수집의-자원-예산)을 적용한다. 선택한 Java 파일 수·파일별/전체 바이트와 출력 크기를 제한하며, 실패할 때 기존 결과를 보존한다. 예산 설정이 바뀌면 비교 정책 해시도 달라진다. 파일을 검사하는 동안의 변경 경쟁과 운영체제 수준 격리는 별도 검증 범위다.
+직접 수집 launcher에도 [별도 예산](../../jjamtong/tools/service_analysis/README.md#직접-수집의-자원-예산)을 적용한다. 선택한 Java 파일 수·파일별/전체 바이트와 출력 크기를 제한하며, 실패할 때 기존 결과를 보존한다. 예산 설정이 바뀌면 비교 정책 해시도 달라진다. 파일을 검사하는 동안의 변경 경쟁과 운영체제 수준 격리는 별도 검증 범위다.
 
 다음 검증은 실제 JVM 수집과 공통 소비 경로를 사용한다.
 

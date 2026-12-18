@@ -48,4 +48,4 @@ Python 시험 88개가 통과했다. 새 화면 소비자 시험 19개와 기존
 
 첫 대상은 로컬의 `playground-boot-local` 조직 라벨이다. `boot-local-b1-r2`와 `boot-local-b2-r2`는 중첩 타입 식별자 오류를 수정한 분석본이며 이전 분석 ID도 이력으로 보존한다. 저장된 정상 등록 요청은 span 10개 중 메서드 정보가 있는 기록이 7개다. `validate`는 두 descriptor 중 어느 것을 실행했는지 미해결이며 외부 부모가 수집되지 않아 Trace는 `PARTIAL`이다.
 
-현재 화면은 단일 로컬 사용자의 한정된 조회 도구다. 기업 인증·인가, Trace 지속 저장·수집, Boot의 CI 발행, 실시간 화면 갱신, 전체 MSA의 비동기 연결과 대형 그래프의 수용량은 앞으로 검증한다. [재현 명령과 조회 상한](../../tools/evidence_web/README.md)을 함께 읽는다.
+현재 화면은 단일 로컬 사용자의 한정된 조회 도구다. 기업 인증·인가, Trace 지속 저장·수집, Boot의 CI 발행, 실시간 화면 갱신, 전체 MSA의 비동기 연결과 대형 그래프의 수용량은 앞으로 검증한다. [재현 명령과 조회 상한](../../jjamtong/tools/evidence_web/README.md)을 함께 읽는다.

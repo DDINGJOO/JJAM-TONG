@@ -72,8 +72,12 @@ class MethodSearchScopeTest(unittest.TestCase):
 
     def assert_summary(self, workspace, data):
         summary = workspace.summary({})
-        for field in ("schema", "service", "metrics", "modules", "limitations", "provenance"):
+        for field in ("schema", "service", "modules", "limitations", "provenance"):
             self.assertEqual(summary[field], data[field], field)
+        # Only the summary augments the captured metrics with a derived inventory.
+        classes = {(method["module"], method["className"]) for method in data["methods"]}
+        self.assertEqual(summary["metrics"], {**data["metrics"], "methodBearingClassCount": len(classes)})
+        self.assertEqual(workspace.current.data["metrics"], data["metrics"])
         self.assertEqual(summary["fileDiagnostics"], data["fileDiagnostics"][:100])
         self.assertEqual(summary["fileDiagnosticCount"], len(data["fileDiagnostics"]))
 
@@ -180,6 +184,17 @@ class MethodSearchScopeTest(unittest.TestCase):
         self.assert_search(workspace, data, dict(query, module="services/dispatch", q="recoverMissingParcel"),
                            match_status="NO_COLLECTED_MATCH", parse_status="PARTIAL")
         self.assert_summary(workspace, data)
+
+    def test_summary_counts_same_named_classes_per_module_without_changing_search_metrics(self):
+        modules = [{"id": name, "sourceFiles": 1} for name in ("lib", "plugins/remote")]
+        methods = [
+            declarations(module["id"], "shared.Mapper", module["id"] + "/Mapper.java", map="public")["map"]
+            for module in modules
+        ]
+        data = snapshot("adapters", "a" * 64, modules, methods, [])
+        workspace = self.workspace(data)
+        self.assertEqual(workspace.summary({})["metrics"]["methodBearingClassCount"], 2)
+        self.assert_search(workspace, data, {"module": "lib", "focus": "all"}, items=methods[:1])
 
     def test_legacy_snapshot_keeps_missing_version_and_collection_evidence_unknown(self):
         data = {"schema": "jjamtong.service-source.v1", "service": {"name": "old-catalog"},

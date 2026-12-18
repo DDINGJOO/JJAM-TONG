@@ -2,7 +2,7 @@
 
 2026-11-14 로컬 실험에서 **10만 줄의 동일 입력은 전체 결과를 재사용했고, 30만 줄 단일 입력은 기존 1 GiB JVM 힙 제한에서 실패했다.** 재사용은 변경되지 않은 입력의 반복 비용을 줄인다. 큰 공통 모듈 내부가 바뀌었을 때의 분석 비용과 메서드 단위 증분 분석은 다음 검증 과제다.
 
-관련 작업은 [#61](https://github.com/DDINGJOO/JJAM-TONG/issues/61)과 상위 [#44](https://github.com/DDINGJOO/JJAM-TONG/issues/44)다. [ADR 0008](../decisions/0008-exact-input-analysis-reuse.md), [복잡 구조 요구](../requirements/CODE-ANALYSIS-SCALE.md), [재현 CLI](../../tools/analysis_reuse/README.md), [구조화한 실측값](analysis-reuse-results.json)을 연결한다.
+관련 작업은 [#61](https://github.com/DDINGJOO/JJAM-TONG/issues/61)과 상위 [#44](https://github.com/DDINGJOO/JJAM-TONG/issues/44)다. [ADR 0008](../decisions/0008-exact-input-analysis-reuse.md), [복잡 구조 요구](../requirements/CODE-ANALYSIS-SCALE.md), [재현 CLI](../../jjamtong/tools/analysis_reuse/README.md), [구조화한 실측값](analysis-reuse-results.json)을 연결한다.
 
 이 문서는 분석기 0.2.0의 당시 결과를 보존한다. 분석기 0.2.1의 [파서 메모리 후속 검증](JAVA-PARSER-MEMORY.md)은 같은 힙의 30만 줄 완료와 소스 위치·관계 대조, 40만 줄 출력 상한 실패를 별도로 기록한다. 후속 성공으로 기존 실패 기록을 덮어쓰지 않는다.
 

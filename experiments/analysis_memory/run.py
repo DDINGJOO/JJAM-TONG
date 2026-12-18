@@ -9,26 +9,32 @@ import subprocess
 
 from experiments.analysis_reuse.run import ROOT, measure, semantic
 
-SOURCE_PREFIX = "tools/java-call-analysis/src/main/java/"
+# A pinned revision may predate the move. Git tree lookups do not follow symlinks.
+SOURCE_PREFIXES = (
+    "jjamtong/analyzers/java/src/main/java/",
+    "analyzers/java/src/main/java/",
+    "tools/java-call-analysis/src/main/java/",
+)
 
 
 def compile_reference(revision, java_home, output):
     """Compile only this repository's analyzer, never the target application's build."""
     revision = subprocess.check_output(["git", "rev-parse", "--verify", "--end-of-options", revision + "^{commit}"], cwd=ROOT, text=True).strip()
-    paths = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", revision, "--", SOURCE_PREFIX],
+    paths = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", revision, "--", *SOURCE_PREFIXES],
                                     cwd=ROOT, text=True).splitlines()
-    if not paths or any(not p.startswith(SOURCE_PREFIX) or not p.endswith(".java") for p in paths):
+    prefix = next((base for base in SOURCE_PREFIXES if all(p.startswith(base) for p in paths)), None)
+    if not paths or not prefix or any(not p.endswith(".java") for p in paths):
         raise ValueError("baseline must contain only the expected Java analyzer sources")
     sources, classes = output / "reference-sources", output / "reference-classes"
     sources.mkdir(); classes.mkdir()
     evidence = {}
     for name in paths:
-        path = sources / Path(name).relative_to(SOURCE_PREFIX)
+        path = sources / Path(name).relative_to(prefix)
         path.parent.mkdir(parents=True, exist_ok=True)
         body = subprocess.check_output(["git", "show", revision + ":" + name], cwd=ROOT)
         path.write_bytes(body)
         evidence[name] = hashlib.sha256(body).hexdigest()
-    dependencies = ROOT / "tools/java-call-analysis/target/dependency"
+    dependencies = ROOT / "jjamtong/analyzers/java/target/dependency"
     subprocess.run([str(java_home / "bin/javac"), "--release", "17", "-cp", str(dependencies / "*"),
                     "-d", str(classes), *map(str, sorted(sources.rglob("*.java")))],
                    check=True, capture_output=True, timeout=60)
@@ -74,7 +80,7 @@ def main():
     revision, classpath, sources = compile_reference(args.baseline_revision, args.java_home, args.output)
     result = {"schema": "jjamtong.analysis-memory-reference.v1", "synthetic": True,
               "baselineRevision": revision, "baselineSourcesSha256": sources,
-              "currentAdapterJarSha256": hashlib.sha256((ROOT / "tools/java-call-analysis/target/java-call-analysis-0.1.0.jar").read_bytes()).hexdigest(),
+              "currentAdapterJarSha256": hashlib.sha256((ROOT / "jjamtong/analyzers/java/target/java-call-analysis-0.1.0.jar").read_bytes()).hexdigest(),
               "comparisonExcludedFields": ["metadata", "input.metadataInputSha256", "provenance.adapterVersion"],
               "diagnosticPurpose": "The 2 GiB baseline is only a correctness reference, not an equal-budget cost comparison.",
               "cases": {}}

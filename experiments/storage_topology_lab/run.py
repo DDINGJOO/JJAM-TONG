@@ -323,7 +323,7 @@ def main():
     parser.add_argument("--primary", choices=ENGINES)
     parser.add_argument("--projection", choices=ENGINES)
     parser.add_argument("--catalog")
-    parser.add_argument("--output", default="results/storage-topology-lab/run.json")
+    parser.add_argument("--output", default="experiments/results/storage-topology-lab/run.json")
     parser.add_argument("--repetitions", type=int, default=5)
     args = parser.parse_args()
     if args.mode == "worker":

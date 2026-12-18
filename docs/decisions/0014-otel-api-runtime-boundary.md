@@ -2,11 +2,11 @@
 
 날짜: 2026-11-14. 상태: **사용자가 선택한 런타임 인터페이스 / 첫 어댑터 검증 범위**.
 
-연결: [런타임 근거 계약 #66](https://github.com/DDINGJOO/JJAM-TONG/issues/66), [입력 계약 실험 #88](https://github.com/DDINGJOO/JJAM-TONG/issues/88), [API 어댑터 #93](https://github.com/DDINGJOO/JJAM-TONG/issues/93), [빌드 식별 계약](../../libraries/evidence-contract-java/README.md).
+연결: [런타임 근거 계약 #66](https://github.com/DDINGJOO/JJAM-TONG/issues/66), [입력 계약 실험 #88](https://github.com/DDINGJOO/JJAM-TONG/issues/88), [API 어댑터 #93](https://github.com/DDINGJOO/JJAM-TONG/issues/93), [빌드 식별 계약](../../jjamtong/sdk/java/evidence-contract/README.md).
 
 ## 결정과 이유
 
-런타임 연동은 OpenTelemetry API를 기준으로 개발한다. 기존 계측이 전달하는 실행 문맥을 활용하고, JJAM-TONG은 코드 분석·빌드 버전과 근거를 정확히 연결하는 책임을 맡는다. 첫 구현은 [Java API 문맥 어댑터](../../libraries/otel-context-java/README.md)다. 이 선택으로 SDK(소프트웨어 개발 키트)·Exporter(전송 구성 요소)·Collector·저장소·배포 방식을 함께 확정하지 않는다.
+런타임 연동은 OpenTelemetry API를 기준으로 개발한다. 기존 계측이 전달하는 실행 문맥을 활용하고, JJAM-TONG은 코드 분석·빌드 버전과 근거를 정확히 연결하는 책임을 맡는다. 첫 구현은 [Java API 문맥 어댑터](../../jjamtong/sdk/java/otel-context/README.md)다. 이 선택으로 SDK(소프트웨어 개발 키트)·Exporter(전송 구성 요소)·Collector·저장소·배포 방식을 함께 확정하지 않는다.
 
 API만 사용하는 라이브러리는 애플리케이션의 전역 SDK를 초기화하지 않는다. 호출자가 명시적으로 전달한 Span(예: `Span.current()`)에서 허용한 식별자·플래그만 읽고, 유효하지 않은 문맥은 미해결로 남긴다. API가 모든 메서드·private 호출·접근자를 자동으로 계측한다고 가정하지 않는다. 실제 span 생성과 자동 계측 범위는 별도 입력·검증이 필요하다.
 

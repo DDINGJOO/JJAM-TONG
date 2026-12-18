@@ -107,7 +107,7 @@ git diff --check
 
 #171은 명시한 manifest의 세 snapshot을 시작 시 고정하는 별도 loopback listener다. 기존
 PostgreSQL workspace나 서비스 분석 화면을 바꾸지 않는다. 실행·입력 양식은
-[조회 서버 README](../../tools/evidence_web/README.md#별도-로컬-이력-http-조회), 최소 지원 필드와
+[조회 서버 README](../../jjamtong/tools/evidence_web/README.md#별도-로컬-이력-http-조회), 최소 지원 필드와
 전송 상한은 [조회 계약](../contracts/SERVICE-HISTORY-QUERY.md#로컬-http의-최소-전송-계약)을 따른다.
 
 첫 구현 뒤 파일 종류를 검사하기 전에 FIFO를 읽기 전용으로 열면 대기하는 문제가 드러났다.

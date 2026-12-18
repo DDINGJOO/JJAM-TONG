@@ -1,6 +1,6 @@
 # 별도 MSA 관측 대상과 로컬 검증
 
-연결: [T25 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44), [라이브러리](../../libraries/evidence-contract-java/README.md), [빌드 식별 결정](../decisions/0002-experimental-build-identity.md), [분석·계측 비교 조건](CODE-ANALYSIS-COMPARISON.md).
+연결: [T25 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44), [라이브러리](../../jjamtong/sdk/java/evidence-contract/README.md), [빌드 식별 결정](../decisions/0002-experimental-build-identity.md), [분석·계측 비교 조건](CODE-ANALYSIS-COMPARISON.md).
 
 사용자가 기존 프로젝트를 지정하는 대신 Kafka·Redis·RDS를 사용하는 실제와 비슷한 MSA 대상을 만들어 달라고 요청했다. 관측 대상은 **별도 로컬 Git 저장소**에 만들었다. JJAM-TONG에는 재사용할 라이브러리와 검증 근거만 둔다. 아래는 최초 로컬 검증의 기록이다.
 

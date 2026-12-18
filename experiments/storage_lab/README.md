@@ -24,7 +24,7 @@ docker compose -f experiments/storage_lab/compose.yaml config --quiet
 
 ```sh
 .local/storage-lab/venv/bin/python -m experiments.storage_lab.run \
-  --quick --repetitions 5 --output results/storage-lab-smoke
+  --quick --repetitions 5 --output experiments/results/storage-lab-smoke
 ```
 
 ## 구현과 판정
@@ -42,7 +42,7 @@ outbox의 **at-least-once**는 같은 작업이 여러 번 전달될 수 있다�
 
 ## 결과·정리
 
-원시 실행 결과는 Git 추적에서 제외한 `results/storage-lab/`에 남고, 공개용 사본은 [storage-engine-run.json](../../docs/experiments/storage-engine-run.json)에 있다. `first_measured_ms`는 이미 데이터를 적재하고 기능을 확인한 뒤의 값이며 차가운 디스크 조회가 아니다. Docker 메모리는 표본이며 최고 사용량을 보장하지 않는다.
+원시 실행 결과는 Git 추적에서 제외한 `experiments/results/storage-lab/`에 남고, 공개용 사본은 [storage-engine-run.json](../../docs/experiments/storage-engine-run.json)에 있다. `first_measured_ms`는 이미 데이터를 적재하고 기능을 확인한 뒤의 값이며 차가운 디스크 조회가 아니다. Docker 메모리는 표본이며 최고 사용량을 보장하지 않는다.
 
 실행 후 전용 컨테이너는 중단한다. 데이터 볼륨은 재현·검토를 위해 남긴다. 아래 명령은 전용 컨테이너·네트워크를 정리하며 볼륨을 삭제하지 않는다.
 

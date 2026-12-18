@@ -14,7 +14,7 @@
 | 10:08:00부터 10:08:59까지 | 정정 기록은 같은 이름의 다른 파드 uid-2를 가리킨다. | revision · record-2 |
 | 10:09:00 | 정정 기록까지 철회되어 실행 위치를 확정할 수 없다. | 없음 |
 
-[조회 함수](replay.py)는 [빌드 명세 검증 도구](../../tools/build_inventory/inventory.py)가 만든
+[조회 함수](replay.py)는 [빌드 명세 검증 도구](../../jjamtong/tools/build_inventory/inventory.py)가 만든
 스냅샷을 받는다. 이 예제에서는 요청 식별자의 마지막 필드인 `incarnation`에 빌드 명세의
 SHA-256 해시를 넣는다. 조직이나 명세가 다르면 `BASELINE_MISMATCH`로 구분한다.
 명세를 기록한 시각과 검증한 시각 중 하나라도 마감 시각보다 늦으면 `INCOMPLETE`를 반환한다.
