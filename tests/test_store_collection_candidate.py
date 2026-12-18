@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 class CollectionCandidateTest(unittest.TestCase):
@@ -56,7 +56,7 @@ class CollectionCandidateTest(unittest.TestCase):
         self.assertEqual(self.original, FlowStore(self.primary).load(self.store_pin, self.collection_pin))
 
     def test_interrupted_write(self):
-        with patch("tools.evidence_web.flow_store.os.write", side_effect=OSError("private")):
+        with patch("jjamtong.tools.evidence_web.flow_store.os.write", side_effect=OSError("private")):
             self.assertEqual({"status": "retry-required"}, self.save("retry-required"))
         self.assertFalse(self.target.exists())
         self.verify_retry()

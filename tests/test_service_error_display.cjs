@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {matchingSpanLabel} = require('../tools/evidence_web/static/unified.js');
+const {matchingSpanLabel} = require('../jjamtong/tools/evidence_web/static/unified.js');
 
 const first = {traceId:'123456789012-a', spanCount:3};
 const second = {traceId:'123456789012-b', spanCount:2};

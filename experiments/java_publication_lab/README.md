@@ -5,7 +5,7 @@
 이 비교의 기준 코드는 `7748983c75f988fd94acdc6b70101581e51ed873`의 분석기 0.2.2다. 프로브는 Git의 해당 커밋에서 Java 소스 전체를 읽어 격리 컴파일한다. 현재 생산자의 클래스 파일을 사용하지 않는다. 해당 커밋을 로컬 Git에서 읽을 수 있어야 한다. 직접 의존성의 역사적 고정 해시, 현재 빌드 명세와 실행 JAR 전체의 목록·해시를 확인한다. 현재 명세는 과거 전이 의존성의 잠금 파일이 아니며 실제 사용한 전체 해시는 결과에 기록한다. 먼저 Java 분석기와 합성 fixture를 준비한다. fixture는 검증용 합성 입력을 뜻한다.
 
 ```sh
-python3 tools/java-call-analysis/build.py
+python3 jjamtong/analyzers/java/build.py
 python3 - <<'PY'
 from pathlib import Path
 from experiments.analysis_reuse.run import scale_fixture
@@ -73,7 +73,7 @@ PY
 생성하는 `synthetic-otlp.log`는 부모 누락과 버전 불일치를 확인하기 위한 **합성 OTLP 기록**이다. 실제 앱을 실행하거나 요청을 캡처하지 않는다. 같은 `PYTHON`·DSN으로 화면을 실행한 뒤 빌드 전환·검색·그래프·오류·부분 결과를 브라우저에서 따로 확인한다.
 
 ```sh
-"$PYTHON" -m tools.evidence_web --tenant java-publication-local --port 28741 \
+"$PYTHON" -m jjamtong.apps.web --tenant java-publication-local --port 28741 \
   --trace-log .local/java-publication/integration/synthetic-otlp.log \
   --telemetry-config cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 "$PYTHON" -m unittest experiments.java_publication_lab.test_probe \

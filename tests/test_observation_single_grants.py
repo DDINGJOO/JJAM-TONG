@@ -1,7 +1,7 @@
 """#7. Recheck current method run grants on every single trace lookup."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observation
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observation
 
 
 class SingleObservationGrantsTest(unittest.TestCase):

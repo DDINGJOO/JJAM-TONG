@@ -1,7 +1,7 @@
 """#7. Apply the analysis window independently of single trace visibility."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observation
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observation
 
 
 class SingleAnalysisSinceTest(unittest.TestCase):

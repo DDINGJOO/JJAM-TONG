@@ -3,7 +3,7 @@ import json
 import unittest
 
 from tests.test_cut_retry_component_targets import digest, target_inputs
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     ComponentTargetOwner, _access_owner, query_cut_retry_component_targets,
     query_cut_retry_component_target_owners,
 )

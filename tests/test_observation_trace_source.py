@@ -1,7 +1,7 @@
 """#7 Select a trace source independently of analysis provenance."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationTraceSourceTest(unittest.TestCase):

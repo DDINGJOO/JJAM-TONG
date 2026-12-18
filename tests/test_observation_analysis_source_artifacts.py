@@ -1,7 +1,7 @@
 """#7 Keep artifact digests paired with the analysis source that supplied them."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class AnalysisSourceArtifactsTest(unittest.TestCase):

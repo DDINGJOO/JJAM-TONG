@@ -7,7 +7,7 @@ import re
 import tempfile
 import threading
 
-from tools.evidence_store.contracts import VersionMismatch
+from jjamtong.platform.evidence.contracts import VersionMismatch
 from .evidence_inputs import (EvidenceInputsWorkspace, MAX_CAPTURED_INPUTS,
                               MAX_CAPTURED_INPUT_BYTES, MAX_INPUT_BYTES as MAX_EVIDENCE_BYTES,
                               _json_bytes, _json_depth)

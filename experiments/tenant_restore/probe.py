@@ -11,9 +11,9 @@ from psycopg.conninfo import make_conninfo
 from experiments.tenant_reads.probe import COLUMNS, check, projection, read
 from experiments.workspace_checks.__main__ import inputs
 from experiments.workspace_checks.lab import Lab, docker
-from tools.evidence_store.postgres import PREFIX, PostgresEvidenceStore
-from tools.evidence_store.tenant_reader import provision_reader, revoke_reader
-from tools.evidence_web.service import EvidenceWorkspace
+from jjamtong.platform.evidence.postgres import PREFIX, PostgresEvidenceStore
+from jjamtong.platform.evidence.tenant_reader import provision_reader, revoke_reader
+from jjamtong.tools.evidence_web.service import EvidenceWorkspace
 
 
 def check_catalog(response, expected):

@@ -11,9 +11,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.evidence_web.history_transport import HistoryRouteAdapter, HistoryTransportError, load_history_transport
-from tools.evidence_web.server import WorkspaceServer
-from tools.service_analysis.test_history import EXAMPLES, analysis_bytes
+from jjamtong.tools.evidence_web.history_transport import HistoryRouteAdapter, HistoryTransportError, load_history_transport
+from jjamtong.tools.evidence_web.server import WorkspaceServer
+from jjamtong.tools.service_analysis.test_history import EXAMPLES, analysis_bytes
 
 
 class HistoryTransportTest(unittest.TestCase):
@@ -21,8 +21,8 @@ class HistoryTransportTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=Path(tempfile.gettempdir()).resolve()) as directory:
             manifest, _ = self._manifest(Path(directory))
             original_close = os.close
-            with patch("tools.evidence_web.history_transport.os.dup", side_effect=NotImplementedError("DUP_CAPABILITY_CANARY")), \
-                    patch("tools.evidence_web.history_transport.os.close", wraps=original_close) as closed:
+            with patch("jjamtong.tools.evidence_web.history_transport.os.dup", side_effect=NotImplementedError("DUP_CAPABILITY_CANARY")), \
+                    patch("jjamtong.tools.evidence_web.history_transport.os.close", wraps=original_close) as closed:
                 with self.assertRaisesRegex(HistoryTransportError, "^UNSUPPORTED_LOCAL_HISTORY_FILES$"):
                     load_history_transport(manifest)
                 # Root/ancestor traversal and manifest opening all own FDs; no
@@ -78,7 +78,7 @@ class HistoryTransportTest(unittest.TestCase):
 
     def _transport_subprocess(self, manifest):
         return subprocess.run(
-            [sys.executable, "-m", "tools.evidence_web.history_main", "--manifest", str(manifest), "--port", "1"],
+            [sys.executable, "-m", "jjamtong.tools.evidence_web.history_main", "--manifest", str(manifest), "--port", "1"],
             cwd=Path.cwd(), capture_output=True, text=True, timeout=2,
         )
 
@@ -177,7 +177,7 @@ class HistoryTransportTest(unittest.TestCase):
             value["snapshots"]["catalog"]["sha256"] = "0" * 64
             manifest.write_text(json.dumps(value))
             invalid = subprocess.run(
-                [sys.executable, "-m", "tools.evidence_web.history_main", "--manifest", str(manifest), "--port", "28741"],
+                [sys.executable, "-m", "jjamtong.tools.evidence_web.history_main", "--manifest", str(manifest), "--port", "28741"],
                 cwd=Path.cwd(), capture_output=True, text=True, timeout=2,
             )
             self.assertEqual(2, invalid.returncode)
@@ -189,7 +189,7 @@ class HistoryTransportTest(unittest.TestCase):
                 occupied.bind(("127.0.0.1", 0)); port = occupied.getsockname()[1]
                 occupied.listen()
                 bind = subprocess.run(
-                    [sys.executable, "-m", "tools.evidence_web.history_main", "--manifest", str(valid_manifest), "--port", str(port)],
+                    [sys.executable, "-m", "jjamtong.tools.evidence_web.history_main", "--manifest", str(valid_manifest), "--port", str(port)],
                     cwd=Path.cwd(), capture_output=True, text=True, timeout=2,
                 )
             self.assertEqual(2, bind.returncode)
@@ -224,7 +224,7 @@ class HistoryTransportTest(unittest.TestCase):
                     raise NotImplementedError("unsupported")
                 return original_open(name, *args, **kwargs)
 
-            with patch("tools.evidence_web.history_transport.os.open", side_effect=unsupported_open):
+            with patch("jjamtong.tools.evidence_web.history_transport.os.open", side_effect=unsupported_open):
                 with self.assertRaisesRegex(HistoryTransportError, "UNSUPPORTED_LOCAL_HISTORY_FILES"):
                     load_history_transport(manifest)
 
@@ -241,8 +241,8 @@ class HistoryTransportTest(unittest.TestCase):
                 closed.append(fd)
                 return original_close(fd)
 
-            with patch("tools.evidence_web.history_transport.os.stat", side_effect=unsupported_stat), \
-                 patch("tools.evidence_web.history_transport.os.close", side_effect=tracking_close):
+            with patch("jjamtong.tools.evidence_web.history_transport.os.stat", side_effect=unsupported_stat), \
+                 patch("jjamtong.tools.evidence_web.history_transport.os.close", side_effect=tracking_close):
                 with self.assertRaisesRegex(HistoryTransportError, "UNSUPPORTED_LOCAL_HISTORY_FILES"):
                     load_history_transport(manifest)
             self.assertGreaterEqual(len(closed), 2)

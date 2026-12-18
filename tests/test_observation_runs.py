@@ -1,7 +1,7 @@
 """#7. Compare synthetic analysis runs without choosing by date or input order."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observation
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observation
 
 
 class ObservationRunsTest(unittest.TestCase):

@@ -11,9 +11,9 @@ from uuid import uuid4
 
 import psycopg
 
-from tools.evidence_store.contracts import GraphResult, VersionMismatch, prepare
-from tools.evidence_store.postgres import PostgresEvidenceStore
-from tools.evidence_store.test_contracts import method, reference, rehash, sample
+from jjamtong.platform.evidence.contracts import GraphResult, VersionMismatch, prepare
+from jjamtong.platform.evidence.postgres import PostgresEvidenceStore
+from jjamtong.platform.evidence.test_contracts import method, reference, rehash, sample
 from .server import WorkspaceServer
 from .service import EvidenceWorkspace, PostgresCatalog, bounded_int
 

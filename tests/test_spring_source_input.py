@@ -68,7 +68,7 @@ import org.springframework.context.annotation.Bean;
 class Wiring { Wiring(@Qualifier(\"main\") java.time.Clock clock) {} @Bean String make(@Qualifier(\"main\") java.time.Clock clock) { return \"x\"; } }
 """, encoding="utf-8")
             output = root / "snapshot.json"
-            run = subprocess.run([sys.executable, "-m", "tools.service_analysis.collect", "--source", str(root), "--output", str(output), "--java-home", os.environ.get("JJAMTONG_TEST_JAVA_HOME", "/Library/Java/JavaVirtualMachines/amazon-corretto-21.jdk/Contents/Home")], cwd=Path(__file__).resolve().parents[1], text=True, capture_output=True, timeout=80)
+            run = subprocess.run([sys.executable, "-m", "jjamtong.tools.service_analysis.collect", "--source", str(root), "--output", str(output), "--java-home", os.environ.get("JJAMTONG_TEST_JAVA_HOME", "/Library/Java/JavaVirtualMachines/amazon-corretto-21.jdk/Contents/Home")], cwd=Path(__file__).resolve().parents[1], text=True, capture_output=True, timeout=80)
             self.assertEqual(run.returncode, 0, run.stderr[-2000:])
             collected = json.loads(output.read_text(encoding="utf-8"))
             first = collected["springInjection"]["records"][0]

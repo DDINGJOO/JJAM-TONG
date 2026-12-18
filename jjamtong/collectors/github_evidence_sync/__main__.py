@@ -39,7 +39,7 @@ def _single(args, continue_on_error=False):
         raise ValueError("JJAMTONG_GITHUB_TOKEN and JJAMTONG_EVIDENCE_DSN are required")
     # Keep --help and injected/offline collection usable without the optional
     # PostgreSQL driver's environment; a real pull still uses the existing store.
-    from tools.evidence_store.postgres import PostgresEvidenceStore
+    from jjamtong.platform.evidence.postgres import PostgresEvidenceStore
     source = SourceConfig(args.repository, args.workflow, args.branch, args.tenant, args.pages)
     collector = Collector(source, GitHubTransport(token), PostgresEvidenceStore(dsn), CONTRACT)
     receipts = collector.collect(args.run_id, continue_on_error, lambda exc: print(
@@ -98,7 +98,7 @@ def _watch_gradle(args):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="python -m tools.github_evidence_sync")
+    parser = argparse.ArgumentParser(prog="python -m jjamtong.collectors.github_evidence_sync")
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("pull", "watch"):
         command = commands.add_parser(name)

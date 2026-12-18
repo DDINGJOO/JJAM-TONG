@@ -1,7 +1,7 @@
 """#7 Select index digests per analysis run of the same build."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationRunIndexesTest(unittest.TestCase):

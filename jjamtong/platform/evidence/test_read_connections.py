@@ -55,10 +55,10 @@ class ReadConnectionTests(unittest.TestCase):
             self.assertIs(second, new)
 
     def test_refresh_after_lifetime(self):
-        with patch("tools.evidence_store.read_connections.monotonic", return_value=100):
+        with patch("jjamtong.platform.evidence.read_connections.monotonic", return_value=100):
             with self.store._connect() as first:
                 pass
-        with patch("tools.evidence_store.read_connections.monotonic", return_value=130):
+        with patch("jjamtong.platform.evidence.read_connections.monotonic", return_value=130):
             with self.store._connect() as next_read:
                 self.assertIsNot(first, next_read)
         first.close.assert_called_once()

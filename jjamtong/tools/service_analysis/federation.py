@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path, PurePosixPath
 
-from tools.evidence_store.contracts import EvidenceTimeout
+from jjamtong.platform.evidence.contracts import EvidenceTimeout
 from .evidence_inputs import _no_duplicates
 from .runtime import MAX_CONFIG_BYTES, SourceRuntimeWorkspace
 from .workspace import SourceWorkspace
@@ -70,7 +70,7 @@ class FederationWorkspace:
 
     @staticmethod
     def _identifier(value):
-        from tools.method_evidence.evidence import IDENTIFIER
+        from jjamtong.tools.method_evidence.evidence import IDENTIFIER
         return isinstance(value, str) and bool(IDENTIFIER.fullmatch(value))
 
     @classmethod

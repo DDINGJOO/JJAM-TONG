@@ -4,8 +4,8 @@ import unittest
 from unittest.mock import patch
 
 import test_flow_history_join
-from tools.evidence_web.flow_join import join_canonical_history, join_history
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_join import join_canonical_history, join_history
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 def compact(record):
@@ -51,7 +51,7 @@ class JoinCycleTest(unittest.TestCase):
                 args = path, sha256(raw).hexdigest(), pin, parent
                 row, = join_history(*args, **self.options)["evidence"]["relations"]
                 self.assertEqual("match", row["deployment"]["status"])
-                with patch("tools.evidence_web.flow_join._relations") as link:
+                with patch("jjamtong.tools.evidence_web.flow_join._relations") as link:
                     with self.assertRaises(ValueError):
                         join_canonical_history(*args, **self.options)
                     link.assert_not_called()

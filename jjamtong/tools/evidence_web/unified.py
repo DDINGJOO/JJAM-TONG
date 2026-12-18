@@ -8,8 +8,7 @@ import json
 from pathlib import Path
 from urllib.parse import urlencode
 
-from tools.issue_cycle_status import inspect_cycle, TOKEN
-from tools.method_evidence.evidence import _scope_rejection
+from jjamtong.tools.method_evidence.evidence import _scope_rejection
 from .captures import count_traces, load_workspace
 from .live_feed import LiveFeed
 from .source_link import SourceLink
@@ -82,6 +81,8 @@ def activity(directory):
     """Only expose the phase, public ticket number and timing, never the private ledger."""
     if directory is None:
         return {"state": "disabled"}
+    from tools.issue_cycle_status import inspect_cycle, TOKEN
+
     try:
         event = json.loads((directory / "relay.json").read_bytes())
         raw = (directory / "plan.json").read_bytes()

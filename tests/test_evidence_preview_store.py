@@ -2,10 +2,10 @@
 from dataclasses import replace
 import unittest
 
-from tools.evidence_store.contracts import SnapshotConflict, VersionMismatch
-from tools.evidence_store.test_contracts import method, reference, rehash, request, sample
-from tools.evidence_web.preview_store import PreviewStore
-from tools.evidence_web.service import EvidenceWorkspace, MissingHistory
+from jjamtong.platform.evidence.contracts import SnapshotConflict, VersionMismatch
+from jjamtong.platform.evidence.test_contracts import method, reference, rehash, request, sample
+from jjamtong.tools.evidence_web.preview_store import PreviewStore
+from jjamtong.tools.evidence_web.service import EvidenceWorkspace, MissingHistory
 
 
 class PreviewStoreTests(unittest.TestCase):

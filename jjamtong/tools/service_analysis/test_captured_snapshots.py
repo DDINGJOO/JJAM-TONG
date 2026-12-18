@@ -60,10 +60,10 @@ class CapturedSnapshotTest(unittest.TestCase):
 
     def test_byte_constructors_do_not_read_or_open_paths(self):
         current, baseline, config = source_payload("alpha"), source_payload("beta"), runtime_payload("alpha")
-        with patch("tools.service_analysis.workspace.Path.read_text", side_effect=AssertionError("path read")), \
-             patch("tools.service_analysis.workspace.Path.open", side_effect=AssertionError("path open")), \
-             patch("tools.service_analysis.runtime.Path.read_text", side_effect=AssertionError("path read")), \
-             patch("tools.service_analysis.runtime.Path.open", side_effect=AssertionError("path open")):
+        with patch("jjamtong.tools.service_analysis.workspace.Path.read_text", side_effect=AssertionError("path read")), \
+             patch("jjamtong.tools.service_analysis.workspace.Path.open", side_effect=AssertionError("path open")), \
+             patch("jjamtong.tools.service_analysis.runtime.Path.read_text", side_effect=AssertionError("path read")), \
+             patch("jjamtong.tools.service_analysis.runtime.Path.open", side_effect=AssertionError("path open")):
             source = SourceWorkspace.from_bytes(current, baseline)
             runtime = SourceRuntimeWorkspace.from_bytes(source, config)
 

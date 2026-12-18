@@ -1,7 +1,7 @@
 """#7 Filter trace target times independently of analysis history."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationTraceTargetTest(unittest.TestCase):

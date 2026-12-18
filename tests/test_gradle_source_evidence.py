@@ -10,9 +10,9 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from tools import project_analysis as project
-from tools.build_inventory import evaluated_gradle, source_layout
-from tools.build_inventory.inventory import canonical_json
+from jjamtong.tools import project_analysis as project
+from jjamtong.tools.build_inventory import evaluated_gradle, source_layout
+from jjamtong.tools.build_inventory.inventory import canonical_json
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -153,7 +153,7 @@ class GradleSourceEvidenceTests(unittest.TestCase):
                 root, config, evidence, expected = self.fixture(name, modules)
                 project_path, evidence_path, output = self.paths(name, config, evidence)
                 run = subprocess.run([
-                    sys.executable, "-m", "tools.project_analysis", "collect", "--project", str(project_path),
+                    sys.executable, "-m", "jjamtong.tools.project_analysis", "collect", "--project", str(project_path),
                     "--output", str(output), "--run-id", name, "--gradle-evidence", str(evidence_path),
                 ], cwd=REPO, text=True, capture_output=True, timeout=180)
                 self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
@@ -288,7 +288,7 @@ class GradleSourceEvidenceTests(unittest.TestCase):
         real_run = subprocess.run
 
         def edit_before_collector(command, *args, **kwargs):
-            if list(command[1:3]) != ["-m", "tools.service_analysis.collect"]:
+            if list(command[1:3]) != ["-m", "jjamtong.tools.service_analysis.collect"]:
                 return real_run(command, *args, **kwargs)
             self.git(root, "update-index", "--assume-unchanged", relative)
             java.write_bytes(changed)
@@ -324,7 +324,7 @@ class GradleSourceEvidenceTests(unittest.TestCase):
 
         def edit_after_collector(command, *args, **kwargs):
             run = real_run(command, *args, **kwargs)
-            if list(command[1:3]) == ["-m", "tools.service_analysis.collect"]:
+            if list(command[1:3]) == ["-m", "jjamtong.tools.service_analysis.collect"]:
                 self.git(root, "update-index", "--assume-unchanged", relative)
                 java.write_bytes(original.replace(b"return 1", b"return 5"))
                 self.assertEqual(self.git(root, "status", "--porcelain"), "")
@@ -356,8 +356,8 @@ class GradleSourceEvidenceTests(unittest.TestCase):
 
     @unittest.skipUnless((JAVA_HOME / "bin/javac").is_file(), "JDK 21 is required")
     def test_legacy_runtime_binding_stays_out_of_gradle_evidence(self):
-        from tools import boot_evidence
-        from tools.service_analysis.runtime import SourceRuntimeWorkspace
+        from jjamtong.tools import boot_evidence
+        from jjamtong.tools.service_analysis.runtime import SourceRuntimeWorkspace
 
         root, config, evidence, _ = self.fixture("legacy-runtime")
         (root / "manifest.json").write_text('{"build": "existing"}')

@@ -11,8 +11,8 @@ from .test_workspace import fixture
 from .workspace import SourceWorkspace
 from .__main__ import SERVICE_ROUTES
 from .live import LiveSourceWorkspace, publish_workspace
-from tools.evidence_web.server import WorkspaceServer
-from tools.evidence_store.contracts import VersionMismatch
+from jjamtong.tools.evidence_web.server import WorkspaceServer
+from jjamtong.platform.evidence.contracts import VersionMismatch
 
 
 def discovery(records=()):

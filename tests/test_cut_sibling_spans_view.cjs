@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {siblingSpanDetails,siblingRequestDetails} = require('../tools/evidence_web/static/unified.js');
+const {siblingSpanDetails,siblingRequestDetails} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const id = n => String(n).repeat(64);
 const candidate = {deploymentSha256:id(1),workloadSha256:id(2),generationSha256:id(3),assetSha256:id(4)};
 const call = {occurredAt:6,buildIdentitySha256:id(5)};

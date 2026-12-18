@@ -1,7 +1,7 @@
 """#7 Select exact method signatures per trace source within a module."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationTraceSourceMethodsTest(unittest.TestCase):

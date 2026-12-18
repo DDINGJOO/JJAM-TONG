@@ -13,11 +13,11 @@ export PYTHON=.local/evidence-store-venv/bin/python
 export JJAMTONG_EVIDENCE_DSN='postgresql://evidence:synthetic-local-only@127.0.0.1:29632/evidence'
 # 비밀 관리 도구나 셸의 비공개 환경에서 Actions 읽기 토큰을 설정한다.
 # JJAMTONG_GITHUB_TOKEN 값을 파일이나 명령 인수에 기록하지 않는다.
-"$PYTHON" -m tools.github_evidence_sync pull \
+"$PYTHON" -m jjamtong.collectors.github_evidence_sync pull \
   --repository DDINGJOO/JJAM-TONG-playground --workflow ci.yml \
   --branch main --tenant local-team --run-id "$GITHUB_RUN_ID" \
   --receipts .local/github-sync/receipts
-"$PYTHON" -m tools.github_evidence_sync watch \
+"$PYTHON" -m jjamtong.collectors.github_evidence_sync watch \
   --repository DDINGJOO/JJAM-TONG-playground --workflow ci.yml \
   --branch main --tenant local-team --pages 3 --interval 30 \
   --receipts .local/github-sync/receipts
@@ -38,7 +38,7 @@ export JJAMTONG_EVIDENCE_DSN='postgresql://evidence:synthetic-local-only@127.0.0
 성공 시 JSON 영수증에 `analysis_run_id`·`index_sha256`·`revision`·`build`와 GitHub 실행·artifact 식별자를 출력한다. `--receipts`를 지정하면 DB 발행 성공 후 로컬 파일에도 저장한다. 영수증은 수집을 건너뛰는 신뢰 원장이 아니며, 파일을 지워도 같은 분석을 다시 가져올 수 있다. 같은 ID·해시는 `replay`가 되고 기존 DB 행은 바뀌지 않는다. DB 저장 뒤 영수증 기록이 실패해도 다음 수집에서 같은 분석을 재시도할 수 있다.
 
 ```sh
-"$PYTHON" -m tools.evidence_store graph \
+"$PYTHON" -m jjamtong.platform.evidence graph \
   --tenant local-team --run-id "$ANALYSIS_RUN_ID" --index-sha256 "$INDEX_SHA256" \
   --analyzer wala \
   --root method-fixture fixture.board.Service list '(Ljava/lang/String;)Ljava/lang/String;' \
@@ -58,7 +58,7 @@ export JJAMTONG_EVIDENCE_DSN='postgresql://evidence:synthetic-local-only@127.0.0
 `manifest.json`에는 `schema` (`jjamtong.github-gradle-source-evidence.v1`), `repository` (`owner/repo`), `repositoryId` (숫자), `workflow` (`.github/workflows/`부터의 경로), `revision`, `runId`, `runAttempt`, `evidenceSha256`을 담는다. `runId`와 `runAttempt`는 JSON 문자열이다. `evidenceSha256`에는 업로드할 `source-evidence.json` 원본 바이트의 SHA-256을 소문자 16진수로 적는다.
 
 ```sh
-python3 -m tools.github_evidence_sync pull-gradle \
+python3 -m jjamtong.collectors.github_evidence_sync pull-gradle \
   --repository example-org/warehouse --workflow java-sources.yaml \
   --branch main --run-id 123456789 --run-attempt 2 --tenant local-example \
   --checkout /absolute/warehouse --java-home /absolute/jdk-21 \
@@ -74,12 +74,12 @@ python3 -m tools.github_evidence_sync pull-gradle \
 `watch-gradle`은 지정한 브랜치 HEAD와 해당 커밋의 Actions 실행을 찾아 소스 명세를 검증한다. `--state-dir`은 저장소·워크플로·브랜치·테넌트 하나에 할당하고, 현재 상태와 비교 기준선을 유지하려면 재시작 때 같은 경로를 사용한다. 운영자가 직접 실행을 고르려면 `pull-gradle`을 사용한다. [브랜치 조회 API](https://docs.github.com/en/rest/branches/branches#get-a-branch) · [워크플로별 실행 조회 API](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow)
 
 ```sh
-python3 -m tools.github_evidence_sync watch-gradle \
+python3 -m jjamtong.collectors.github_evidence_sync watch-gradle \
   --repository example-org/warehouse --workflow java-sources.yaml \
   --branch main --tenant local-example --java-home /absolute/jdk-21 \
   --state-dir /absolute/warehouse-watch --interval 30
 
-python3 -m tools.service_analysis \
+python3 -m jjamtong.tools.service_analysis \
   --workspace-pointer /absolute/warehouse-watch/workspace.json --port 0
 ```
 
@@ -103,8 +103,8 @@ DB의 조직 라벨은 조회 조건이며 사용자 인증·인가를 대신하
 오프라인 경계 검증과 로컬 PostgreSQL 회귀 검증은 다음 명령으로 실행한다. PostgreSQL 검증은 위 환경 변수가 설정되어 있어야 실제 DB에 수행된다.
 
 ```sh
-"$PYTHON" -m unittest tools.test_github_evidence_publish \
-  tools.github_evidence_sync.test_collector tools.github_evidence_sync.test_integration_contract \
-  tools.evidence_store.test_contracts \
-  tools.evidence_store.test_postgres tools.method_evidence.test_evidence -v
+"$PYTHON" -m unittest jjamtong.tools.test_github_evidence_publish \
+  jjamtong.collectors.github_evidence_sync.test_collector jjamtong.collectors.github_evidence_sync.test_integration_contract \
+  jjamtong.platform.evidence.test_contracts \
+  jjamtong.platform.evidence.test_postgres jjamtong.tools.method_evidence.test_evidence -v
 ```

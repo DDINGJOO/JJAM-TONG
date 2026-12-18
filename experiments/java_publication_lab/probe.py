@@ -13,7 +13,7 @@ import re
 
 
 ROOT = Path(__file__).resolve().parents[2]
-ADAPTER = ROOT / "tools" / "java-call-analysis"
+ADAPTER = ROOT / "jjamtong/analyzers/java"
 PUBLICATION_CALL = "ResultPublication.publish(config.output(), result)"
 PRODUCER_COMMIT = "7748983c75f988fd94acdc6b70101581e51ed873"
 

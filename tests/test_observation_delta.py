@@ -1,7 +1,7 @@
 """#7. Explicit run pairs must describe the same method and build."""
 import unittest
 
-from tools.evidence_web.observation_evidence import compare_analysis_runs
+from jjamtong.tools.evidence_web.observation_evidence import compare_analysis_runs
 
 
 class ObservationDeltaTest(unittest.TestCase):

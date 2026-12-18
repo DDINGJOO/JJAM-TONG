@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from experiments import method_observability as runner
-from tools.method_evidence.evidence import digest, file_digest
+from jjamtong.tools.method_evidence.evidence import digest, file_digest
 
 
 class RunnerBoundaryTests(unittest.TestCase):

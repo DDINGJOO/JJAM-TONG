@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_change_failure_downstream import downstream_sample
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     DeploymentTeamClaim, query_change_failure_downstream, query_downstream_contacts,
 )
 

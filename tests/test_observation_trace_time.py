@@ -1,7 +1,7 @@
 """#7 Historical trace visibility precedes analysis matching."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationTraceTimeTest(unittest.TestCase):

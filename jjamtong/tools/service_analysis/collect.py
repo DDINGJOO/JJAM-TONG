@@ -15,7 +15,7 @@ from typing import Optional
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-DEPS = REPO / "tools/java-call-analysis/target/dependency"
+DEPS = REPO / "analyzers/java/target/dependency"
 OUT = REPO.parent / ".local/service-page/compiler"
 EXCLUDED_PARTS = frozenset((".git", "build", ".gradle", "node_modules"))
 DEFAULT_MAX_SOURCE_FILES = 20_000

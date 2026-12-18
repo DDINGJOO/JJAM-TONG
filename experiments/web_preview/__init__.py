@@ -2,9 +2,9 @@
 import argparse
 
 from .data import build_sample
-from tools.evidence_web.preview_store import PreviewStore
-from tools.evidence_web.server import WorkspaceServer
-from tools.evidence_web.service import EvidenceWorkspace
+from jjamtong.tools.evidence_web.preview_store import PreviewStore
+from jjamtong.tools.evidence_web.server import WorkspaceServer
+from jjamtong.tools.evidence_web.service import EvidenceWorkspace
 
 
 class PreviewWorkspace(EvidenceWorkspace):

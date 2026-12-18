@@ -8,9 +8,9 @@ import subprocess
 import sys
 import tempfile
 
-from tools.method_evidence.evidence import (build_identity, create_index, file_digest,
+from jjamtong.tools.method_evidence.evidence import (build_identity, create_index, file_digest,
                                             IDENTIFIER, save_index)
-from tools.module_sources import records, source_files, validate_source_roots
+from jjamtong.tools.module_sources import records, source_files, validate_source_roots
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -136,7 +136,7 @@ def publish(target, module, build_id, include_package, java_home, run_id, output
         metadata = output / "build-manifest.json"
         metadata.write_text(json.dumps(before, indent=2) + "\n")
         analysis = output / "methods.json"
-        subprocess.run([sys.executable, str(ROOT / "tools/java-call-analysis/analyze.py"),
+        subprocess.run([sys.executable, str(ROOT / "analyzers/java/analyze.py"),
                         "--java-home", str(java_home), "--source-root", str(sources),
                         "--artifact", str(artifact), "--module", module, "--metadata", str(metadata),
                         "--output", str(analysis), "--include-package", include_package,

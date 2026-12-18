@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_dependency_component_delta import component_delta_sample
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     DependencyDeclarations, query_dependency_component_delta, query_dependency_component_paths,
 )
 

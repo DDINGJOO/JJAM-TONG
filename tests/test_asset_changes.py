@@ -1,7 +1,7 @@
 from dataclasses import replace
 import unittest
 
-from tools.evidence_web.catalog_assets import AssetClaim, compare_asset_changes, query_asset_impact
+from jjamtong.tools.evidence_web.catalog_assets import AssetClaim, compare_asset_changes, query_asset_impact
 
 
 def asset_fixture():

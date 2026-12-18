@@ -38,7 +38,7 @@ class ReuseTests(unittest.TestCase):
                 for name in ("javaparser", "wala")}, "limitations": ["static"]}))
 
     def execute(self, request=None, name="out.json"):
-        with patch("tools.analysis_reuse.reuse._tool_fingerprints", return_value={"runner": "a"}), patch("tools.analysis_reuse.reuse._run_analyzer", self.fake_analyzer):
+        with patch("jjamtong.tools.analysis_reuse.reuse._tool_fingerprints", return_value={"runner": "a"}), patch("jjamtong.tools.analysis_reuse.reuse._run_analyzer", self.fake_analyzer):
             return execute(request or self.request, self.cache, self.root / name)
 
     def test_cold_then_warm_reattaches_current_manifest(self):
@@ -63,7 +63,7 @@ class ReuseTests(unittest.TestCase):
 
     def test_runner_analyzer_or_jdk_fingerprint_change_invalidates(self):
         self.execute()
-        with patch("tools.analysis_reuse.reuse._tool_fingerprints", return_value={"runner": "changed"}), patch("tools.analysis_reuse.reuse._run_analyzer", self.fake_analyzer):
+        with patch("jjamtong.tools.analysis_reuse.reuse._tool_fingerprints", return_value={"runner": "changed"}), patch("jjamtong.tools.analysis_reuse.reuse._run_analyzer", self.fake_analyzer):
             receipt = execute(self.request, self.cache, self.root / "toolchain.json")
         self.assertEqual("analyzed", receipt["status"])
         self.assertEqual(2, self.calls)
@@ -74,7 +74,7 @@ class ReuseTests(unittest.TestCase):
             self.execute(name="bad.json")
         self.assertFalse((self.root / "bad.json").exists())
         self.write_manifest("build-one")
-        with patch("tools.analysis_reuse.reuse._tool_fingerprints", return_value={"runner": "a"}), patch("tools.analysis_reuse.reuse._run_analyzer", side_effect=RuntimeError("failed")):
+        with patch("jjamtong.tools.analysis_reuse.reuse._tool_fingerprints", return_value={"runner": "a"}), patch("jjamtong.tools.analysis_reuse.reuse._run_analyzer", side_effect=RuntimeError("failed")):
             with self.assertRaisesRegex(RuntimeError, "failed"):
                 execute(self.request, self.cache, self.root / "failed.json")
         self.assertFalse((self.root / "failed.json").exists())
@@ -88,7 +88,7 @@ class ReuseTests(unittest.TestCase):
     def test_mutation_during_analysis_and_existing_output_fail(self):
         def mutate(request, output):
             self.fake_analyzer(request, output); self.java.write_text("class Board { int mutation; }\n")
-        with patch("tools.analysis_reuse.reuse._tool_fingerprints", return_value={"runner": "a"}), patch("tools.analysis_reuse.reuse._run_analyzer", mutate):
+        with patch("jjamtong.tools.analysis_reuse.reuse._tool_fingerprints", return_value={"runner": "a"}), patch("jjamtong.tools.analysis_reuse.reuse._run_analyzer", mutate):
             with self.assertRaises(ValueError):
                 execute(self.request, self.cache, self.root / "mutated.json")
         self.assertFalse((self.root / "mutated.json").exists())
@@ -106,7 +106,7 @@ class ReuseTests(unittest.TestCase):
                 results.append(execute(self.request, self.cache, self.root / name))
             except Exception as error: errors.append(error)
         first = threading.Thread(target=invoke, args=("one.json",)); second = threading.Thread(target=invoke, args=("two.json",))
-        with patch("tools.analysis_reuse.reuse._tool_fingerprints", return_value={"runner": "a"}), patch("tools.analysis_reuse.reuse._run_analyzer", slow):
+        with patch("jjamtong.tools.analysis_reuse.reuse._tool_fingerprints", return_value={"runner": "a"}), patch("jjamtong.tools.analysis_reuse.reuse._run_analyzer", slow):
             first.start(); second.start(); first.join(timeout=5); second.join(timeout=5)
         self.assertFalse(first.is_alive() or second.is_alive())
         self.assertFalse(errors); self.assertEqual(2, len(results)); self.assertEqual(1, len(list(self.cache.glob("*.json"))))
@@ -124,7 +124,7 @@ class ReuseTests(unittest.TestCase):
                     elif failure == "partial-status": value["status"] = "partial"
                     else: value["tools"]["wala"]["calls"] = []
                     output.write_text(json.dumps(value))
-                with patch("tools.analysis_reuse.reuse._tool_fingerprints", return_value={"runner": "a"}), patch("tools.analysis_reuse.reuse._run_analyzer", partial):
+                with patch("jjamtong.tools.analysis_reuse.reuse._tool_fingerprints", return_value={"runner": "a"}), patch("jjamtong.tools.analysis_reuse.reuse._run_analyzer", partial):
                     with self.assertRaises(ValueError):
                         execute(self.request, self.cache, self.root / "partial.json")
                 self.assertFalse((self.root / "partial.json").exists())
@@ -146,7 +146,7 @@ class ReuseTests(unittest.TestCase):
             body = _load_cache(*args)
             self.java.write_text("class Board { int changed; }\n")
             return body
-        with patch("tools.analysis_reuse.reuse._load_cache", mutate):
+        with patch("jjamtong.tools.analysis_reuse.reuse._load_cache", mutate):
             with self.assertRaises(ValueError):
                 self.execute(name="hit-mutation.json")
         self.assertFalse((self.root / "hit-mutation.json").exists())

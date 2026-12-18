@@ -6,7 +6,7 @@ import ssl
 import threading
 from urllib.parse import parse_qs, urlsplit
 
-from tools.evidence_store.contracts import EvidenceTimeout, VersionMismatch
+from jjamtong.platform.evidence.contracts import EvidenceTimeout, VersionMismatch
 from .service import MissingHistory
 
 # Non-SQL consumers share this server. The PostgreSQL adapter still requires
@@ -21,7 +21,7 @@ except ModuleNotFoundError as exc:
     DATABASE_ERRORS = ()
     REPLICA_ERRORS = ()
 else:
-    from tools.evidence_store.streaming import ReplicaNotReady
+    from jjamtong.platform.evidence.streaming import ReplicaNotReady
     REPLICA_ERRORS = (ReplicaNotReady,)
     TIMEOUT_ERRORS = (EvidenceTimeout, psycopg.errors.QueryCanceled)
     ACCESS_ERRORS = (psycopg.errors.InsufficientPrivilege, psycopg.errors.InvalidAuthorizationSpecification,

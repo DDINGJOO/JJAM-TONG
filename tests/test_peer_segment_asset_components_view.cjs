@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {componentViews} = require('../tools/evidence_web/static/unified.js');
+const {componentViews} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const hash = digit => digit.repeat(64);
 const source = {sourceSha256:hash('a'),knownAt:9};
 const selectedEvent = {...source,referenceSha256:hash('b'),validFrom:3,validUntil:12};

@@ -7,9 +7,9 @@ from experiments.analysis_concurrency.probe import compare, pairs
 from experiments.workspace_checks.failover import _source
 from experiments.workspace_checks.lab import Lab
 from experiments.workspace_checks.readers import _catalog
-from tools.evidence_store.postgres import PREFIX
-from tools.evidence_web.failover import FailoverReader
-from tools.evidence_web.service import EvidenceWorkspace
+from jjamtong.platform.evidence.postgres import PREFIX
+from jjamtong.tools.evidence_web.failover import FailoverReader
+from jjamtong.tools.evidence_web.service import EvidenceWorkspace
 
 
 def check_rejection(response, source):

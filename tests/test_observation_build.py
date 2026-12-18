@@ -1,7 +1,7 @@
 """#7 Separate rebuilds of a single commit in observation history."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationBuildTest(unittest.TestCase):

@@ -3,7 +3,7 @@
 import unittest
 from types import MappingProxyType
 
-from tools.evidence_web.security_events import Scope, query_security_events
+from jjamtong.tools.evidence_web.security_events import Scope, query_security_events
 
 
 class SecurityPairLimitsTest(unittest.TestCase):

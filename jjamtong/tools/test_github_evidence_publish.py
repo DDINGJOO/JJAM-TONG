@@ -3,8 +3,8 @@ import hashlib
 import json
 import unittest
 
-from tools.evidence_store.test_contracts import rehash, sample
-from tools.github_evidence_publish import GitHubContext, bundle
+from jjamtong.platform.evidence.test_contracts import rehash, sample
+from jjamtong.tools.github_evidence_publish import GitHubContext, bundle
 
 
 class PublicationTests(unittest.TestCase):

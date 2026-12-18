@@ -1,5 +1,5 @@
 """Paired before/after bursts against one database and an identical listen backlog."""
-from tools.evidence_web.service import EvidenceWorkspace
+from jjamtong.tools.evidence_web.service import EvidenceWorkspace
 from . import load
 
 

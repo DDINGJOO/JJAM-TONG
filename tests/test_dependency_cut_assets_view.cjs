@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {cutAssetComparison} = require('../tools/evidence_web/static/unified.js');
+const {cutAssetComparison} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const part = x => ({namespaceSha256:'e'.repeat(64),nameSha256:x.repeat(64),versionSha256:x.repeat(64)});
 const [a,b,c] = ['a','b','c'].map(part);
 const edge = {parent:a,child:b};

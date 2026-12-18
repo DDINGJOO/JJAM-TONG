@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools.evidence_web import unified
+from jjamtong.tools.evidence_web import unified
 
 
 class UnifiedTest(unittest.TestCase):
@@ -96,7 +96,7 @@ class UnifiedTest(unittest.TestCase):
             (directory / "plan.json").write_text(plan)
             (directory / "relay.json").write_text(json.dumps(event))
             record = dict(status="recorded", notes_sha256="x", finished_at=111)
-            with patch.object(unified, "inspect_cycle", return_value=record):
+            with patch("tools.issue_cycle_status.inspect_cycle", return_value=record):
                 self.assertEqual({"state": "unknown"}, unified.activity(directory))
                 (directory / "active.json").write_text(json.dumps(dict(token="b"*32, plan_sha256=digest)))
                 self.assertEqual(dict(state="claimed", paused=False, issue=52, updatedAt=123,

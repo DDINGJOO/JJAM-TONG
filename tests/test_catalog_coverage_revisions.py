@@ -2,7 +2,7 @@
 from dataclasses import replace
 import unittest
 
-from tools.evidence_web.catalog_assets import (
+from jjamtong.tools.evidence_web.catalog_assets import (
     CatalogSnapshot, RevisedAssetClaim, query_catalog_coverage,
 )
 

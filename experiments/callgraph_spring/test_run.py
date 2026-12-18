@@ -42,7 +42,7 @@ class SpringRunnerTest(unittest.TestCase):
             self.assertEqual(0, built.returncode, built.stderr)
             artifact = root / "fixture.jar"; deterministic_jar(classes, artifact)
             probe = root / "probe"; compile_probe(java_home, probe)
-            base = [str(java_home / "bin/java"), "-Xmx1g", "-cp", os.pathsep.join((str(probe), "tools/java-call-analysis/target/dependency/*")), "StrategyProbe",
+            base = [str(java_home / "bin/java"), "-Xmx1g", "-cp", os.pathsep.join((str(probe), "jjamtong/analyzers/java/target/dependency/*")), "StrategyProbe",
                     "--algorithm", "CHA", "--artifact", str(artifact), "--entrypoint", "sample.Example", "--include-package", "sample"]
             alternate = base[:base.index("--entrypoint")]
             exact = subprocess.run([*base, "--entrypoint-method", "handle(I)I"], capture_output=True, text=True)

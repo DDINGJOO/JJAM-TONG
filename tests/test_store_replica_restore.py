@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 class ReplicaRestoreTest(unittest.TestCase):
@@ -68,7 +68,7 @@ class ReplicaRestoreTest(unittest.TestCase):
         result = self.restore()
         self.assertEqual("invalid_record", result["primaryFailure"])
         self.assertEqual("not_attempted", result["replicaFailure"])
-        with patch("tools.evidence_web.flow_store._read", side_effect=PermissionError) as read:
+        with patch("jjamtong.tools.evidence_web.flow_store._read", side_effect=PermissionError) as read:
             self.assertEqual(dict(status="unavailable", source=None, primaryFailure="restricted",
                                   replicaFailure="not_attempted"), self.restore())
             self.assertEqual(1, read.call_count)

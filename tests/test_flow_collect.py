@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from tools.evidence_web.flow_collect import collect
+from jjamtong.tools.evidence_web.flow_collect import collect
 
 
 class FlowCollectTest(unittest.TestCase):

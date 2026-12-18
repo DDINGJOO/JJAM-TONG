@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_incident_peer_events import peer_event_sample
-from tools.evidence_web.flow_join import query_incident_peer_owners
+from jjamtong.tools.evidence_web.flow_join import query_incident_peer_owners
 
 
 class PeerOwnersTest(unittest.TestCase):

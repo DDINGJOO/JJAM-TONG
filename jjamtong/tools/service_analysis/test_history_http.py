@@ -3,9 +3,9 @@ import json
 from copy import deepcopy
 import unittest
 
-from tools.service_analysis.history_http import HistoryHttpBoundary, HostLocalScope
-from tools.service_analysis.history import ServiceHistoryReader
-from tools.service_analysis.test_history import reader
+from jjamtong.tools.service_analysis.history_http import HistoryHttpBoundary, HostLocalScope
+from jjamtong.tools.service_analysis.history import ServiceHistoryReader
+from jjamtong.tools.service_analysis.test_history import reader
 
 
 class Clock:

@@ -53,9 +53,9 @@ JDK 17.0.21과 21.0.11에서 기존 호출·Boot 경계·새 소스 위치 검�
 저장소 루트에서 기존 고정 도구로 빌드한 뒤 실행한다. 출력 디렉터리는 매번 새 경로여야 한다. JDK 경로는 설치한 JDK 17 또는 21의 경로로 바꾼다.
 
 ```sh
-python3 tools/java-call-analysis/build.py
-python3 tools/java-call-analysis/verify.py --java-home /path/to/jdk17
-python3 tools/java-call-analysis/verify.py --java-home /path/to/jdk21
+python3 jjamtong/analyzers/java/build.py
+python3 jjamtong/analyzers/java/verify.py --java-home /path/to/jdk17
+python3 jjamtong/analyzers/java/verify.py --java-home /path/to/jdk21
 python3 -m experiments.analysis_reuse.run --java-home /path/to/jdk21 --output .local/parser-memory-scale
 python3 -m experiments.analysis_memory.run --java-home /path/to/jdk21 --fixture-dir .local/parser-memory-scale --baseline-revision c447c2c --output .local/parser-memory-reference
 python3 -m experiments.analysis_reuse.run --java-home /path/to/jdk21 --output .local/parser-memory-output-cap --sizes 400000

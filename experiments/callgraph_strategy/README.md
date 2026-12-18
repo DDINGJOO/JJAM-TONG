@@ -29,7 +29,7 @@ CHA는 클래스 계층을 바탕으로 호출 후보를 계산한다. 0-CFA는 
 
 ## 실행과 검증
 
-이미 설치된 JDK와 `tools/java-call-analysis/target/dependency`의 고정 의존성을 사용한다. 새 패키지를 설치하지 않는다.
+이미 설치된 JDK와 `jjamtong/analyzers/java/target/dependency`의 고정 의존성을 사용한다. 새 패키지를 설치하지 않는다.
 
 ```sh
 python3 -m unittest discover -s experiments/callgraph_strategy -t . -v

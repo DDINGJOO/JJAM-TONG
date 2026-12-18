@@ -7,9 +7,9 @@ from pathlib import Path
 import sys
 import time
 
-from tools.evidence_store.contracts import prepare
-from tools.evidence_store.read_connections import ReadConnections
-from tools.evidence_web.service import EvidenceWorkspace
+from jjamtong.platform.evidence.contracts import prepare
+from jjamtong.platform.evidence.read_connections import ReadConnections
+from jjamtong.tools.evidence_web.service import EvidenceWorkspace
 from . import authenticated, capacity, failover, load, outage, permissions, readers, restore, streaming, sustained
 from .lab import IMAGE, Lab
 

@@ -1,7 +1,7 @@
 """Counterexamples for delayed replay and paired graph request accounting."""
 import unittest
 
-from tools.evidence_store.test_contracts import method, rehash, sample
+from jjamtong.platform.evidence.test_contracts import method, rehash, sample
 from .probe import check_counts, check_pending
 
 

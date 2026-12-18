@@ -83,10 +83,10 @@ OTel의 `logging-otlp` exporter가 남긴 JSON에서 허용 항목만 읽는다.
 `TARGET_ROOT`는 별도 대상 체크아웃, `JDK_17`·`JDK_21`은 해당 설치 경로다. OTel JAR은 [Maven Central](https://repo.maven.apache.org/maven2/io/opentelemetry/javaagent/opentelemetry-javaagent/2.33.1/opentelemetry-javaagent-2.33.1.jar)의 2.33.1을 사용하며 SHA-256 `e43a270df53c6f423e0ab157be9c27ccc01d5dc3232e162fe54777573db2f149`를 실행 전에 대조한다. 빌드 ID와 색인 ID는 재사용하지 않는다.
 
 ```sh
-python3 tools/java-call-analysis/build.py
-python3 tools/java-call-analysis/verify.py --java-home "$JDK_17"
-python3 tools/java-call-analysis/verify.py --java-home "$JDK_21"
-python3 -m unittest tools.method_evidence.test_evidence -v
+python3 jjamtong/analyzers/java/build.py
+python3 jjamtong/analyzers/java/verify.py --java-home "$JDK_17"
+python3 jjamtong/analyzers/java/verify.py --java-home "$JDK_21"
+python3 -m unittest jjamtong.tools.method_evidence.test_evidence -v
 
 python3 "$TARGET_ROOT/scripts/build_method_fixture.py" --java-home "$JDK_17" --variant A --build-id method-a1 --smoke
 python3 "$TARGET_ROOT/scripts/build_method_fixture.py" --java-home "$JDK_17" --variant A --build-id method-a2 --smoke

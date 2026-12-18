@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_component_request_segments import segment_sample
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     MethodLocation, SegmentMethod, query_component_request_segments, query_component_segment_methods,
 )
 

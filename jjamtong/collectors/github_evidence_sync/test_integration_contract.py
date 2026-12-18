@@ -4,7 +4,7 @@ import io
 import unittest
 import zipfile
 
-from tools.github_evidence_publish import GitHubContext, bundle
+from jjamtong.tools.github_evidence_publish import GitHubContext, bundle
 from .collector import Collector, GitHubTransport, ImportError, SourceConfig
 from .contract import CONTRACT
 from .test_collector import (ATTEMPT, REPOSITORY, REPOSITORY_ID, RUN_ID, SHA,

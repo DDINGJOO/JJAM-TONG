@@ -2,7 +2,7 @@ from dataclasses import replace
 import unittest
 
 from tests.test_cut_sibling_span_events import digest, event_inputs
-from tools.evidence_web.flow_join import query_cut_sibling_span_events, query_cut_span_event_consumers
+from jjamtong.tools.evidence_web.flow_join import query_cut_sibling_span_events, query_cut_span_event_consumers
 
 
 def consumer_inputs(evidence=None):

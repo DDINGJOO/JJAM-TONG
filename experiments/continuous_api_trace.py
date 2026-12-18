@@ -16,9 +16,9 @@ import subprocess
 import time
 
 from experiments.execution_agent_smoke import AGENT_SHA, BUILD_KEYS, command, digest, file_digest, request, wait_for
-from tools.boot_evidence import publish
-from tools.evidence_store.contracts import SnapshotRef
-from tools.service_analysis.live import publish_workspace
+from jjamtong.tools.boot_evidence import publish
+from jjamtong.platform.evidence.contracts import SnapshotRef
+from jjamtong.tools.service_analysis.live import publish_workspace
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "https://github.com/DDINGJOO/JJAM-TONG-playground"
@@ -174,8 +174,8 @@ def _validate_receipt(receipt, directory, output):
 
 def _validate_generation(receipt, directory, tenant):
     """Check the actual source, artifact and index before resuming this receipt."""
-    from tools.service_analysis.runtime import SourceRuntimeWorkspace
-    from tools.service_analysis.workspace import SourceWorkspace
+    from jjamtong.tools.service_analysis.runtime import SourceRuntimeWorkspace
+    from jjamtong.tools.service_analysis.workspace import SourceWorkspace
     source = _regular(directory / 'source.json', directory)
     runtime = _regular(directory / 'runtime.json', directory)
     workspace = SourceRuntimeWorkspace(SourceWorkspace(source), runtime)
@@ -285,14 +285,14 @@ def prepare(manifest, output, revision):
                        check=True, stdout=log, stderr=subprocess.STDOUT, timeout=180)
     _check_output_bytes(output)
     source = directory / 'source.json'
-    command(['python3', '-m', 'tools.service_analysis.collect', '--source', target, '--output', source,
+    command(['python3', '-m', 'jjamtong.tools.service_analysis.collect', '--source', target, '--output', source,
              '--label', 'public-continuous-playground', '--java-home', manifest['javaHome']])
     index_dir = directory / 'index'
     publish(target, 'board-api', generation, 'io.jjamtong.sandbox.board', Path(manifest['javaHome']), generation, index_dir)
     index_file = index_dir / (generation + '.json')
     index = json.loads(index_file.read_text())
     identity = index['buildIdentity']
-    from tools.evidence_store.postgres import PostgresEvidenceStore
+    from jjamtong.platform.evidence.postgres import PostgresEvidenceStore
     store = PostgresEvidenceStore(os.environ['JJAMTONG_EVIDENCE_DSN'])
     store.initialize(); store.publish(manifest['tenant'], index)
     config, compose = deploy(target, identity, Path(manifest['agent']).resolve(), directory)
@@ -358,7 +358,7 @@ def run(manifest_file, duration, interval):
         selected = receipt['revision'] if receipt else manifest['baselineBinding']['revision']
         if receipt:
             _validate_generation(receipt, receipts[-1].parent, manifest['tenant'])
-        from tools.trace_ingest.ingest import TraceIngest
+        from jjamtong.collectors.trace_ingest.ingest import TraceIngest
         ingest = TraceIngest(os.environ['JJAMTONG_EVIDENCE_DSN']); ingest.initialize()
         logger = logger_output = None
         prior_status = json.loads((output / 'watch-status.json').read_text()) if (output / 'watch-status.json').exists() else {}

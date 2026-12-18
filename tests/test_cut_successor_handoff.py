@@ -2,7 +2,7 @@ from dataclasses import replace
 import unittest
 
 from tests.test_cut_successor_teams import digest, team_inputs
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     DeploymentTeamClaim, query_cut_successor_handoff, query_cut_successor_teams,
 )
 

@@ -1,7 +1,7 @@
 """#7 Keep analysis runs paired with their repositories across shared commits."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationRunRepositoriesTest(unittest.TestCase):

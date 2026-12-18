@@ -4,7 +4,7 @@ import json
 import unittest
 
 from tests.test_component_site_changes import change_sample
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     ChangeDeployment, query_component_change_deployments, query_component_site_changes,
 )
 

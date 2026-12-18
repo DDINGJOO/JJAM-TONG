@@ -11,9 +11,9 @@ import subprocess
 import tempfile
 import time
 
-from tools.build_inventory.baseline import compare
-from tools.build_inventory.discovery import discover_maven
-from tools.build_inventory.inventory import (SafeReader, _json_no_duplicates, capture,
+from jjamtong.tools.build_inventory.baseline import compare
+from jjamtong.tools.build_inventory.discovery import discover_maven
+from jjamtong.tools.build_inventory.inventory import (SafeReader, _json_no_duplicates, capture,
                                              link_analysis, load_snapshot, save_snapshot)
 
 MAX_SIDECAR_BYTES = 10 * 1024 * 1024

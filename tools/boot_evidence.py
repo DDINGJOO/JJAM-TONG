@@ -1,1 +1,0 @@
-../jjamtong/tools/boot_evidence.py

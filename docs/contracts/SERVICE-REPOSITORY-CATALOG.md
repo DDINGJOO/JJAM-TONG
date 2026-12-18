@@ -70,7 +70,7 @@
 저장소 루트에서 다음과 같이 실제 로컬 CLI를 실행한다. 새 패키지는 필요 없다.
 
 ```sh
-python3 -m tools.service_analysis.catalog_cli specs/examples/service-repository-catalog-v1.json \
+python3 -m jjamtong.tools.service_analysis.catalog_cli specs/examples/service-repository-catalog-v1.json \
   --snapshot-id catalog-layout-a --sha256 18fd804d9976d0f8a2486902b8367d073d1b07c7ffc676262e2edbf296accbd0 \
   --tenant-id tenant-alpha --service-id svc-checkout --format text
 ```

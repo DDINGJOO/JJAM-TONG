@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
-const {bindFlowInputs,verificationRecord} = require('../tools/evidence_web/static/unified.js');
+const {bindFlowInputs,verificationRecord} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const hash = text => createHash('sha256').update(text).digest('hex');
 const field = () => ({value:'',focus(){},addEventListener(name,fn){this[name]=fn;}});
 const file=field(), restart=field(), pin=field(), refreshPin=field(), environment=field(), download=field();

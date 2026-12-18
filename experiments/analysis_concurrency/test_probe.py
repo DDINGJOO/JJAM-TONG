@@ -2,7 +2,7 @@
 import unittest
 
 from experiments.workspace_checks.lab import Lab
-from tools.evidence_store.test_contracts import method, rehash, sample
+from jjamtong.platform.evidence.test_contracts import method, rehash, sample
 from .probe import compare, pairs
 
 

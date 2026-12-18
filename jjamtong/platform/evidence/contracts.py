@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 import json
 from typing import Protocol
 
-from tools.method_evidence.evidence import (HEX64, IDENTIFIER, MAX_BYTES, build_identity,
+from jjamtong.tools.method_evidence.evidence import (HEX64, IDENTIFIER, MAX_BYTES, build_identity,
                                             method_key, method_trace_candidates, query, validate_index)
 from .validation import validate_schema
 from .diagnostics import coverage_counts, graph_diagnostics

@@ -1,7 +1,7 @@
 """#7 Scope analysis provenance to its repository across shared runs."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class AnalysisSourceRepositoriesTest(unittest.TestCase):

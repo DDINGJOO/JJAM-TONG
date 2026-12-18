@@ -1,7 +1,7 @@
 """#7 Select multiple trace sources independently of analysis history."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationTraceSourcesTest(unittest.TestCase):

@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.test_audit_successor_link import _batch
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 def org_sample(prior):

@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_peer_segment_requests import segment_sample
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     DeploymentTeamClaim, query_peer_segment_request_teams, query_peer_segment_requests,
 )
 

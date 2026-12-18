@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { tracePageGuard, replaceTracePage } = require('../tools/evidence_web/static/app.js');
+const { tracePageGuard, replaceTracePage } = require('../jjamtong/tools/evidence_web/static/app.js');
 
 function selected() {
   return { mode: 'local-read-only', ready: true, linkedSource: 'generation', rev: { traces: 1 },

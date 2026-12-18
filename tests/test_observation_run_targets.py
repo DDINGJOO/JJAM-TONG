@@ -1,7 +1,7 @@
 """#7 Select a target time per analysis run, independent of collection time."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationRunTargetsTest(unittest.TestCase):

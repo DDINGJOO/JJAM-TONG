@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_shared_failure_events import shared_event_sample
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     AssetTeamPeriod, query_shared_failure_events, query_shared_event_owner_change,
 )
 

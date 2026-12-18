@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_component_impact_requests import request_sample
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     RequestSegment, query_component_impact_requests, query_component_request_segments,
 )
 

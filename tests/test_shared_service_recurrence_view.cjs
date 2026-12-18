@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {serviceRecurrence} = require('../tools/evidence_web/static/unified.js');
+const {serviceRecurrence} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const hash = c => c.repeat(64);
 const peer = {deploymentSha256:hash('1'),buildIdentitySha256:hash('2'),assetKind:'observed'};
 const failure = {occurredAt:6,operationSha256:hash('a'),sourceSha256:hash('b'),referenceSha256:hash('c')};

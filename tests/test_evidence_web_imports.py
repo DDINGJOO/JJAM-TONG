@@ -10,14 +10,14 @@ class WorkspaceImportTests(unittest.TestCase):
         # Ignore site-packages and PYTHONPATH even when the test runner has the driver.
         script = """
 import sys
-from tools.evidence_web.server import WorkspaceServer
-from tools.evidence_web.service import EvidenceWorkspace
+from jjamtong.tools.evidence_web.server import WorkspaceServer
+from jjamtong.tools.evidence_web.service import EvidenceWorkspace
 
 workspace = EvidenceWorkspace(object(), "local", catalog=object())
 assert workspace.context({})["traceSource"] == "not-configured"
 with WorkspaceServer(workspace, 0):
     assert "psycopg" not in sys.modules
-    assert "tools.evidence_store.postgres" not in sys.modules
+    assert "jjamtong.platform.evidence.postgres" not in sys.modules
 try:
     EvidenceWorkspace(object(), "local").snapshots({})
 except ModuleNotFoundError as exc:

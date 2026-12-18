@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import uuid
 
-from tools.method_evidence.evidence import MAX_BYTES, file_digest, method_key, read_otlp
+from jjamtong.tools.method_evidence.evidence import MAX_BYTES, file_digest, method_key, read_otlp
 from .contracts import EvidenceReader, GraphRequest, SnapshotRef
 from .postgres import PostgresEvidenceStore
 

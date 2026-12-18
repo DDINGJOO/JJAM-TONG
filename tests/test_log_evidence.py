@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools.log_evidence.normalize import MAX_RECORDS, correlate, normalize_export, read_export
+from jjamtong.tools.log_evidence.normalize import MAX_RECORDS, correlate, normalize_export, read_export
 
 
 BUILD = {"repository": "local:synthetic", "revision": "revision-a", "build": "build-a",
@@ -178,7 +178,7 @@ class CliSmokeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "logs.json"
             path.write_text(json.dumps(document(record())))
-            run = subprocess.run([sys.executable, "-m", "tools.log_evidence", str(path),
+            run = subprocess.run([sys.executable, "-m", "jjamtong.tools.log_evidence", str(path),
                                   "--tenant", "tenant-a", "--source", "source-a"], cwd=Path(__file__).parents[1],
                                  text=True, capture_output=True, check=True)
         result = json.loads(run.stdout)
@@ -199,11 +199,11 @@ class CliSmokeTests(unittest.TestCase):
             selector = Path(directory) / "selector.json"
             path.write_text(json.dumps(data))
             selector.write_text(json.dumps(selection()))
-            run = subprocess.run([sys.executable, "-m", "tools.log_evidence", str(path),
+            run = subprocess.run([sys.executable, "-m", "jjamtong.tools.log_evidence", str(path),
                                   "--tenant", "tenant-a", "--source", "source-a",
                                   "--selection", str(selector)], cwd=Path(__file__).parents[1],
                                  text=True, capture_output=True, check=True)
-            foreign_scope = subprocess.run([sys.executable, "-m", "tools.log_evidence", str(path),
+            foreign_scope = subprocess.run([sys.executable, "-m", "jjamtong.tools.log_evidence", str(path),
                                             "--tenant", "tenant-b", "--source", "source-b",
                                             "--selection", str(selector)], cwd=Path(__file__).parents[1],
                                            text=True, capture_output=True, check=True)
@@ -227,7 +227,7 @@ class CliSmokeTests(unittest.TestCase):
             selector = Path(directory) / "selector.json"
             path.write_text(json.dumps(document(record(), record(), record())))
             selector.write_text("{\"secret\":\"do-not-print\"")
-            run = subprocess.run([sys.executable, "-m", "tools.log_evidence", str(path),
+            run = subprocess.run([sys.executable, "-m", "jjamtong.tools.log_evidence", str(path),
                                   "--max-records", "2", "--selection", str(selector)],
                                  cwd=Path(__file__).parents[1], text=True, capture_output=True, check=True)
         result = json.loads(run.stdout)
@@ -243,7 +243,7 @@ class CliSmokeTests(unittest.TestCase):
             selector = Path(directory) / "selector.json"
             path.write_text(json.dumps(document(record())))
             selector.write_text('{"tenant":"tenant-a","tenant":"secret-tenant"}')
-            run = subprocess.run([sys.executable, "-m", "tools.log_evidence", str(path),
+            run = subprocess.run([sys.executable, "-m", "jjamtong.tools.log_evidence", str(path),
                                   "--selection", str(selector)], cwd=Path(__file__).parents[1],
                                  text=True, capture_output=True, check=True)
         result = json.loads(run.stdout)
@@ -256,7 +256,7 @@ class CliSmokeTests(unittest.TestCase):
             selector = Path(directory) / "selector.json"
             path.write_text(json.dumps(document(record())))
             selector.write_bytes(b'{"secret":"' + b"x" * (16 * 1024) + b'"}')
-            run = subprocess.run([sys.executable, "-m", "tools.log_evidence", str(path),
+            run = subprocess.run([sys.executable, "-m", "jjamtong.tools.log_evidence", str(path),
                                   "--selection", str(selector)], cwd=Path(__file__).parents[1],
                                  text=True, capture_output=True, check=True)
         result = json.loads(run.stdout)
@@ -269,7 +269,7 @@ class CliSmokeTests(unittest.TestCase):
             path.write_text(json.dumps(document(record())))
             for limit in ("0", "-1", str(MAX_RECORDS + 1), "secret-limit-marker"):
                 with self.subTest(limit=limit):
-                    run = subprocess.run([sys.executable, "-m", "tools.log_evidence", str(path),
+                    run = subprocess.run([sys.executable, "-m", "jjamtong.tools.log_evidence", str(path),
                                           "--max-records", limit], cwd=Path(__file__).parents[1],
                                          text=True, capture_output=True)
                     self.assertEqual(2, run.returncode)

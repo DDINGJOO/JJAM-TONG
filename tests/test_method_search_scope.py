@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from tools.service_analysis.workspace import SourceWorkspace
+from jjamtong.tools.service_analysis.workspace import SourceWorkspace
 
 
 def declarations(module, class_name, path, **visibilities):

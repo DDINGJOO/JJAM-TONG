@@ -11,8 +11,8 @@ from . import test_runtime
 
 class RuntimeContractTest(unittest.TestCase):
     def test_assets_and_agents_distinguish_skew_bad_match_and_empty_results(self):
-        from tools.evidence_web.server import WorkspaceServer, QUERY_CONTRACT_HEADER
-        from tools.evidence_web import unified
+        from jjamtong.tools.evidence_web.server import WorkspaceServer, QUERY_CONTRACT_HEADER
+        from jjamtong.tools.evidence_web import unified
         from .__main__ import QUERY_CONTRACT, SERVICE_ROUTES
 
         fixture = test_runtime.RuntimeWorkspaceTest()

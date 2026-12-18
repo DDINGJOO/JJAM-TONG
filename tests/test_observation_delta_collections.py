@@ -1,7 +1,7 @@
 """#7. Select separate collection times for runs sharing a target time."""
 import unittest
 
-from tools.evidence_web.observation_evidence import compare_analysis_runs
+from jjamtong.tools.evidence_web.observation_evidence import compare_analysis_runs
 
 
 class ObservationDeltaCollectionsTest(unittest.TestCase):

@@ -46,7 +46,7 @@ from experiments.trace_integrity_history_lab import (
     _page_all,
     _write_registry,
 )
-from tools.service_analysis.trace_integrity import (
+from jjamtong.tools.service_analysis.trace_integrity import (
     MAX_REPORTS,
     TraceIntegrityWorkspace,
     _report,

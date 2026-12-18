@@ -85,8 +85,8 @@ cursor를 발급하는 행위는 인가가 아니며, cursor에는 허용 범위
 
 ## 후속 구현 슬라이스와 의존성
 
-1. 불변 서비스/저장소/연결과 catalog snapshot 읽기는 [로컬 카탈로그 계약](../contracts/SERVICE-REPOSITORY-CATALOG.md)으로 구현·검증한다. `tools.service_analysis.catalog`는 호출자가 고정한 바이트·snapshot ID·SHA-256·테넌트 범위와 명시 ID만 읽는다. 공통 출처·시간·버전·상태와 연결 신뢰를 보존하고, 입력 변조·잘못된 참조를 거부한다. JSON·사람용 CLI는 이 로컬 reader를 사용하며, 실제 수집·인증·인가·서비스 이력 웹 화면은 별도다. 이전의 축소 입력 형식은 수락 전 계약 보완으로 교체했으며 자동 추정해 수용하지 않는다.
-2. `tools.service_analysis.history`는 catalog/history/analysis 세 고정 snapshot을 함께 읽는 제한된 로컬 reader다. 같은 commit의 서로 다른 build/artifact, 같은 build의 재분석, source-only와 잘못된 Trace 상위 관계를 stable ID·정확한 `analysisRunId`/`indexSha256`로 구분한다. 이 구현은 합성 입력만 읽으며 PR 증명·원격 수집·cursor·HTTP·조직 인가를 제공하지 않는다.
+1. 불변 서비스/저장소/연결과 catalog snapshot 읽기는 [로컬 카탈로그 계약](../contracts/SERVICE-REPOSITORY-CATALOG.md)으로 구현·검증한다. `jjamtong.tools.service_analysis.catalog`는 호출자가 고정한 바이트·snapshot ID·SHA-256·테넌트 범위와 명시 ID만 읽는다. 공통 출처·시간·버전·상태와 연결 신뢰를 보존하고, 입력 변조·잘못된 참조를 거부한다. JSON·사람용 CLI는 이 로컬 reader를 사용하며, 실제 수집·인증·인가·서비스 이력 웹 화면은 별도다. 이전의 축소 입력 형식은 수락 전 계약 보완으로 교체했으며 자동 추정해 수용하지 않는다.
+2. `jjamtong.tools.service_analysis.history`는 catalog/history/analysis 세 고정 snapshot을 함께 읽는 제한된 로컬 reader다. 같은 commit의 서로 다른 build/artifact, 같은 build의 재분석, source-only와 잘못된 Trace 상위 관계를 stable ID·정확한 `analysisRunId`/`indexSha256`로 구분한다. 이 구현은 합성 입력만 읽으며 PR 증명·원격 수집·cursor·HTTP·조직 인가를 제공하지 않는다.
 3. GitHub 등 원본별 change/commit 수집 어댑터와 proven-edge 저장을 구현한다. 원본 권한,
    보존 및 재확인·변경 알림 계약이 선행한다.
 4. build/artifact/analysis catalog을 기존 build·analysis 메타데이터와 정확히 연결하고

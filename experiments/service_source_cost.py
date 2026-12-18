@@ -13,7 +13,7 @@ import sys
 import time
 
 REPO = Path(__file__).resolve().parents[1]
-DEPS = REPO / "tools/java-call-analysis/target/dependency"
+DEPS = REPO / "jjamtong/analyzers/java/target/dependency"
 
 
 def fixture(root, target):
@@ -78,7 +78,7 @@ def main():
             or not 1 <= args.deadline <= 180):
         parser.error("bounded unique sizes, repetitions and deadline required")
     args.output.mkdir(parents=True, exist_ok=False)
-    original = (REPO / "tools/service_analysis/SourceIndex.java").read_text(encoding="utf-8")
+    original = (REPO / "jjamtong/tools/service_analysis/SourceIndex.java").read_text(encoding="utf-8")
     marker = ".setStoreTokens(true)"
     if original.count(marker) != 1:
         raise ValueError("expected one explicit token-retention setting")

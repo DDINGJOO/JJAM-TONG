@@ -4,8 +4,8 @@ from threading import Lock
 
 import psycopg
 
-from tools.evidence_store.contracts import GraphResult, VersionMismatch, identifier
-from tools.evidence_store.postgres import PREFIX
+from jjamtong.platform.evidence.contracts import GraphResult, VersionMismatch, identifier
+from jjamtong.platform.evidence.postgres import PREFIX
 from .service import PostgresCatalog
 
 _ACCESS_ERRORS = (psycopg.errors.InsufficientPrivilege, psycopg.errors.InvalidAuthorizationSpecification,

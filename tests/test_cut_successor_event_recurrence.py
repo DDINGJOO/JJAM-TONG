@@ -2,7 +2,7 @@ from dataclasses import replace
 import unittest
 
 from tests.test_cut_successor_owner_change import digest, owner_change_inputs
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     ClassifiedAssetEvent, SharedAssetEvent, query_cut_successor_owner_change,
     query_cut_successor_event_recurrence,
 )

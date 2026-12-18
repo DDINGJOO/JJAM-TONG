@@ -19,7 +19,7 @@ class GradleWatchCliTests(unittest.TestCase):
         for status, expected_code in (("published", 0), ("pending", 0), ("error", 1)):
             with self.subTest(status=status), \
                     patch.dict(os.environ, {"JJAMTONG_GITHUB_TOKEN": "example"}), \
-                    patch("tools.github_evidence_sync.gradle_watch.GradleWatcher") as watcher, \
+                    patch("jjamtong.collectors.github_evidence_sync.gradle_watch.GradleWatcher") as watcher, \
                     redirect_stdout(io.StringIO()) as output:
                 watcher.return_value.__enter__.return_value.poll.return_value = {"status": status}
                 self.assertEqual(cli.main([*self.args, "--once"]), expected_code)
@@ -32,7 +32,7 @@ class GradleWatchCliTests(unittest.TestCase):
 
     def test_watch_backs_off_recovers_and_prints_changed_status_only(self):
         with patch.dict(os.environ, {"JJAMTONG_GITHUB_TOKEN": "example"}), \
-                patch("tools.github_evidence_sync.gradle_watch.GradleWatcher") as watcher, \
+                patch("jjamtong.collectors.github_evidence_sync.gradle_watch.GradleWatcher") as watcher, \
                 patch.object(cli.time, "sleep") as sleep, redirect_stdout(io.StringIO()) as output:
             watcher.return_value.__enter__.return_value.poll.side_effect = [
                 {"status": "error", "reason": "GITHUB_REQUEST_FAILED"},

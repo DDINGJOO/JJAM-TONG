@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_shared_event_service_handoff import service_handoff_sample
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     Request, ServiceOutcome, query_shared_event_service_handoff, query_shared_service_recurrence,
 )
 

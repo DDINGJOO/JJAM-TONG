@@ -404,7 +404,7 @@ class CommunityCaptureTests(unittest.TestCase):
         legacy = self.output / 'community-command-resource-spans.jsonl'
         legacy.write_bytes((message() + b'\n') * 900)
         store = Store()
-        from tools.evidence_store.contracts import SnapshotRef
+        from jjamtong.platform.evidence.contracts import SnapshotRef
         ref = SnapshotRef(self.page['tenant'], self.page['ref']['runId'], self.page['ref']['indexSha256'])
         store.ingest(self.page['tenant'], self.page['sourceId'], legacy, ref, 'b' * 64)
         before = legacy.read_bytes()
@@ -548,7 +548,7 @@ class CommunityCaptureTests(unittest.TestCase):
             capture_module.RETAINED_BYTES = old
 
     def test_retention_measurement_precedes_refused_write_and_survives_restart(self):
-        from tools.service_analysis.collection_status import CollectionStatusWorkspace
+        from jjamtong.tools.service_analysis.collection_status import CollectionStatusWorkspace
 
         module = 'invoice-emitter'
         page = dict(self.page, sourceId='billing-stream')

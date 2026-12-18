@@ -8,8 +8,8 @@ from uuid import uuid4
 from psycopg import sql
 from psycopg.errors import InsufficientPrivilege
 
-from tools.evidence_store.contracts import SnapshotRef
-from tools.evidence_store.postgres import PREFIX
+from jjamtong.platform.evidence.contracts import SnapshotRef
+from jjamtong.platform.evidence.postgres import PREFIX
 
 SCHEMA = sql.Identifier(PREFIX.rstrip("."))
 TABLE = sql.Identifier(PREFIX.rstrip("."), "analysis")

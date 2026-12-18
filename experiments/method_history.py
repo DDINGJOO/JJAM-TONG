@@ -8,7 +8,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.method_evidence.evidence import (digest, file_digest, load_index, method_key,
+from jjamtong.tools.method_evidence.evidence import (digest, file_digest, load_index, method_key,
                                              query, read_otlp, save_index)
 
 

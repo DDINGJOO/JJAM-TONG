@@ -7,8 +7,8 @@ import unittest
 import uuid
 from unittest.mock import patch
 
-from tools.evidence_store.contracts import SnapshotRef
-from tools.method_evidence.evidence import read_otlp
+from jjamtong.platform.evidence.contracts import SnapshotRef
+from jjamtong.tools.method_evidence.evidence import read_otlp
 from .ingest import MAX_LINE_BYTES, TraceIngest, _normalize_line
 
 
@@ -103,7 +103,7 @@ class NormalizationTests(unittest.TestCase):
 @unittest.skipUnless(os.environ.get("JJAMTONG_EVIDENCE_DSN"), "Local PostgreSQL DSN not provided")
 class IngestPostgresTests(unittest.TestCase):
     def setUp(self):
-        from tools.evidence_store.test_contracts import sample
+        from jjamtong.platform.evidence.test_contracts import sample
         self.dsn = os.environ["JJAMTONG_EVIDENCE_DSN"]
         self.tool = TraceIngest(self.dsn)
         self.tool.evidence.initialize()
@@ -305,7 +305,7 @@ class IngestPostgresTests(unittest.TestCase):
 
     def test_span_budget_commits_only_consumed_prefix_then_resumes(self):
         self.log.write_bytes(line() + line(trace="9" * 32, span="a" * 16))
-        with patch("tools.trace_ingest.ingest.MAX_BATCH_SPANS", 1):
+        with patch("jjamtong.collectors.trace_ingest.ingest.MAX_BATCH_SPANS", 1):
             result = self.ingest()
         self.assertEqual((1, 0), (result["accepted"], result["rejected"]))
         self.assertIn("BATCH_SPAN_LIMIT", result["reasons"])
@@ -320,7 +320,7 @@ class IngestPostgresTests(unittest.TestCase):
     def test_byte_budget_between_complete_records_resumes_without_modifying_raw(self):
         payload = line() + line(trace='9' * 32, span='a' * 16) + line(trace='b' * 32, span='c' * 16)
         self.log.write_bytes(payload)
-        with patch('tools.trace_ingest.ingest.MAX_BATCH_BYTES', len(line()) + 50):
+        with patch('jjamtong.collectors.trace_ingest.ingest.MAX_BATCH_BYTES', len(line()) + 50):
             first = self.ingest()
             self.assertEqual(1, first['accepted'])
             self.assertEqual(len(line()), first['nextOffset'])
@@ -337,7 +337,7 @@ class IngestPostgresTests(unittest.TestCase):
         item = message_from_line()
         item['scopeSpans'][0]['spans'].append(message_from_line(line(trace='9' * 32, span='a' * 16))['scopeSpans'][0]['spans'][0])
         self.log.write_bytes(encoded_message(item))
-        with patch('tools.trace_ingest.ingest.MAX_BATCH_SPANS', 1):
+        with patch('jjamtong.collectors.trace_ingest.ingest.MAX_BATCH_SPANS', 1):
             result = self.ingest()
         self.assertEqual(0, result['nextOffset'])
         self.assertEqual(0, result['accepted'])

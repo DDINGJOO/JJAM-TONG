@@ -1,7 +1,7 @@
 """#7 Select repositories per trace source when commit and build names repeat."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationTraceSourceRepositoriesTest(unittest.TestCase):

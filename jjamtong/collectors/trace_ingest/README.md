@@ -43,12 +43,12 @@ tests run only when `JJAMTONG_EVIDENCE_DSN` is explicitly supplied.
 
 ## Use
 
-The database is the existing local `tools/evidence_store` PostgreSQL 17.11
+The database is the existing local `jjamtong/platform/evidence` PostgreSQL 17.11
 instance and existing Psycopg dependency.  Initialize this schema separately:
 
 ```sh
-.local/storage-lab/venv/bin/python -m tools.trace_ingest init
-.local/storage-lab/venv/bin/python -m tools.trace_ingest ingest \
+.local/storage-lab/venv/bin/python -m jjamtong.collectors.trace_ingest init
+.local/storage-lab/venv/bin/python -m jjamtong.collectors.trace_ingest ingest \
   --tenant local-team --source-id synthetic-log --log synthetic.log \
   --run-id analysis-A --index-sha256 "$INDEX_SHA256" \
   --telemetry-config "$TELEMETRY_CONFIG_SHA256"

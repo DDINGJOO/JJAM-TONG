@@ -32,7 +32,7 @@ PostgreSQL 17.11, Psycopg 3.2.12, Python 3.9를 사용했다. 전용 Compose 프
 해당 보존 입력이 있을 때 아래와 같이 재현한다. 일반 저장·조회와 전체 시험은 [도구 README](../../jjamtong/platform/evidence/README.md)의 명령을 사용한다.
 
 ```sh
-"$PYTHON" -m tools.evidence_store.verify_local \
+"$PYTHON" -m jjamtong.platform.evidence.verify_local \
   --index-a "$OLD_INDEX_JSON" --index-b "$NEW_INDEX_JSON" \
   --log "$OLD_OTLP_LOG" --telemetry-config "$OLD_TELEMETRY_CONFIG_SHA256" \
   --tenant local-replay --output .local/evidence-store-replay.json

@@ -2,8 +2,8 @@
 from dataclasses import asdict
 
 from experiments.index_replay.check import verify_path
-from tools.evidence_store.contracts import GraphRequest, GraphResult, SnapshotRef, symbol
-from tools.evidence_store.diagnostics import KINDS
+from jjamtong.platform.evidence.contracts import GraphRequest, GraphResult, SnapshotRef, symbol
+from jjamtong.platform.evidence.diagnostics import KINDS
 
 
 def verify(index, analyzer, root, tenant, status, data):

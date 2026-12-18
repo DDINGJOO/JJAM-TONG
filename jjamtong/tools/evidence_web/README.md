@@ -7,7 +7,7 @@
 저장소 루트에서 다음 명령을 실행한다. 58843은 실행 중인 로컬 소스 분석 서버의 포트로 바꾸고, 파일 경로는 보관한 자료에 맞춘다. 소스 서버에 연결할 수 없어도 빌드와 Trace는 따로 열 수 있다.
 
 ```sh
-python3 -B -m tools.evidence_web.unified --source-port 58843 --workflow \
+python3 -B -m jjamtong.tools.evidence_web.unified --source-port 58843 --workflow \
   --index /path/to/first-index.json --index /path/to/second-index.json \
   --capture /path/to/results.json /path/to/request.log
 ```
@@ -71,7 +71,7 @@ Trace 탭의 **불러온 요청에서 검색**에 요청 식별자(Trace ID)의 
 다음 명령은 한 모듈의 소스 분석본을 고정하고, OpenTelemetry가 파일 끝에 추가하는 실행 구간을 읽는다. 아래 경로는 예시다. 원본 로그와 연결 설정은 공개 저장소 밖에 둔다.
 
 ```sh
-python3 -B -m tools.evidence_web.unified --source-port 58843 \
+python3 -B -m jjamtong.tools.evidence_web.unified --source-port 58843 \
   --index /path/to/index.json --source-link /path/to/binding.json \
   --capture /path/to/results.json /path/to/recorded.log \
   --follow-log /path/to/incoming.log
@@ -96,7 +96,7 @@ python3 -B -m tools.evidence_web.unified --source-port 58843 \
 저장소 루트에서 Python 3.9 이상으로 실행한다. 예제 서버는 두 빌드의 분석본과 Trace 한 건을 메모리에 만든다. 데이터베이스에 접속하거나 외부 파일에서 실행 기록을 읽지 않는다.
 
 ```sh
-python3 -m tools.evidence_web.preview
+python3 -m experiments.web_preview
 ```
 
 1. [로컬 화면](http://127.0.0.1:28741/)에서 **합성 예제** 표시를 확인하고 `build-b`(`preview-b`)를 선택한다. 포트가 사용 중이면 명령 끝에 `--port 0`을 붙이고 터미널에 표시된 주소를 연다.
@@ -111,7 +111,7 @@ Python 3.9 이상과 기존 Psycopg(PostgreSQL용 Python 드라이버) 환경을
 
 ```sh
 export JJAMTONG_EVIDENCE_DSN='postgresql://evidence:synthetic-local-only@127.0.0.1:29632/evidence'
-.local/storage-lab/venv/bin/python -m tools.evidence_web --tenant "$TENANT"
+.local/storage-lab/venv/bin/python -m jjamtong.apps.web --tenant "$TENANT"
 ```
 
 `http://127.0.0.1:28740`을 연 뒤 분석본을 직접 선택한다. `--port`로 포트를 바꿀 수 있다. 서버는 로컬 루프백 주소에만 연결한다. DB 연결 문자열은 서버 환경 변수에서 읽으며 브라우저에 전달하지 않는다.
@@ -119,7 +119,7 @@ export JJAMTONG_EVIDENCE_DSN='postgresql://evidence:synthetic-local-only@127.0.0
 실행 기록을 함께 보려면 기존 OTel(OpenTelemetry) 로깅 파일과 당시 계측 설정의 SHA-256 해시를 지정한다. 선택한 Trace만 공개하려면 `--trace-id`도 지정한다.
 
 ```sh
-.local/storage-lab/venv/bin/python -m tools.evidence_web \
+.local/storage-lab/venv/bin/python -m jjamtong.apps.web \
   --tenant "$TENANT" --trace-log "$OTLP_LOG" \
   --telemetry-config "$TELEMETRY_CONFIG_SHA256" --trace-id "$TRACE_ID"
 ```
@@ -129,7 +129,7 @@ export JJAMTONG_EVIDENCE_DSN='postgresql://evidence:synthetic-local-only@127.0.0
 이미 [Trace 수집 도구](../../collectors/trace_ingest/README.md)로 PostgreSQL에 저장한 실행 기록은 수집 경로 식별자 `source_id`로 선택한다. 이 방식에서는 Trace 목록과 상세를 조회할 때마다 DB를 읽는다.
 
 ```sh
-.local/storage-lab/venv/bin/python -m tools.evidence_web \
+.local/storage-lab/venv/bin/python -m jjamtong.apps.web \
   --tenant "$TENANT" --trace-source-id "$SOURCE_ID" --port 28744
 ```
 
@@ -181,8 +181,8 @@ export JJAMTONG_EVIDENCE_DSN='postgresql://evidence:synthetic-local-only@127.0.0
 
 ```sh
 JJAMTONG_EVIDENCE_DSN="$JJAMTONG_EVIDENCE_DSN" \
-  .local/storage-lab/venv/bin/python -m unittest tools.evidence_web.test_workspace -v
-node --check tools/evidence_web/static/app.js
+  .local/storage-lab/venv/bin/python -m unittest jjamtong.tools.evidence_web.test_workspace -v
+node --check jjamtong/tools/evidence_web/static/app.js
 ```
 
 실제 PostgreSQL 시험은 DSN을 명시해야 실행한다. 브라우저 QA(Quality Assurance, 품질 검증)와 실제 Boot 근거의 연결은 [로컬 화면 검증](../../../docs/experiments/LOCAL-EVIDENCE-WORKSPACE.md)에 기록한다. 저장된 자유 형식의 진단·출처 설명은 브라우저에 그대로 보내지 않고 정해진 설명과 원본 한계 항목 수만 전달한다. 시작·종료 시간이 없거나 역전된 실행 구간은 시간값을 제거하고 부분 결과로 표시한다.
@@ -209,8 +209,8 @@ node --check tools/evidence_web/static/app.js
 umask 077
 mkdir -m 700 "$HOME/.jjamtong-local"
 users="$HOME/.jjamtong-local/users.json"
-python3 -m tools.evidence_web.accounts "$users" --tenant "$TENANT" --user analyst
-python3 -m tools.evidence_web --tenant "$TENANT" --accounts "$users" \
+python3 -m jjamtong.tools.evidence_web.accounts "$users" --tenant "$TENANT" --user analyst
+python3 -m jjamtong.apps.web --tenant "$TENANT" --accounts "$users" \
   --tls-cert "$TLS_CERT" --tls-key "$TLS_KEY"
 ```
 
@@ -233,8 +233,8 @@ python3 -m tools.evidence_web --tenant "$TENANT" --accounts "$users" \
 두 함수는 로컬 Python에서 호출한다. 화면과 운영 수집기에는 연결하지 않았다. 같은 조직과 환경, 서비스에서 시각 10에 유효했고 시각 15까지 알게 된 근거를 다음처럼 대조할 수 있다.
 
 ```python
-from tools.evidence_web.catalog_assets import AssetClaim, query_assets
-from tools.evidence_web.security_events import Scope, query_security_events
+from jjamtong.tools.evidence_web.catalog_assets import AssetClaim, query_assets
+from jjamtong.tools.evidence_web.security_events import Scope, query_security_events
 
 scope = Scope("lab", "qa", "audio")
 claim = AssetClaim(*scope, "d1", ("site/a", "db", "9"), "media",
@@ -257,9 +257,9 @@ events = query_security_events([dict(scope=scope, origin=origin)], {scope: grant
 아래 세 함수는 서로 독립된 로컬 조회 예다. 호출자가 읽을 수 있는 합성 자료만 사용한다. 실제 수집, 운영 권한 집행, 화면과 서버 연동은 포함하지 않는다.
 
 ```python
-from tools.evidence_web.workload_evidence import Execution, Link, query_workload
-from tools.evidence_web.agent_evidence import Scope, query_agent_evidence
-from tools.evidence_web.observation_evidence import compare_observation
+from jjamtong.tools.evidence_web.workload_evidence import Execution, Link, query_workload
+from jjamtong.tools.evidence_web.agent_evidence import Scope, query_agent_evidence
+from jjamtong.tools.evidence_web.observation_evidence import compare_observation
 
 scope = Scope("lab", "east", "audio", "b1", 5)
 run = Execution(*scope[:4], "d1", ("kubernetes", "site-a/cluster", "uid-1"))
@@ -287,9 +287,9 @@ candidate = compare_observation(trace, analysis)
 다음 예시는 위 두 예시의 합성 입력을 사용한다. 자산과 이벤트에는 첫 예시의 서비스 범위를 다시 지정한다.
 
 ```python
-from tools.evidence_web.catalog_assets import RevisedAssetClaim
-from tools.evidence_web.security_events import Scope as EventScope
-from tools.evidence_web.observation_evidence import lookup_observation
+from jjamtong.tools.evidence_web.catalog_assets import RevisedAssetClaim
+from jjamtong.tools.evidence_web.security_events import Scope as EventScope
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observation
 
 area = EventScope("lab", "qa", "audio")
 revision = RevisedAssetClaim(*area, "d1", ("site/a", "db", "9"), "media",
@@ -314,8 +314,8 @@ comparison = lookup_observation(trace, [analysis, dict(analysis, run="r2")])
 
 ```python
 from dataclasses import replace
-from tools.evidence_web.workload_evidence import query_workload_page
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.workload_evidence import query_workload_page
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 links = [replace(link, execution=replace(run, deployment=d)) for d in ("d1", "d2", "d3")]
 options = dict(organization="lab", environment="east", service="audio",
@@ -338,8 +338,8 @@ pairs = lookup_observations([trace, dict(trace, build="b2")], [analysis], organi
 앞 예시의 합성 자료를 사용한다. 호출자가 현재 읽을 수 있는 자료만 제공하며 실제 공급원 연결과 권한 집행은 다루지 않는다.
 
 ```python
-from tools.evidence_web.catalog_assets import CatalogSnapshot, query_catalog_coverage
-from tools.evidence_web.observation_evidence import compare_analysis_runs
+from jjamtong.tools.evidence_web.catalog_assets import CatalogSnapshot, query_catalog_coverage
+from jjamtong.tools.evidence_web.observation_evidence import compare_analysis_runs
 
 inventory = CatalogSnapshot("lab", "qa", 10, 11,
                             (revision.resource, ("site/b", "db", "9")),
@@ -364,8 +364,8 @@ delta = compare_analysis_runs(identity, [analysis, second], organization="lab",
 앞의 합성 예제에서 만든 변수를 사용한다. 호출자가 한 조직·환경·서비스에서 조회를 허용한 요청과 관계만 넘긴다.
 
 ```python
-from tools.evidence_web.workload_evidence import Request, query_workload_requests
-from tools.evidence_web.agent_evidence import query_agent_sources
+from jjamtong.tools.evidence_web.workload_evidence import Request, query_workload_requests
+from jjamtong.tools.evidence_web.agent_evidence import query_agent_sources
 
 requests = [Request("one", 5, run.resource, "trace", 5), Request("two", 5)]
 for cutoff in (5, 7):
@@ -428,7 +428,7 @@ comparison = compare_analysis_runs(identity, runs, organization="lab", before="r
 앞의 합성 예제에서 만든 이벤트와 분석 기록을 사용한다. 다음 세 조회는 각각 로컬에서 실행한다.
 
 ```python
-from tools.evidence_web.catalog_assets import MappingProposal, query_mapping_candidates
+from jjamtong.tools.evidence_web.catalog_assets import MappingProposal, query_mapping_candidates
 
 proposal = MappingProposal("lab", "qa", "audio", "d1", "primary",
                            ("site/a", "db", "9"), "tags", 2, 12, 3)
@@ -993,7 +993,7 @@ loopback listener다. PostgreSQL workspace 서버와 기존 서비스 분석 화
 기존 개발용 Python 환경에서 실행한다. 이 실행만을 위해 새 의존성을 설치하지 않는다.
 
 ```sh
-python3 -m tools.evidence_web.history_main --manifest /absolute/path/history-host.json --port 28760
+python3 -m jjamtong.tools.evidence_web.history_main --manifest /absolute/path/history-host.json --port 28760
 ```
 
 manifest는 다음 형태다. SHA 자리에는 발행자가 고정한 실제 파일 바이트의 SHA-256을 넣는다.

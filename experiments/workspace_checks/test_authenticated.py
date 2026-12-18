@@ -11,13 +11,13 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from tools.evidence_store.streaming import StreamingReader
-from tools.evidence_store.test_contracts import sample
-from tools.evidence_web import __main__ as web
-from tools.evidence_web.accounts import Accounts, set_password
-from tools.evidence_web.preview_store import PreviewStore
-from tools.evidence_web.server import Handler, WorkspaceServer
-from tools.evidence_web.service import EvidenceWorkspace
+from jjamtong.platform.evidence.streaming import StreamingReader
+from jjamtong.platform.evidence.test_contracts import sample
+from jjamtong.apps.web import __main__ as web
+from jjamtong.tools.evidence_web.accounts import Accounts, set_password
+from jjamtong.tools.evidence_web.preview_store import PreviewStore
+from jjamtong.tools.evidence_web.server import Handler, WorkspaceServer
+from jjamtong.tools.evidence_web.service import EvidenceWorkspace
 from . import __main__ as checks
 from .authenticated import SignedClient, certificate
 from .lab import Lab

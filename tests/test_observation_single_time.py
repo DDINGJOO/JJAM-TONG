@@ -1,7 +1,7 @@
 """#7. A single trace queries only analysis history known at the requested tick."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observation
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observation
 
 
 class SingleObservationTimeTest(unittest.TestCase):

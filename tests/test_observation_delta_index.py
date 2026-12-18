@@ -1,7 +1,7 @@
 """#7. Pin the index used by each analysis run independently."""
 import unittest
 
-from tools.evidence_web.observation_evidence import compare_analysis_runs
+from jjamtong.tools.evidence_web.observation_evidence import compare_analysis_runs
 
 
 class ObservationDeltaIndexTest(unittest.TestCase):

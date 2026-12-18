@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from tools.service_analysis.catalog import CatalogSnapshot, ServiceRepositoryReader
+from jjamtong.tools.service_analysis.catalog import CatalogSnapshot, ServiceRepositoryReader
 
 EXAMPLES = Path(__file__).resolve().parents[3] / 'specs' / 'examples'
 RESTRICTED = {'status': {'state': 'AUTHORIZATION_RESTRICTED', 'reasons': ['CATALOG_SCOPE_RESTRICTED']}, 'items': None}
@@ -335,7 +335,7 @@ class CatalogCliTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'PATH_CANARY.json'
             if not missing: path.write_bytes(raw)
-            return subprocess.run([sys.executable, '-m', 'tools.service_analysis.catalog_cli', str(path), '--snapshot-id', data['snapshotId'], '--sha256', hashlib.sha256(raw).hexdigest(), '--tenant-id', data['tenantId'], *options], capture_output=True, text=True, timeout=10)
+            return subprocess.run([sys.executable, '-m', 'jjamtong.tools.service_analysis.catalog_cli', str(path), '--snapshot-id', data['snapshotId'], '--sha256', hashlib.sha256(raw).hexdigest(), '--tenant-id', data['tenantId'], *options], capture_output=True, text=True, timeout=10)
 
     def test_actual_json_cli_exact_mapping_and_envelope(self):
         p = self.run_cli(None, '--service-id', 'svc-checkout', '--format', 'json')
@@ -377,7 +377,7 @@ class CatalogCliTest(unittest.TestCase):
             raw = json.dumps(data).encode()
             with tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / 'PATH_CANARY.json'; path.write_bytes(raw)
-                p = subprocess.run([sys.executable, '-m', 'tools.service_analysis.catalog_cli', str(path), '--snapshot-id', data['snapshotId'], '--sha256', hashlib.sha256(raw).hexdigest(), '--tenant-id', data['tenantId'], '--format', 'text'], capture_output=True, text=True, timeout=10)
+                p = subprocess.run([sys.executable, '-m', 'jjamtong.tools.service_analysis.catalog_cli', str(path), '--snapshot-id', data['snapshotId'], '--sha256', hashlib.sha256(raw).hexdigest(), '--tenant-id', data['tenantId'], '--format', 'text'], capture_output=True, text=True, timeout=10)
             with self.subTest(kind=kind):
                 self.assertEqual(2, p.returncode)
                 self.assertNotIn('Traceback', p.stderr)

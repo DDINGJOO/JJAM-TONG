@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 import test_flow_collect as fixtures
-from tools.evidence_web.flow_collect import refresh
+from jjamtong.tools.evidence_web.flow_collect import refresh
 
 
 class RefreshTest(unittest.TestCase):
@@ -34,7 +34,7 @@ class RefreshTest(unittest.TestCase):
         return refresh(self.analysis, self.pin, self.source, self.log)
 
     def test_retry_and_duplicate(self):
-        with patch("tools.evidence_web.flow_collect._collect", side_effect=AssertionError):
+        with patch("jjamtong.tools.evidence_web.flow_collect._collect", side_effect=AssertionError):
             first = self.read()
         self.assertEqual(first["status"], "reused")
         self.log.write_text(self.line * 2)

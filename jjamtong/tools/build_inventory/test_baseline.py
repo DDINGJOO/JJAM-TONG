@@ -7,9 +7,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools.build_inventory import baseline
-from tools.build_inventory.baseline import compare
-from tools.build_inventory.inventory import capture
+from jjamtong.tools.build_inventory import baseline
+from jjamtong.tools.build_inventory.baseline import compare
+from jjamtong.tools.build_inventory.inventory import capture
 
 
 NOW = "2026-11-14T12:00:00.000000Z"

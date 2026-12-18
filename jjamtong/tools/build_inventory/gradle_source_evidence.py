@@ -3,8 +3,8 @@
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 
-from tools.boot_evidence import git
-from tools.service_analysis.collect import CollectionBudgets, git_identity, selected_source_inputs
+from jjamtong.tools.boot_evidence import git
+from jjamtong.tools.service_analysis.collect import CollectionBudgets, git_identity, selected_source_inputs
 
 from .evaluated_gradle import to_build_manifest
 from .inventory import canonical_json, capture

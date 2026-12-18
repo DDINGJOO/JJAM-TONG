@@ -15,7 +15,7 @@ from pathlib import PurePosixPath
 import stat
 from typing import Any
 
-from packages.contracts.evidence import import_v1, require_exact_bridge
+from jjamtong.packages.contracts.evidence import import_v1, require_exact_bridge
 
 
 MANIFEST_SCHEMA = "jjamtong.build-manifest.v1"

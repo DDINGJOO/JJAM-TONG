@@ -1,7 +1,7 @@
 """#7 Select an exact schema version across traces and analysis history."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationSchemaTest(unittest.TestCase):

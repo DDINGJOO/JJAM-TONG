@@ -2,7 +2,7 @@ from dataclasses import replace
 import unittest
 
 from tests.test_cut_successor_handoff import digest, handoff_inputs
-from tools.evidence_web.flow_join import query_cut_successor_handoff, query_cut_successor_owner_change
+from jjamtong.tools.evidence_web.flow_join import query_cut_successor_handoff, query_cut_successor_owner_change
 
 
 def owner_change_inputs(evidence=None):

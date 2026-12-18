@@ -2,7 +2,7 @@ from dataclasses import replace
 import unittest
 
 from tests.test_cut_interval_request_outcomes import digest, outcome_inputs
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     IntervalRetryEvidence, query_cut_interval_request_outcomes, query_cut_interval_retry_lineage,
 )
 

@@ -9,17 +9,17 @@
 저장소 루트에서 실행한다. 경로는 별도 대상 프로젝트에서 만든 실제 입력으로 지정한다.
 
 ```sh
-python3 -m tools.method_evidence index \
+python3 -m jjamtong.tools.method_evidence index \
   --analysis "$ANALYSIS_JSON" --manifest "$MANIFEST_JSON" \
   --artifact "$APP_JAR" --sources "$EFFECTIVE_SOURCES" \
   --store .local/method-indexes --run-id analysis-A
 
-python3 -m tools.method_evidence query \
+python3 -m jjamtong.tools.method_evidence query \
   --store .local/method-indexes --run-id analysis-A \
   --log "$OTLP_LOG" --trace-id "$TRACE_ID" \
   --telemetry-config "$TELEMETRY_CONFIG_SHA256"
 
-python3 -m unittest tools.method_evidence.test_evidence -v
+python3 -m unittest jjamtong.tools.method_evidence.test_evidence -v
 ```
 
 색인을 만들 때 실제 JAR·소스 파일 해시와 clean 상태의 빌드 manifest를 대조한다. manifest는 빌드 정보를 담은 외부 파일이다. 다섯 필드는 `repository`, `revision`, `build`, `module`, `artifactSha256`이다. 분석 실행 ID, 분석 도구·스키마·설정, 색인 해시도 함께 보관한다. 동일 ID에는 덮어쓰지 않고 완성된 파일을 원자적으로 공개한다. `latest`를 자동 선택하지 않으며, 없는 이력은 `HISTORY_NOT_COLLECTED`로 반환한다.
@@ -31,7 +31,7 @@ python3 -m unittest tools.method_evidence.test_evidence -v
 [생성 메서드와 저장소 호출 검증 #85](https://github.com/DDINGJOO/JJAM-TONG/issues/85)에서는 한 분석 실행의 모듈·클래스·메서드 이름·JVM 메서드 서술자(인수와 반환 타입)를 모두 지정한다. 색인을 만들 때 빌드 명세에서 같은 소스 경로가 두 번 나오면 해시가 같아도 거부한다. 파일별 해시와 소스 전체 해시는 같은 파일 목록에서 계산한다.
 
 ```sh
-python3 -m tools.method_evidence declaration \
+python3 -m jjamtong.tools.method_evidence declaration \
   --store .local/method-indexes --run-id analysis-A \
   --module "$MODULE" --class-name "$CLASS" --name "$METHOD" --descriptor "$DESCRIPTOR"
 ```

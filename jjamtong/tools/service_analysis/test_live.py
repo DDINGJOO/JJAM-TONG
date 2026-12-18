@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import unittest
 
-from tools.evidence_store.contracts import VersionMismatch
+from jjamtong.platform.evidence.contracts import VersionMismatch
 from . import test_runtime
 from .live import LiveSourceWorkspace, publish_workspace
 

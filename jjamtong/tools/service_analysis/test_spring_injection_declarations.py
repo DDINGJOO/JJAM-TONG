@@ -26,7 +26,7 @@ JAVA_HOME = Path(os.environ.get(
 class SpringInjectionDeclarationTests(unittest.TestCase):
     def collect(self, root: Path, output: Path, layout: Path | None = None) -> dict:
         run = subprocess.run(
-            [sys.executable, "-m", "tools.service_analysis.collect", "--source", str(root),
+            [sys.executable, "-m", "jjamtong.tools.service_analysis.collect", "--source", str(root),
              "--output", str(output), "--java-home", str(JAVA_HOME)]
             + (["--module-layout", str(layout)] if layout else []),
             cwd=REPO, text=True, capture_output=True, timeout=80,

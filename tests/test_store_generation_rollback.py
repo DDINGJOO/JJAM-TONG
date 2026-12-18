@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 class GenerationTest(unittest.TestCase):
@@ -73,7 +73,7 @@ class GenerationTest(unittest.TestCase):
         self.blocked("different_build")
 
     def test_current_gate(self):
-        with patch("tools.evidence_web.flow_store._read", side_effect=PermissionError) as read:
+        with patch("jjamtong.tools.evidence_web.flow_store._read", side_effect=PermissionError) as read:
             self.blocked("restricted")
             read.assert_called_once()
         self.now, self.pins = self.generation("other", 2, "f"*64)

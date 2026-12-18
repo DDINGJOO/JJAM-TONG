@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 class RecoverPrimaryTest(unittest.TestCase):
@@ -40,7 +40,7 @@ class RecoverPrimaryTest(unittest.TestCase):
 
     def test_retry_and_independent_read(self):
         self.original.unlink()
-        with patch("tools.evidence_web.flow_store.os.write", side_effect=OSError("private")):
+        with patch("jjamtong.tools.evidence_web.flow_store.os.write", side_effect=OSError("private")):
             self.blocked("write_error")
         self.assertEqual(self.copy.read_bytes(), self.raw)
         self.assertFalse(list(self.dest.parent.glob(".flow-*")))
@@ -71,7 +71,7 @@ class RecoverPrimaryTest(unittest.TestCase):
 
     def test_no_bypass_or_replacement(self):
         self.blocked("primary_verified")
-        with patch("tools.evidence_web.flow_store._read", side_effect=PermissionError) as read:
+        with patch("jjamtong.tools.evidence_web.flow_store._read", side_effect=PermissionError) as read:
             self.blocked("restricted")
             read.assert_called_once()
         self.original.unlink()

@@ -4,7 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools.evidence_web.flow_analysis import Scope, change_brief
+from jjamtong.tools.evidence_web.flow_analysis import Scope, change_brief
 
 
 class ChangeBriefTest(unittest.TestCase):

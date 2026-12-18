@@ -2,9 +2,9 @@
 from dataclasses import asdict
 import re
 
-from tools.evidence_store.contracts import (ANALYZERS, EvidenceReader, GraphRequest,
+from jjamtong.platform.evidence.contracts import (ANALYZERS, EvidenceReader, GraphRequest,
                                             SnapshotRef, VersionMismatch, identifier, prepare)
-from tools.method_evidence.evidence import HEX64, build_identity, valid_id
+from jjamtong.tools.method_evidence.evidence import HEX64, build_identity, valid_id
 
 LIMITS = {"nodes": 200, "edges": 500, "depth": 12}
 
@@ -53,7 +53,7 @@ class PostgresCatalog:
         self.store = store
 
     def snapshots(self, tenant, limit, offset):
-        from tools.evidence_store.postgres import PREFIX
+        from jjamtong.platform.evidence.postgres import PREFIX
 
         with self.store._connect() as conn:
             conn.execute("SET TRANSACTION READ ONLY")

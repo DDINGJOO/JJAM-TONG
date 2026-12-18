@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 import test_store_collection_activation as fixtures
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 class ReconstructSelectionTest(unittest.TestCase):
@@ -35,7 +35,7 @@ class ReconstructSelectionTest(unittest.TestCase):
         self.assertFalse(case.candidate[0].exists())
 
     def test_restart_after_write_failure_and_lost_reply(self):
-        with patch("tools.evidence_web.flow_store.os.write", side_effect=OSError("private")):
+        with patch("jjamtong.tools.evidence_web.flow_store.os.write", side_effect=OSError("private")):
             self.restore("retry-required")
         self.assertFalse(self.target.exists())
         publish = FlowStore._publish

@@ -7,8 +7,8 @@ import unittest
 from experiments.evidence_model_lab.model import (
     ClaimLog, EntityKind, EntityRef, QueryRequest, RelationKind,
 )
-from tools.build_inventory.inventory import capture
-from tools.build_inventory.test_baseline import NOW, _module, _snapshot
+from jjamtong.tools.build_inventory.inventory import capture
+from jjamtong.tools.build_inventory.test_baseline import NOW, _module, _snapshot
 
 from .replay import replay
 

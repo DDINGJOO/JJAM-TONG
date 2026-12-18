@@ -1,7 +1,7 @@
 """#7 Filter both sides of an observation lookup before comparing history."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationEnvironmentTest(unittest.TestCase):

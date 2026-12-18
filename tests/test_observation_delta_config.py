@@ -1,7 +1,7 @@
 """#7. Select independently configured analyses, including a reused run ID."""
 import unittest
 
-from tools.evidence_web.observation_evidence import compare_analysis_runs
+from jjamtong.tools.evidence_web.observation_evidence import compare_analysis_runs
 
 
 class ObservationDeltaConfigTest(unittest.TestCase):

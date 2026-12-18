@@ -7,7 +7,7 @@ import unittest
 import threading
 from urllib.request import urlopen
 
-from tools.method_evidence.evidence import digest, source_digest
+from jjamtong.tools.method_evidence.evidence import digest, source_digest
 from .runtime import SourceRuntimeWorkspace
 from .workspace import SourceWorkspace
 
@@ -60,7 +60,7 @@ class RuntimeWorkspaceTest(unittest.TestCase):
 
     def test_http_dispatches_classes_context_and_trace_detail(self):
         try:
-            from tools.evidence_web.server import WorkspaceServer
+            from jjamtong.tools.evidence_web.server import WorkspaceServer
             from .__main__ import SERVICE_ROUTES
         except ModuleNotFoundError as error:
             if error.name != "psycopg":

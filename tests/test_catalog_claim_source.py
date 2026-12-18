@@ -1,7 +1,7 @@
 import unittest
 from dataclasses import replace
 
-from tools.evidence_web.catalog_assets import AssetClaim, query_assets
+from jjamtong.tools.evidence_web.catalog_assets import AssetClaim, query_assets
 
 
 class ClaimSourceTest(unittest.TestCase):

@@ -6,7 +6,7 @@ personal-data detector: trusted producers must supply metadata only.
 from pathlib import PurePosixPath
 import re
 
-from tools.method_evidence.evidence import BUILD_FIELDS, HEX64
+from jjamtong.tools.method_evidence.evidence import BUILD_FIELDS, HEX64
 
 SYMBOL = {"module", "class", "name", "descriptor"}
 METHOD = SYMBOL | {"native", "abstract", "hasBody", "reachable", "source", "line"}

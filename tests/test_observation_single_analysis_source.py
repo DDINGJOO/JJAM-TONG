@@ -1,7 +1,7 @@
 """#7. Select single-observation history by analysis provenance."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observation
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observation
 
 
 class SingleAnalysisSourceTest(unittest.TestCase):

@@ -3,8 +3,8 @@ from hashlib import sha256
 import unittest
 
 from tests.test_peer_workload_build_history import history_sample
-from tools.evidence_web.flow_join import query_peer_segment_requests, query_peer_workload_build_history
-from tools.evidence_web.workload_evidence import Request
+from jjamtong.tools.evidence_web.flow_join import query_peer_segment_requests, query_peer_workload_build_history
+from jjamtong.tools.evidence_web.workload_evidence import Request
 
 
 def segment_sample(matrix=None, neighbors=None, teams=None, builds=None, history=None,

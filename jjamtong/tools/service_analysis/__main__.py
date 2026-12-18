@@ -2,7 +2,7 @@
 import argparse
 import os
 from pathlib import Path
-from tools.evidence_web.server import ASSETS, WorkspaceServer
+from jjamtong.tools.evidence_web.server import ASSETS, WorkspaceServer
 from .workspace import SourceWorkspace
 from .evidence_inputs import EvidenceInputsWorkspace
 from .live import LiveSourceWorkspace
@@ -61,7 +61,7 @@ def main():
         parser.error("workspace-pointer owns baseline and runtime configuration")
     runtime_store = None
     if args.runtime_config or args.federation_config or (args.workspace_pointer and os.environ.get("JJAMTONG_EVIDENCE_DSN")):
-        from tools.trace_ingest.ingest import TraceIngest
+        from jjamtong.collectors.trace_ingest.ingest import TraceIngest
         runtime_store = TraceIngest(os.environ["JJAMTONG_EVIDENCE_DSN"])
     workspace = (LiveSourceWorkspace(args.workspace_pointer, runtime_store, args.evidence_inputs_config) if args.workspace_pointer else
                  EvidenceInputsWorkspace(SourceWorkspace(args.snapshot, args.baseline), args.runtime_config, runtime_store,
@@ -79,7 +79,7 @@ def main():
     accounts = tls = query_for = None
     if args.service_access:
         import ssl
-        from tools.evidence_web.accounts import Accounts
+        from jjamtong.tools.evidence_web.accounts import Accounts
         from .access import ServiceAccess
         workspace = ServiceAccess(workspace, args.service_access, federation)
         accounts = Accounts(args.accounts, workspace.tenant)

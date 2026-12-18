@@ -6,10 +6,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools.evidence_web.captures import load_workspace
-from tools.evidence_web.preview_data import build_sample
-from tools.evidence_web.unified import UnifiedWorkspace
-from tools.method_evidence.evidence import RESOURCE_KEYS, digest
+from jjamtong.tools.evidence_web.captures import load_workspace
+from experiments.web_preview.data import build_sample
+from jjamtong.tools.evidence_web.unified import UnifiedWorkspace
+from jjamtong.tools.method_evidence.evidence import RESOURCE_KEYS, digest
 
 
 class CapturedBuilds(unittest.TestCase):
@@ -119,7 +119,7 @@ class CapturedBuilds(unittest.TestCase):
             self.load(pair, self.pair("same"))
         with self.assertRaises(ValueError):
             self.load(pair, self.pair("new", "b"*32, telemetryConfigSha256="4"*64))
-        with patch("tools.evidence_web.captures.MAX_BYTES", self.indices[0].stat().st_size + 1):
+        with patch("jjamtong.tools.evidence_web.captures.MAX_BYTES", self.indices[0].stat().st_size + 1):
             with self.assertRaisesRegex(ValueError, "combined"):
                 self.load(pair)
 

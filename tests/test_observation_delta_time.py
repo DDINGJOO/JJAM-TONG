@@ -1,7 +1,7 @@
 """#7. Compare only analysis records known by the requested tick."""
 import unittest
 
-from tools.evidence_web.observation_evidence import compare_analysis_runs
+from jjamtong.tools.evidence_web.observation_evidence import compare_analysis_runs
 
 
 class ObservationDeltaTimeTest(unittest.TestCase):

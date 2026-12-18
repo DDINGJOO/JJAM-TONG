@@ -7,8 +7,8 @@ from pathlib import Path
 from threading import Barrier
 
 from experiments.workspace_checks.lab import Lab
-from tools.evidence_store.contracts import prepare, symbol
-from tools.method_evidence.evidence import build_identity
+from jjamtong.platform.evidence.contracts import prepare, symbol
+from jjamtong.tools.method_evidence.evidence import build_identity
 from .oracle import verify
 
 

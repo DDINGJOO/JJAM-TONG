@@ -21,7 +21,7 @@ _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPOSITORY_ROOT))
 
-from tools.service_analysis.trace_integrity import (
+from jjamtong.tools.service_analysis.trace_integrity import (
     MAX_REGISTRY_BYTES,
     MAX_REPORTS,
     MAX_REPORT_BYTES,

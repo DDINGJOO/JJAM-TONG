@@ -5,12 +5,12 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from tools.evidence_web.captures import load_workspace
-from tools.evidence_web.live_feed import LiveFeed
-from tools.evidence_web.preview_data import build_sample
-from tools.evidence_web.source_link import SourceLink
-from tools.evidence_web.unified import UnifiedWorkspace
-from tools.method_evidence.evidence import RESOURCE_KEYS, digest
+from jjamtong.tools.evidence_web.captures import load_workspace
+from jjamtong.tools.evidence_web.live_feed import LiveFeed
+from experiments.web_preview.data import build_sample
+from jjamtong.tools.evidence_web.source_link import SourceLink
+from jjamtong.tools.evidence_web.unified import UnifiedWorkspace
+from jjamtong.tools.method_evidence.evidence import RESOURCE_KEYS, digest
 
 
 class LiveSource(unittest.TestCase):

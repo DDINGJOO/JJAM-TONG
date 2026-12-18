@@ -7,8 +7,8 @@ from unittest.mock import Mock, patch
 
 import psycopg
 
-from tools.evidence_store.contracts import GraphResult, VersionMismatch
-from tools.evidence_store.test_contracts import reference, request, sample
+from jjamtong.platform.evidence.contracts import GraphResult, VersionMismatch
+from jjamtong.platform.evidence.test_contracts import reference, request, sample
 from . import failover
 
 
@@ -181,10 +181,8 @@ class FailoverTests(unittest.TestCase):
 class FailoverCommandTests(unittest.TestCase):
     def launch(self, enabled, standby):
         import os
-        from apps.web import __main__ as cli
+        from jjamtong.apps.web import __main__ as cli
 
-        from . import __main__ as legacy
-        self.assertIs(legacy.main, cli.main)
         env = {"JJAMTONG_EVIDENCE_DSN": "primary"}
         if standby:
             env["JJAMTONG_EVIDENCE_STANDBY_DSN"] = standby
@@ -210,7 +208,7 @@ class FailoverCommandTests(unittest.TestCase):
 
     def test_stored_trace_reader_cannot_bypass_replica_selection(self):
         import os
-        from apps.web import __main__ as cli
+        from jjamtong.apps.web import __main__ as cli
 
         env = {"JJAMTONG_EVIDENCE_DSN": "primary", "JJAMTONG_EVIDENCE_STANDBY_DSN": "backup",
                "JJAMTONG_EVIDENCE_REPLICA_DSN": "replica"}

@@ -128,8 +128,8 @@ def command(root, java_home, module, package, output, cache=None):
               "--artifact", str(root / "fixture.jar"), "--metadata", str(root / "metadata.json"),
               "--module", module, "--include-package", package, "--entrypoint", package + ".Main", "--output", str(output)]
     if cache is None:
-        return [sys.executable, str(ROOT / "tools/java-call-analysis/analyze.py"), *common]
-    return [sys.executable, "-m", "tools.analysis_reuse", "--tenant", "synthetic-local", "--cache", str(cache), *common]
+        return [sys.executable, str(ROOT / "jjamtong/analyzers/java/analyze.py"), *common]
+    return [sys.executable, "-m", "jjamtong.tools.analysis_reuse", "--tenant", "synthetic-local", "--cache", str(cache), *common]
 
 
 def measure(command_, log, timeout=100):

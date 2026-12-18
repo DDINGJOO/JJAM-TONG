@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {dependencyComparison} = require('../tools/evidence_web/static/unified.js');
+const {dependencyComparison} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const h = c => c.repeat(64);
 const first = {occurredAt:2,outcome:'failure',referenceSha256:h('1')};
 const last = {...first,occurredAt:7,referenceSha256:h('2')};

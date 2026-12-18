@@ -12,9 +12,9 @@
 
 ## 현재 확인한 사실
 
-- `tools/service_analysis/README.md`: Java/Spring 소스에서 지원하는 API 매핑·명시적 메서드·정적 호출 후보를 로컬 JSON으로 조회한다. 앱 실행·Git 변경 감시·자동 재수집은 하지 않는다. 생성 코드·빈 선택·동적 호출 지원은 제한적이다.
-- `libraries/otel-context-java/README.md`: 기존 OTel API 문맥과 명시적 분석·빌드·계측 설정을 비교한다. 문맥 ID의 존재는 실행·전송 증거가 아니다.
-- `tools/trace_ingest/README.md`: 완성된 합성 logging-OTLP 줄을 기존 PostgreSQL에 제한적으로 수집한다. 정확히 선택한 `jjamtong.method-index.v1`을 사용하며, `jjamtong.service-source.v1` 탐색 결과를 변환하거나 자동 결합하지 않는다.
+- `jjamtong/tools/service_analysis/README.md`: Java/Spring 소스에서 지원하는 API 매핑·명시적 메서드·정적 호출 후보를 로컬 JSON으로 조회한다. 앱 실행·Git 변경 감시·자동 재수집은 하지 않는다. 생성 코드·빈 선택·동적 호출 지원은 제한적이다.
+- `jjamtong/sdk/java/otel-context/README.md`: 기존 OTel API 문맥과 명시적 분석·빌드·계측 설정을 비교한다. 문맥 ID의 존재는 실행·전송 증거가 아니다.
+- `jjamtong/collectors/trace_ingest/README.md`: 완성된 합성 logging-OTLP 줄을 기존 PostgreSQL에 제한적으로 수집한다. 정확히 선택한 `jjamtong.method-index.v1`을 사용하며, `jjamtong.service-source.v1` 탐색 결과를 변환하거나 자동 결합하지 않는다.
 - 2026-11-15 현재 작업 트리의 재실행에서 정적 분석 15개, 트레이스·메서드 근거·스트림 계약 27개 테스트가 통과했다. 후자는 실제 로컬 PostgreSQL의 합성 테넌트 데이터를 사용했다. 이 수는 네 신호 통합 구현·성능·운영 적합성의 증거가 아니다.
 - `docs/experiments/STORAGE-TOPOLOGY-COMPARISON.md`: 16개 구성 비교의 기본 입력에는 span 12개·로그 20개가 있다. 메트릭 시계열과 연속 프로파일의 실제 수집·지속 부하·상관 조회를 비교한 실험이 아니다.
 - `docs/experiments/STORAGE-ENGINE-COMPARISON.md`: DB 조회·복구의 제한된 실험이며 제품 DB와 운영 구성을 미채택으로 명시한다. 이 결과로 PostgreSQL을 모든 관측 데이터의 원장으로 정하지 않는다.

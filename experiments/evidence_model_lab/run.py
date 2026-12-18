@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 
-from tools.evidence_store.test_contracts import rehash, sample
+from jjamtong.platform.evidence.test_contracts import rehash, sample
 from .model import (Claim, ClaimLog, EntityKind as K, EntityRef, EvidenceMode as M,
                     EvidenceRef, QueryRequest, RelationKind as R, import_v1,
                     require_exact_bridge)

@@ -51,9 +51,9 @@ Redis 장애 때 조회는 DB로 대체하고, Kafka 장애 때 쓰기는 outbox
 다음 명령은 별도 대상 저장소가 있는 로컬 검증자를 위한 것이다. `JJAM_REPO`, `JJAM_TARGET_REPO`, `JJAM_JDK_HOME`은 각자 경로로 지정한다. 공개한 플랫폼 소스만으로 별도 대상 앱까지 내려받을 수 있는 상태는 아니다.
 
 ```sh
-python3 "$JJAM_REPO/libraries/evidence-contract-java/build.py" --java-home "$JJAM_JDK_HOME"
+python3 "$JJAM_REPO/jjamtong/sdk/java/evidence-contract/build.py" --java-home "$JJAM_JDK_HOME"
 cd "$JJAM_TARGET_REPO"
-python3 scripts/build.py --library "$JJAM_REPO/libraries/evidence-contract-java/build/evidence-contract.jar"
+python3 scripts/build.py --library "$JJAM_REPO/jjamtong/sdk/java/evidence-contract/build/evidence-contract.jar"
 python3 scripts/verify.py
 docker compose --project-name jjamtong-sandbox ps
 ```

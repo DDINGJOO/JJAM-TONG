@@ -57,18 +57,18 @@ Spring이 호출하는 Controller는 앱의 `main()`에서 시작하는 호출 �
 `TARGET_ROOT`는 별도 Playground 체크아웃, `JDK_21`은 설치된 JDK 21 경로다. 아래 빌드 ID와 분석 ID는 재현할 때 새 값으로 바꾼다. 기존 분석은 덮어쓰지 않는다.
 
 ```sh
-python3 tools/java-call-analysis/build.py
-python3 tools/java-call-analysis/verify.py --java-home "$JDK_21"
-python3 libraries/evidence-contract-java/build.py
+python3 jjamtong/analyzers/java/build.py
+python3 jjamtong/analyzers/java/verify.py --java-home "$JDK_21"
+python3 jjamtong/sdk/java/evidence-contract/build.py
 python3 "$TARGET_ROOT/scripts/build.py" \
-  --library "$PWD/libraries/evidence-contract-java/build/evidence-contract.jar" \
+  --library "$PWD/jjamtong/sdk/java/evidence-contract/build/evidence-contract.jar" \
   --build-id boot-evidence-b1 --build-id boot-evidence-b2
 
-python3 -m tools.boot_evidence --target "$TARGET_ROOT" \
+python3 -m jjamtong.tools.boot_evidence --target "$TARGET_ROOT" \
   --module board-api --build-id boot-evidence-b1 \
   --include-package io.jjamtong.sandbox.board --java-home "$JDK_21" \
   --run-id boot-local-b1-r2 --output .local/boot-evidence/index-b1-r2
-python3 -m tools.boot_evidence --target "$TARGET_ROOT" \
+python3 -m jjamtong.tools.boot_evidence --target "$TARGET_ROOT" \
   --module board-api --build-id boot-evidence-b2 \
   --include-package io.jjamtong.sandbox.board --java-home "$JDK_21" \
   --run-id boot-local-b2-r2 --output .local/boot-evidence/index-b2-r2

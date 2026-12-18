@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from tests.test_shared_event_owner_change import owner_change_sample
-from tools.evidence_web.flow_join import query_shared_event_owner_change, query_shared_event_service_handoff
+from jjamtong.tools.evidence_web.flow_join import query_shared_event_owner_change, query_shared_event_service_handoff
 
 
 def service_handoff_sample(evidence=None):

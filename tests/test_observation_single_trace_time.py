@@ -1,7 +1,7 @@
 """#7. Check when a single trace became known before matching analysis history."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observation
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observation
 
 
 class SingleObservationTraceTimeTest(unittest.TestCase):

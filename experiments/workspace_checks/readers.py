@@ -5,9 +5,9 @@ from uuid import uuid4
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
-from tools.evidence_store.postgres import PREFIX, PostgresEvidenceStore
-from tools.evidence_store.tenant_reader import provision_reader, revoke_reader
-from tools.evidence_web.service import EvidenceWorkspace
+from jjamtong.platform.evidence.postgres import PREFIX, PostgresEvidenceStore
+from jjamtong.platform.evidence.tenant_reader import provision_reader, revoke_reader
+from jjamtong.tools.evidence_web.service import EvidenceWorkspace
 from . import load
 
 

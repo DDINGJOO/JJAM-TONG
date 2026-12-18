@@ -7,8 +7,8 @@ import sys
 import tempfile
 import unittest
 
-from tools.build_inventory.source_layout import SCHEMA, to_source_layout
-from tools.service_analysis.collect import module_layout
+from jjamtong.tools.build_inventory.source_layout import SCHEMA, to_source_layout
+from jjamtong.tools.service_analysis.collect import module_layout
 
 
 REPO = Path(__file__).resolve().parents[3]
@@ -171,7 +171,7 @@ class SourceLayoutBridgeTests(unittest.TestCase):
             layout_path = root / "bridge-layout.json"; layout_path.write_text(json.dumps(layout), encoding="utf-8")
             output = root / "snapshot.json"
             run = subprocess.run([
-                sys.executable, "-m", "tools.service_analysis.collect", "--source", str(root),
+                sys.executable, "-m", "jjamtong.tools.service_analysis.collect", "--source", str(root),
                 "--output", str(output), "--java-home", str(JAVA_HOME), "--module-layout", str(layout_path),
             ], cwd=REPO, text=True, capture_output=True, timeout=80)
             self.assertEqual(run.returncode, 0, run.stderr[-2000:])

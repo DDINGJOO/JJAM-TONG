@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from tests.test_cut_consumer_successor import successor_inputs
 from tests.test_cut_interval_retry_lineage import digest, lineage_inputs
-from tools.evidence_web.flow_join import (
+from jjamtong.tools.evidence_web.flow_join import (
     RetryExecutionMapping, query_cut_interval_retry_lineage, query_cut_retry_execution_paths,
 )
 

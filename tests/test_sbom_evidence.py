@@ -8,8 +8,8 @@ import sys
 import tempfile
 import unittest
 
-from tools.sbom_evidence import select_evidence
-from tools.sbom_evidence.importer import MAX_INPUT_BYTES, MAX_RECORDS, import_bytes
+from jjamtong.tools.sbom_evidence import select_evidence
+from jjamtong.tools.sbom_evidence.importer import MAX_INPUT_BYTES, MAX_RECORDS, import_bytes
 
 
 def raw(value: dict) -> bytes:
@@ -226,7 +226,7 @@ class SbomEvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "bad-edge.json"
             source.write_bytes(raw(cases[0]))
-            completed = subprocess.run([sys.executable, "-m", "tools.sbom_evidence", "--input", str(source)], cwd=Path(__file__).parents[1], capture_output=True, text=True)
+            completed = subprocess.run([sys.executable, "-m", "jjamtong.tools.sbom_evidence", "--input", str(source)], cwd=Path(__file__).parents[1], capture_output=True, text=True)
         self.assertEqual(2, completed.returncode)
         self.assertNotIn("Traceback", completed.stderr)
         self.assertNotIn("must-not-echo", completed.stderr)
@@ -295,7 +295,7 @@ class SbomEvidenceTests(unittest.TestCase):
                 '{"subjects":["fixture-subject"],"subjects":["  "]}',
             ):
                 completed = subprocess.run(
-                    [sys.executable, "-m", "tools.sbom_evidence", "--input", str(source),
+                    [sys.executable, "-m", "jjamtong.tools.sbom_evidence", "--input", str(source),
                      "--output", str(output), "--binding-json", binding],
                     cwd=Path(__file__).parents[1], capture_output=True, text=True,
                 )
@@ -524,7 +524,7 @@ class SbomEvidenceTests(unittest.TestCase):
             root = Path(directory)
             source, output, bad = root / "input.json", root / "result.json", root / "bad.json"
             source.write_bytes(raw(self.spdx()))
-            command = [sys.executable, "-m", "tools.sbom_evidence", "--input", str(source), "--output", str(output)]
+            command = [sys.executable, "-m", "jjamtong.tools.sbom_evidence", "--input", str(source), "--output", str(output)]
             first = subprocess.run(command, cwd=Path(__file__).parents[1], capture_output=True, text=True)
             self.assertEqual(0, first.returncode, first.stderr)
             first_bytes = output.read_bytes()
@@ -532,7 +532,7 @@ class SbomEvidenceTests(unittest.TestCase):
             self.assertEqual(0, second.returncode, second.stderr)
             self.assertEqual(first_bytes, output.read_bytes())
             bad.write_text("{")
-            failed = subprocess.run([sys.executable, "-m", "tools.sbom_evidence", "--input", str(bad), "--output", str(output)], cwd=Path(__file__).parents[1], capture_output=True, text=True)
+            failed = subprocess.run([sys.executable, "-m", "jjamtong.tools.sbom_evidence", "--input", str(bad), "--output", str(output)], cwd=Path(__file__).parents[1], capture_output=True, text=True)
             self.assertEqual(2, failed.returncode)
             self.assertEqual(first_bytes, output.read_bytes())
 

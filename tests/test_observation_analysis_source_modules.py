@@ -1,7 +1,7 @@
 """#7 Select analysis modules by source within a single build and run."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class AnalysisSourceModulesTest(unittest.TestCase):

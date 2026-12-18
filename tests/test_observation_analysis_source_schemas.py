@@ -1,7 +1,7 @@
 """#7 Keep schema versions paired with their analysis sources within one build."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class AnalysisSourceSchemasTest(unittest.TestCase):

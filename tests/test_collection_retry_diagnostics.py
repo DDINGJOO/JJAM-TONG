@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from tools.evidence_web.flow_collect import collect, diagnose_collection_retry
+from jjamtong.tools.evidence_web.flow_collect import collect, diagnose_collection_retry
 
 
 class CollectionRetryTest(unittest.TestCase):

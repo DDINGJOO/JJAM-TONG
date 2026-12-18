@@ -3,7 +3,7 @@ import json
 import unittest
 
 import test_flow_refresh_cycle as fixtures
-from tools.evidence_web.flow_collect import refresh
+from jjamtong.tools.evidence_web.flow_collect import refresh
 
 
 class RefreshReceiptTest(unittest.TestCase):

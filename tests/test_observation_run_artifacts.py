@@ -1,7 +1,7 @@
 """#7 Select artifact digests independently for each analysis run."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationRunArtifactsTest(unittest.TestCase):

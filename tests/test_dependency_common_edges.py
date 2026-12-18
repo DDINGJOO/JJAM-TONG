@@ -2,7 +2,7 @@ from dataclasses import replace
 import unittest
 
 from tests.test_dependency_root_changes import digest, root_changes_sample
-from tools.evidence_web.flow_join import query_dependency_common_edges, query_dependency_component_paths
+from jjamtong.tools.evidence_web.flow_join import query_dependency_common_edges, query_dependency_component_paths
 
 
 def common_edges_sample(evidence=None):

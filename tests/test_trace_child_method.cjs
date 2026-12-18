@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { traceParents, traceChildren, searchChildren, errorChildren, orderChildren, childPage } =
-  require('../tools/evidence_web/static/app.js');
+  require('../jjamtong/tools/evidence_web/static/app.js');
 const build = { repository: 'sample', revision: 'abc', module: 'checkout', build: 'b', artifactSha256: 'jar' };
 const state = { ready: true, ref: { run_id: 'r', index_sha256: 'i' }, traceId: 't', build };
 const rows = ['root', 'pay', 'pay', 'repay', undefined, 'Pay', 'pay', 'pay', ['pay']].map((method, i) => ({

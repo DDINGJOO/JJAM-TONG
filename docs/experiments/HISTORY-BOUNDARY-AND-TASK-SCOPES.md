@@ -74,7 +74,7 @@ token은 같은 서명으로 수락되는 결함도 찾았다. 정수 변환·�
 Python 조회의 비성공 상태·페이지 재조회와 실제 작업 식별자를 검증한다.
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tools.service_analysis.test_history_http tools.service_analysis.test_history tools.service_analysis.test_catalog -q
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest jjamtong.tools.service_analysis.test_history_http jjamtong.tools.service_analysis.test_history jjamtong.tools.service_analysis.test_catalog -q
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests.test_issue_automation tests.test_improvement_runner -q
 git diff --check
 ```

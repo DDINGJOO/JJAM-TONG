@@ -8,8 +8,8 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.trace_integrity.compare import compare
-from tools.trace_integrity.__main__ import main
+from jjamtong.tools.trace_integrity.compare import compare
+from jjamtong.tools.trace_integrity.__main__ import main
 
 
 def descriptor(generation="first", **changes):
@@ -105,7 +105,7 @@ class TraceIntegrityTest(unittest.TestCase):
 
     def test_changed_file_is_not_successful(self):
         input_file = self.write("input.jsonl", line())
-        module = importlib.import_module("tools.trace_integrity.compare")
+        module = importlib.import_module("jjamtong.tools.trace_integrity.compare")
         real_lstat = module.os.lstat
         calls = 0
         def altered(path):
@@ -166,7 +166,7 @@ class TraceIntegrityTest(unittest.TestCase):
         self.assertEqual("PARTIAL_INPUTS", report["result"])
         self.assertIn("INVALID_RESOURCE_SPANS_JSON", report["reasons"])
         input_file = self.write("input.jsonl", line())
-        module = importlib.import_module("tools.trace_integrity.compare")
+        module = importlib.import_module("jjamtong.tools.trace_integrity.compare")
         with patch.object(module.time, "monotonic", side_effect=[0, 2, 3]):
             timed = self.compare_files(input_file, input_file, timeout_seconds=1)
         self.assertEqual("PARTIAL_INPUTS", timed["result"])

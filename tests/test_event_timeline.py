@@ -1,6 +1,6 @@
 import unittest
 
-from tools.evidence_web.security_events import Scope, query_event_timeline
+from jjamtong.tools.evidence_web.security_events import Scope, query_event_timeline
 
 
 class EventTimelineTest(unittest.TestCase):

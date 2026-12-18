@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { traceParents, traceChildren, orderChildren, errorChildren, longestChild, traceErrors } =
-  require('../tools/evidence_web/static/app.js');
+  require('../jjamtong/tools/evidence_web/static/app.js');
 const build = { repository: 'demo', revision: 'abc', module: 'cart', build: '1', artifactSha256: 'jar' };
 const state = { ready: true, ref: { run_id: 'r', index_sha256: 'i' }, traceId: 't', build };
 function item(row, parentSpanId, nanos, error = false) {

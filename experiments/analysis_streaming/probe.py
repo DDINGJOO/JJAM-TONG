@@ -8,9 +8,9 @@ from experiments.analysis_concurrency.probe import compare, pairs
 from experiments.workspace_checks import streaming
 from experiments.workspace_checks.lab import Lab
 from experiments.workspace_checks.readers import _catalog
-from tools.evidence_store.contracts import SnapshotRef, symbol
-from tools.evidence_store.streaming import StreamingReader
-from tools.evidence_web.service import EvidenceWorkspace
+from jjamtong.platform.evidence.contracts import SnapshotRef, symbol
+from jjamtong.platform.evidence.streaming import StreamingReader
+from jjamtong.tools.evidence_web.service import EvidenceWorkspace
 
 
 def check_pending(status, body):

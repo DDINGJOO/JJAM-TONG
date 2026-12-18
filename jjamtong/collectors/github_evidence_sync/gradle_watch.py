@@ -18,8 +18,8 @@ import tempfile
 from urllib.parse import quote, urlencode
 from uuid import uuid4
 
-from tools.build_inventory.inventory import load_snapshot
-from tools.service_analysis.live import (MAX_INPUT_BYTES, MAX_POINTER_BYTES, SCHEMA,
+from jjamtong.tools.build_inventory.inventory import load_snapshot
+from jjamtong.tools.service_analysis.live import (MAX_INPUT_BYTES, MAX_POINTER_BYTES, SCHEMA,
                                         _entry, _pointer_value, _read, publish_workspace)
 
 from .collector import GITHUB_ID, SHA40, ImportError, SourceConfig, Transport, _ArtifactFetcher, _json
@@ -170,8 +170,8 @@ def _collect_source(source, artifact, checkout, java_home, output, baseline, env
         "baseline": str(baseline) if baseline is not None else None,
     }), encoding="utf-8")
     try:
-        _run_command([sys.executable, "-m", "tools.github_evidence_sync.gradle_watch", str(request)],
-                     cwd=Path(__file__).resolve().parents[2], env=env, timeout=240)
+        _run_command([sys.executable, "-m", "jjamtong.collectors.github_evidence_sync.gradle_watch", str(request)],
+                     cwd=Path(__file__).resolve().parents[3], env=env, timeout=240)
     except subprocess.CalledProcessError as exc:
         rejection = _COLLECTION_REJECTIONS.get(exc.returncode)
         raise ImportError(rejection[1] if rejection else "SOURCE_COLLECTION_FAILED") from None

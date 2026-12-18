@@ -1,7 +1,7 @@
 import unittest
 from dataclasses import replace
 
-from tools.evidence_web.workload_evidence import (
+from jjamtong.tools.evidence_web.workload_evidence import (
     Execution, Link, WorkloadSnapshot, query_resource_changes,
 )
 

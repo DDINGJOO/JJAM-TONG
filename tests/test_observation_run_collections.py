@@ -1,7 +1,7 @@
 """#7 Pin a separate analysis collection for each run from one source."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationRunCollectionsTest(unittest.TestCase):

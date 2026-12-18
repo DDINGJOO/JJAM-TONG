@@ -4,8 +4,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from tools.evidence_web.agent_evidence import Scope
-from tools.evidence_web.flow_analysis import analyze_flow
+from jjamtong.tools.evidence_web.agent_evidence import Scope
+from jjamtong.tools.evidence_web.flow_analysis import analyze_flow
 
 
 def encode(data):

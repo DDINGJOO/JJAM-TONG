@@ -1,7 +1,7 @@
 """#7 Select exact build and module pairs for execution traces."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationBuildModulesTest(unittest.TestCase):

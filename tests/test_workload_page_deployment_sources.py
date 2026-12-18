@@ -1,7 +1,7 @@
 import unittest
 from dataclasses import replace
 
-from tools.evidence_web.workload_evidence import Execution, Link, query_workload_page
+from jjamtong.tools.evidence_web.workload_evidence import Execution, Link, query_workload_page
 
 
 class DeploymentSourcesTest(unittest.TestCase):

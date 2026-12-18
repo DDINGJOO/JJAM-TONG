@@ -1,7 +1,7 @@
 """#7 Select analysis recollections independently of trace collection times."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationAnalysisCollectionsTest(unittest.TestCase):

@@ -8,11 +8,11 @@ from tempfile import TemporaryDirectory
 
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from tools.evidence_store.postgres import PostgresEvidenceStore
-from tools.evidence_store.streaming import StreamingReader
-from tools.evidence_store.tenant_reader import revoke_reader
-from tools.evidence_web.accounts import Accounts, disable, set_password
-from tools.evidence_web.service import EvidenceWorkspace
+from jjamtong.platform.evidence.postgres import PostgresEvidenceStore
+from jjamtong.platform.evidence.streaming import StreamingReader
+from jjamtong.platform.evidence.tenant_reader import revoke_reader
+from jjamtong.tools.evidence_web.accounts import Accounts, disable, set_password
+from jjamtong.tools.evidence_web.service import EvidenceWorkspace
 from . import load, readers, streaming, sustained
 
 

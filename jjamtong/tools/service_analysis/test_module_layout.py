@@ -19,7 +19,7 @@ JAVA_HOME = Path(os.environ.get("JJAMTONG_TEST_JAVA_HOME", "/Library/Java/JavaVi
 class ModuleLayoutTests(unittest.TestCase):
     def collect(self, root: Path, output: Path, layout: Path | None = None) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, "-m", "tools.service_analysis.collect", "--source", str(root),
+            [sys.executable, "-m", "jjamtong.tools.service_analysis.collect", "--source", str(root),
              "--output", str(output), "--java-home", str(JAVA_HOME)]
              + (["--module-layout", str(layout)] if layout is not None else []),
             cwd=REPO, text=True, capture_output=True, timeout=80,

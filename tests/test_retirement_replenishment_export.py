@@ -11,7 +11,7 @@ from tests.test_audit_successor_link import _batch
 from tests.test_retirement_manifest_downgrade import _indexed_pin
 from tests.test_retirement_replacement_receipt import _receipt
 from tests.test_retirement_source_quarantine import _addition
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 def sample(evidence=None):
@@ -77,7 +77,7 @@ def sample(evidence=None):
                 or any("receiptDigest" in r or r["status"] == "exported" for r in controls.values())):
             raise ValueError("invalid publication")
         original = {p: p.read_bytes() for p in source.iterdir()}
-        with patch("tools.evidence_web.flow_store.os.link", side_effect=OSError("publication failed")):
+        with patch("jjamtong.tools.evidence_web.flow_store.os.link", side_effect=OSError("publication failed")):
             failed = export()
         if (failed != dict(status="unavailable", reason="write_error") or saved.exists()
                 or {p: p.read_bytes() for p in source.iterdir()} != original):

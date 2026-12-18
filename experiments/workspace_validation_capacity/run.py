@@ -22,9 +22,9 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-from tools.evidence_web.server import WorkspaceServer
-from tools.service_analysis import live
-from tools.service_analysis.__main__ import SERVICE_ROUTES
+from jjamtong.tools.evidence_web.server import WorkspaceServer
+from jjamtong.tools.service_analysis import live
+from jjamtong.tools.service_analysis.__main__ import SERVICE_ROUTES
 
 MIB = 1024 * 1024
 SOURCE_LIMIT = 64 * MIB

@@ -1,7 +1,7 @@
 """#7 Select exact trace source and module pairs within a shared build."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationTraceSourceModulesTest(unittest.TestCase):

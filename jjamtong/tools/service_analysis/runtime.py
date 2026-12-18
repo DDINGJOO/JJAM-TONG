@@ -7,9 +7,9 @@ import re
 import subprocess
 from pathlib import Path, PurePosixPath
 
-from tools.evidence_store.contracts import SnapshotRef
-from tools.method_evidence.evidence import IDENTIFIER, build_identity, validate_index
-from tools.module_sources import legacy_source_roots, module_digest, project_frame, records
+from jjamtong.platform.evidence.contracts import SnapshotRef
+from jjamtong.tools.method_evidence.evidence import IDENTIFIER, build_identity, validate_index
+from jjamtong.tools.module_sources import legacy_source_roots, module_digest, project_frame, records
 
 MAX_CONFIG_BYTES = 1024 * 1024
 MAX_JSON_BYTES = 10 * 1024 * 1024

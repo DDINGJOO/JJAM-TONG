@@ -1,6 +1,6 @@
 # 빌드 명세와 기준선 비교 실험
 
-작은 합성 fixture로 해시 불일치, 기준선 선택, 부분 근거, 과거 기록 보존을 검사한다. 비교 경로와 기대값이 독립적인 단위 시험은 `tools/build_inventory/test_baseline.py`에 있다. 원본 파일은 임시 디렉터리에 만들며 대상 앱을 실행하지 않는다.
+작은 합성 fixture로 해시 불일치, 기준선 선택, 부분 근거, 과거 기록 보존을 검사한다. 비교 경로와 기대값이 독립적인 단위 시험은 `jjamtong/tools/build_inventory/test_baseline.py`에 있다. 원본 파일은 임시 디렉터리에 만들며 대상 앱을 실행하지 않는다.
 
 ```sh
 python3 -m experiments.build_inventory_lab.run --output /absolute/output/synthetic-run.json

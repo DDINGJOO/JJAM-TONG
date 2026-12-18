@@ -8,7 +8,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from tools.boot_evidence import manifest, publish
+from jjamtong.tools.boot_evidence import manifest, publish
 
 
 class BootEvidenceTests(unittest.TestCase):
@@ -27,7 +27,7 @@ class BootEvidenceTests(unittest.TestCase):
                        "artifactSha256": hashlib.sha256(self.artifact.read_bytes()).hexdigest()}
         self.sidecar = self.artifact.with_suffix(".properties")
         self.write_sidecar()
-        self.git_mock = patch("tools.boot_evidence.git", side_effect=lambda root, *args:
+        self.git_mock = patch("jjamtong.tools.boot_evidence.git", side_effect=lambda root, *args:
                               "a" * 40 if args == ("rev-parse", "HEAD") else "https://github.com/example/target.git" if args[:2] == ("remote", "get-url") else "")
         self.git_mock.start()
         self.addCleanup(self.git_mock.stop)
@@ -74,14 +74,14 @@ class BootEvidenceTests(unittest.TestCase):
 
     def test_failed_analysis_never_publishes_success(self):
         output = self.root / "failed-result"
-        with patch("tools.boot_evidence.subprocess.run", side_effect=subprocess.CalledProcessError(1, "analyze")):
+        with patch("jjamtong.tools.boot_evidence.subprocess.run", side_effect=subprocess.CalledProcessError(1, "analyze")):
             with self.assertRaises(subprocess.CalledProcessError):
                 publish(self.root, "board-api", "boot-b1", "example.board", Path("/jdk"), "boot-run1", output)
         self.assertFalse(output.exists())
 
     def test_dependency_metadata_is_allowlisted_and_digest_bound(self):
-        from tools.evidence_store.test_contracts import sample, rehash
-        from tools.evidence_store.contracts import prepare
+        from jjamtong.platform.evidence.test_contracts import sample, rehash
+        from jjamtong.platform.evidence.contracts import prepare
         index = sample()
         dependency = {"entry": "BOOT-INF/lib/common-0.1.jar", "sha256": "a" * 64}
         index["input"]["dependencyArtifacts"] = [dependency]
@@ -102,7 +102,7 @@ class BootEvidenceTests(unittest.TestCase):
         self.assertFalse((self.root / "public-output").exists())
 
     def test_dirty_checkout_rejected_before_output(self):
-        with patch("tools.boot_evidence.git", side_effect=["a" * 40, " M source.java"]):
+        with patch("jjamtong.tools.boot_evidence.git", side_effect=["a" * 40, " M source.java"]):
             with self.assertRaisesRegex(ValueError, "clean committed"):
                 manifest(self.root, "board-api", "boot-b1")
 

@@ -15,7 +15,7 @@ import unittest
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
-from tools.evidence_web.server import Handler, QUERY_CONTRACT_HEADER, WorkspaceServer
+from jjamtong.tools.evidence_web.server import Handler, QUERY_CONTRACT_HEADER, WorkspaceServer
 from .__main__ import QUERY_CONTRACT
 from .workspace import SourceWorkspace
 
@@ -350,7 +350,7 @@ class SourceWorkspaceTest(unittest.TestCase):
                 self.assertEqual((status, advertised, body["error"]), (400, None, "INVALID_QUERY"))
 
     def test_source_cli_serves_graph_helper_and_demo_stylesheet(self):
-        command = [sys.executable, "-m", "tools.service_analysis",
+        command = [sys.executable, "-m", "jjamtong.tools.service_analysis",
                    "--snapshot", str(self.path), "--port", "0"]
         with subprocess.Popen(command, cwd=Path(__file__).resolve().parents[3],
                               text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:

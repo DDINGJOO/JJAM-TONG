@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.test_store_audit_outbox import audit_outbox_sample
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 class ReprotectTest(unittest.TestCase):
@@ -75,7 +75,7 @@ class ReprotectTest(unittest.TestCase):
                 raise OSError("second write")
             return write(fd, raw)
 
-        with patch("tools.evidence_web.flow_store.os.write", side_effect=interrupt):
+        with patch("jjamtong.tools.evidence_web.flow_store.os.write", side_effect=interrupt):
             self.assertEqual(self.protect(), dict(status="unavailable", reason="write_error"))
         self.assertFalse(self.backup.exists())
         first = self.primary.read_bytes()

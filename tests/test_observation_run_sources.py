@@ -1,7 +1,7 @@
 """#7 Match each analysis run to its own source before comparing observations."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationRunSourcesTest(unittest.TestCase):

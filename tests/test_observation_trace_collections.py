@@ -1,7 +1,7 @@
 """#7 Distinguish repeated trace collections at the same target time."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationTraceCollectionsTest(unittest.TestCase):

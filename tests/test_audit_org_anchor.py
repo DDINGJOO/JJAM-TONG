@@ -6,7 +6,7 @@ from unittest.mock import patch
 from tests.test_audit_org_activation import _pin, _setup, activation_sample
 from tests.test_audit_org_progress import _scope
 from tests.test_audit_successor_link import _batch
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 def _rotate(root, scope, prior):

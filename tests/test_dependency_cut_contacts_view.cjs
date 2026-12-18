@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {cutContactLines} = require('../tools/evidence_web/static/unified.js');
+const {cutContactLines} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const id = n => String(n).repeat(64);
 const shared = {serviceSha256:id(1),knownAt:8,selectedCut:{parent:id(2),child:id(3)}};
 const cut = {...shared}, contacts = {};

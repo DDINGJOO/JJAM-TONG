@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {downstreamContacts} = require('../tools/evidence_web/static/unified.js');
+const {downstreamContacts} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const hash = c => c.repeat(64);
 const call = {occurredAt:8,callSha256:hash('a'),callSourceSha256:hash('b'),assetSourceSha256:hash('c')};
 const pins = {origin:'synthetic',side:'after',knownAt:10,causation:'unknown',operationSha256:hash('4'),

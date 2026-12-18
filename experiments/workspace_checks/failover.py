@@ -4,10 +4,10 @@ from time import perf_counter
 
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from tools.evidence_store.contracts import SnapshotRef
-from tools.evidence_store.tenant_reader import revoke_reader
-from tools.evidence_web.failover import FailoverReader
-from tools.evidence_web.service import EvidenceWorkspace
+from jjamtong.platform.evidence.contracts import SnapshotRef
+from jjamtong.platform.evidence.tenant_reader import revoke_reader
+from jjamtong.tools.evidence_web.failover import FailoverReader
+from jjamtong.tools.evidence_web.service import EvidenceWorkspace
 from . import load
 from .lab import Lab
 from .readers import _login

@@ -14,7 +14,7 @@
 
 ## 분석을 교체하는 조건
 
-`tools/service_analysis/live.py`는 소스·기준선·실행 연결 설정의 파일 해시를 확인한 뒤 하나의 포인터를 원자적으로 교체한다. 세대는 함께 게시되는 분석 입력의 식별자다. 서버는 유효한 새 세대를 읽으면 재시작 없이 교체한다. 파일 손상·경로 이탈·해시 불일치는 이전 분석을 유지하고 `STALE`로 알린다. 초기 유효 분석이 없으면 빈 성공 화면을 만들지 않는다.
+`jjamtong/tools/service_analysis/live.py`는 소스·기준선·실행 연결 설정의 파일 해시를 확인한 뒤 하나의 포인터를 원자적으로 교체한다. 세대는 함께 게시되는 분석 입력의 식별자다. 서버는 유효한 새 세대를 읽으면 재시작 없이 교체한다. 파일 손상·경로 이탈·해시 불일치는 이전 분석을 유지하고 `STALE`로 알린다. 초기 유효 분석이 없으면 빈 성공 화면을 만들지 않는다.
 
 조회에는 `workspace_generation`을 붙여 버전을 고정할 수 있다. 화면의 선택 뒤 새 세대로 바뀌면 이전 세대를 요구하는 조회는 409로 거부한다. 브라우저는 5초마다 새 분석과 선택한 API의 저장 Trace를 확인한다. 이 주기는 저장된 결과를 조회하는 주기이며, 수집기 프로세스가 살아 있다는 보장은 아니다. Trace 목록의 추가 페이지를 보는 동안에는 자동 목록 교체를 멈춘다.
 
@@ -25,7 +25,7 @@
 ```sh
 .local/storage-lab/venv/bin/python -m experiments.continuous_api_trace \
   --manifest .local/continuous-loop/manifest.json --duration 3600 --interval 5
-.local/storage-lab/venv/bin/python -m tools.service_analysis \
+.local/storage-lab/venv/bin/python -m jjamtong.tools.service_analysis \
   --workspace-pointer .local/continuous-loop/live/workspace.json --port 28748
 ```
 
@@ -61,8 +61,8 @@ POST 요청은 outbox 발행과 별도 활동 서비스의 소비 효과 1건을
 
 ### 재현 방법과 판정
 
-- 2026-12-18, macOS arm64에서 기존 Python 3.9.6, Psycopg 3.2.12와 로컬에 있는 PostgreSQL 17.11 Alpine 이미지를 사용했다. 임시 DB는 루프백에만 연결하고 실험이 끝난 뒤 폐기했다. 분석 기준은 합성 저장소 `local:synthetic`의 `rev-a`, 빌드 `build-a`, 모듈 `board`다. 검증한 Git 파일 객체는 `tools/trace_ingest/ingest.py`의 `589a3d87`, `test_ingest.py`의 `ddbd9c23`, `schema.sql`의 `1bd6d0e3`다.
-- `tools.trace_ingest.test_ingest.IngestPostgresTests`의 기존 분석과 새 테넌트를 매번 준비했다. `line(kind=2)`에서 실행과 스팬 식별자를 1부터 50까지 고정 길이 16진수로 바꿨다. 비교군에만 `http.request.method=POST`와 `http.route=/posts/{postId}`를 추가했다. 두 조건 모두 서버 스팬 50개를 한 파일로 만들어 `TraceIngest.ingest`에 한 번 전달했다.
+- 2026-12-18, macOS arm64에서 기존 Python 3.9.6, Psycopg 3.2.12와 로컬에 있는 PostgreSQL 17.11 Alpine 이미지를 사용했다. 임시 DB는 루프백에만 연결하고 실험이 끝난 뒤 폐기했다. 분석 기준은 합성 저장소 `local:synthetic`의 `rev-a`, 빌드 `build-a`, 모듈 `board`다. 측정 당시 검증한 Git 파일 객체는 `ingest.py`의 `589a3d87`, `test_ingest.py`의 `ddbd9c23`, `schema.sql`의 `1bd6d0e3`다.
+- `IngestPostgresTests`에서 사용하는 기존 분석과 새 테넌트를 매번 준비했다. 현재 이 시험은 [실행 기록 수집기](../../jjamtong/collectors/trace_ingest/test_ingest.py)에 있다. `line(kind=2)`에서 실행과 스팬 식별자를 1부터 50까지 고정 길이 16진수로 바꿨다. 비교군에만 `http.request.method=POST`와 `http.route=/posts/{postId}`를 추가했다. 두 조건 모두 서버 스팬 50개를 한 파일로 만들어 `TraceIngest.ingest`에 한 번 전달했다.
 - 한 쌍을 예열한 뒤 순서를 번갈아 20쌍을 측정했다. 파일 생성과 사후 검증을 제외하고 분석 조회부터 저장 트랜잭션 완료까지 측정했다. 40회 모두 50건을 수락했고 전체 입력 바이트를 읽었다. 각 테넌트의 관측 행에서 `SERVER`와 메서드·경로가 모두 일치하는 건수를 검사하고 `avg(pg_column_size(o))`로 행 크기를 비교했다.
 - 각 쌍에서 속성을 추가한 쪽의 시간에서 기준 시간을 뺀 차이의 중앙값은 경과 시간 +1.62ms, Python 프로세스의 CPU 시간 +0.09ms였다. 경과 시간 차이는 −313.82~+629.86ms까지 흔들렸다. 별도 예비 측정 10쌍에서도 차이의 중앙값은 −4.79ms로 방향이 바뀌었다. 조건별 중앙값과 쌍별 차이의 중앙값은 계산 순서가 다르다.
 - 직접 관측과 기존 기록·클라이언트 스팬의 구분, 재수집 충돌, 조회 입력과 빌드 불일치를 검사하는 기존 PostgreSQL 회귀 시험 두 건도 통과했다. 실제 요청과 화면은 [기존 합성 Playground 검증](#실제-검증)에서 확인했다. 이번에는 실제 앱 요청을 재실행하지 않았다.

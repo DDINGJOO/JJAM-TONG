@@ -1,9 +1,9 @@
 """Check the synthetic preview against the real index and trace contracts."""
 import unittest
 
-from tools.evidence_store.contracts import prepare
-from tools.evidence_web.preview_data import ROOT_METHOD, TRACE_ID, build_sample
-from tools.method_evidence.evidence import method_key, method_trace_candidates, query
+from jjamtong.platform.evidence.contracts import prepare
+from experiments.web_preview.data import ROOT_METHOD, TRACE_ID, build_sample
+from jjamtong.tools.method_evidence.evidence import method_key, method_trace_candidates, query
 
 
 class PreviewDataTests(unittest.TestCase):

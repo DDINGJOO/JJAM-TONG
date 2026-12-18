@@ -1,7 +1,7 @@
 """#7. Compare two analysis runs from a single selected source."""
 import unittest
 
-from tools.evidence_web.observation_evidence import compare_analysis_runs
+from jjamtong.tools.evidence_web.observation_evidence import compare_analysis_runs
 
 
 class ObservationDeltaSourceTest(unittest.TestCase):

@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.test_store_audit_outbox import audit_outbox_sample
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 class AuditOutboxReplicaTest(unittest.TestCase):
@@ -78,7 +78,7 @@ class AuditOutboxReplicaTest(unittest.TestCase):
 
     def test_interrupted_write_preserves_both_inputs(self):
         self.primary.write_bytes(b"damaged")
-        with patch("tools.evidence_web.flow_store.os.write", return_value=1):
+        with patch("jjamtong.tools.evidence_web.flow_store.os.write", return_value=1):
             self.assertEqual(self.recover(), dict(status="unavailable", reason="write_error"))
         self.assertEqual(set(self.root.iterdir()), {self.primary, self.replica})
         result = self.recover()

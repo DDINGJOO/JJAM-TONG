@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import MagicMock, patch
 
-from tools.evidence_store.test_contracts import sample
+from jjamtong.platform.evidence.test_contracts import sample
 from . import lab, outage
 from .__main__ import inputs
 

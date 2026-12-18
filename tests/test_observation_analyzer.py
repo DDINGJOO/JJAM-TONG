@@ -1,7 +1,7 @@
 """#7 Select an exact analyzer version across traces and history."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationAnalyzerTest(unittest.TestCase):

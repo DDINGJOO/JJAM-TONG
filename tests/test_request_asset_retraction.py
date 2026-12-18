@@ -1,9 +1,9 @@
 from dataclasses import replace
 import unittest
 
-from tools.evidence_web.catalog_assets import AssetRetraction, RevisedAssetClaim
-from tools.evidence_web.flow_join import SyntheticContext, query_request_asset_retractions
-from tools.evidence_web.workload_evidence import Execution, Link
+from jjamtong.tools.evidence_web.catalog_assets import AssetRetraction, RevisedAssetClaim
+from jjamtong.tools.evidence_web.flow_join import SyntheticContext, query_request_asset_retractions
+from jjamtong.tools.evidence_web.workload_evidence import Execution, Link
 
 
 class RequestRetractionTest(unittest.TestCase):

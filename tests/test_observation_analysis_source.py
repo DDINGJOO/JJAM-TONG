@@ -1,7 +1,7 @@
 """#7 Filter static analysis history independently of trace provenance."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationAnalysisSourceTest(unittest.TestCase):

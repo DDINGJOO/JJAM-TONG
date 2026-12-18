@@ -1,7 +1,7 @@
 """#7 Distinguish artifacts with a shared build name by trace source."""
 import unittest
 
-from tools.evidence_web.observation_evidence import lookup_observations
+from jjamtong.tools.evidence_web.observation_evidence import lookup_observations
 
 
 class ObservationTraceSourceArtifactsTest(unittest.TestCase):

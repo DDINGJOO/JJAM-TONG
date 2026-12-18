@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {selectedTraceIndex, traceSelection, traceUpdate} = require('../tools/evidence_web/static/app.js');
+const {selectedTraceIndex, traceSelection, traceUpdate} = require('../jjamtong/tools/evidence_web/static/app.js');
 const state = {mode:'local-read-only', ready:true, linkedSource:'g', rev:{trace:1},
   ref:{run_id:'a', index_sha256:'i'}, traceId:'one',
   traces:[{}, {traceId:'ONE'}, {traceId:'one'}, {traceId:'two'}],

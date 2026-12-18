@@ -2,8 +2,8 @@ from __future__ import annotations
 from copy import deepcopy
 import hashlib, tempfile, unittest
 from pathlib import Path
-from tools.build_inventory.evaluated_gradle import to_build_manifest
-from tools.build_inventory.inventory import capture
+from jjamtong.tools.build_inventory.evaluated_gradle import to_build_manifest
+from jjamtong.tools.build_inventory.inventory import capture
 
 def sha(value): return hashlib.sha256(value).hexdigest()
 class EvaluatedGradleContractTests(unittest.TestCase):

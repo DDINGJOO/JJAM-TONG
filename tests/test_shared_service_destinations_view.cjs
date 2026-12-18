@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {serviceDestinations} = require('../tools/evidence_web/static/unified.js');
+const {serviceDestinations} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const hash = c => c.repeat(64);
 const peer = {deploymentSha256:hash('1'),buildIdentitySha256:hash('2'),assetKind:'observed'};
 const owner = {selectedPeer:peer,selectedCall:{assetSha256:hash('6')},generationSha256:hash('3'),knownAt:12,

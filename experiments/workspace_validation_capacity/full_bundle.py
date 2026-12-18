@@ -16,8 +16,8 @@ import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from tools.method_evidence.evidence import digest
-from tools.service_analysis import live, test_live_v2
+from jjamtong.tools.method_evidence.evidence import digest
+from jjamtong.tools.service_analysis import live, test_live_v2
 from .run import request, WorkspaceServer, SERVICE_ROUTES
 
 # Frozen local probe budget. Wall times include the loopback client.

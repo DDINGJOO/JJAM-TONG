@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from .model import (Claim, ClaimLog, EntityKind, EntityRef, EvidenceMode, EvidenceRef, QueryRequest,
                     RelationKind, import_v1, require_exact_bridge)
-from tools.evidence_store.test_contracts import rehash, sample
+from jjamtong.platform.evidence.test_contracts import rehash, sample
 
 UTC, NOW = timezone.utc, datetime(2026, 1, 1, tzinfo=timezone.utc)
 
@@ -62,7 +62,7 @@ class EvidenceModelTests(unittest.TestCase):
 
     def test_bridge_copies_payload_before_strict_validation(self):
         index = sample()
-        from tools.evidence_store import contracts
+        from jjamtong.platform.evidence import contracts
         original_prepare = contracts.prepare
 
         def validate_copy(payload):
@@ -70,7 +70,7 @@ class EvidenceModelTests(unittest.TestCase):
             index["buildIdentity"]["build"] = "caller-mutated"
             return original_prepare(payload)
 
-        with patch("tools.evidence_store.contracts.prepare", side_effect=validate_copy):
+        with patch("jjamtong.platform.evidence.contracts.prepare", side_effect=validate_copy):
             bridge = import_v1(index, "t")
         self.assertEqual(dict(bridge.build_identity)["build"], "build-a")
 

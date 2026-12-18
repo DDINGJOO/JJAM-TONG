@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from tools.evidence_web.flow_store import FlowStore, prepare_audit_redelivery
+from jjamtong.tools.evidence_web.flow_store import FlowStore, prepare_audit_redelivery
 
 
 def audit_outbox_sample(refs):
@@ -57,7 +57,7 @@ class AuditOutboxTest(unittest.TestCase):
     def test_failed_publication_and_retry(self):
         other = FlowStore(self.path.with_name("next"))
         batch = dict(self.ready, records=self.rows[1:])
-        with patch("tools.evidence_web.flow_store.os.write", return_value=1):
+        with patch("jjamtong.tools.evidence_web.flow_store.os.write", return_value=1):
             with self.assertRaises(OSError):
                 other.save_audit_outbox(batch, allowed_refs=self.refs)
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])

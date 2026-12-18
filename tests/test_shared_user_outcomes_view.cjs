@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {peerOutcomes} = require('../tools/evidence_web/static/unified.js');
+const {peerOutcomes} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const hash = c => c.repeat(64);
 const peer = {deploymentSha256:hash('a'),assetSourceSha256:hash('b')};
 const users = {origin:'synthetic',selectedCall:{occurredAt:7},knownAt:10,generationSha256:hash('c'),

@@ -1,7 +1,7 @@
 """#7. Only an explicitly pinned analysis can supply a static candidate."""
 import unittest
 
-from tools.evidence_web.observation_evidence import compare_observation
+from jjamtong.tools.evidence_web.observation_evidence import compare_observation
 
 
 class ObservationEvidenceTest(unittest.TestCase):

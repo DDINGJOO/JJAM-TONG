@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {componentCallLines} = require('../tools/evidence_web/static/unified.js');
+const {componentCallLines} = require('../jjamtong/tools/evidence_web/static/unified.js');
 const id = n => String(n).repeat(64);
 const inventory = n => ({referenceSha256:id(n),included:true,versionsSha256:[id(n+2)]});
 const versions = {status:'complete',knownAt:30,prior:inventory(1),following:inventory(2)};

@@ -5,8 +5,8 @@ import json
 from pathlib import Path
 import unittest
 
-from tools.service_analysis.catalog import CatalogSnapshot
-from tools.service_analysis.history import AnalysisSnapshot, HistorySnapshot, ServiceHistoryReader
+from jjamtong.tools.service_analysis.catalog import CatalogSnapshot
+from jjamtong.tools.service_analysis.history import AnalysisSnapshot, HistorySnapshot, ServiceHistoryReader
 
 ROOT = Path(__file__).resolve().parents[3]
 EXAMPLES = ROOT / "specs" / "examples"

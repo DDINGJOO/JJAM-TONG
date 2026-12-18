@@ -9,7 +9,7 @@ from tests.test_audit_retirement_restore import _prepare
 from tests.test_audit_successor_link import _batch
 from tests.test_retirement_manifest_downgrade import _complete, _indexed_pin
 from tests.test_retirement_portable_backup import retirement_portable_backup_sample
-from tools.evidence_web.flow_store import FlowStore
+from jjamtong.tools.evidence_web.flow_store import FlowStore
 
 
 def retirement_backup_salvage_sample(evidence):

@@ -88,9 +88,9 @@ DB 대조에는 기존 [저장 도구의 Psycopg 실행 환경](../../jjamtong/p
 
 ```sh
 .local/storage-lab/venv/bin/python -m unittest \
-  tools.evidence_store.test_contracts \
-  tools.method_evidence.test_evidence \
-  tools.evidence_web.test_workspace -v
+  jjamtong.platform.evidence.test_contracts \
+  jjamtong.tools.method_evidence.test_evidence \
+  jjamtong.tools.evidence_web.test_workspace -v
 ```
 
 ## 다음 검증
