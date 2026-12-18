@@ -254,6 +254,71 @@ class FlowStore:
         evidence = _decode(_read(collection, _LIMIT), collection_sha256, "collect", None)
         return self._write("store", collection_sha256, evidence)
 
+    def recover_collection(self, collection, receipt, collection_sha256, store_sha256, *,
+                           allowed_recoveries=None):
+        """Resume in caller-owned private directories using two independently retained pins.
+
+        A current grant binds the collection, store and receipt Paths in order
+        followed by their collection and store pins. Retry with the same grant
+        after an uncertain write. A receipt is a checkpoint, not authorization.
+        """
+        return self._collection_recovery(collection, receipt, collection_sha256, store_sha256,
+                                         allowed_recoveries, publish=True)
+
+    def read_collection_recovery(self, collection, receipt, collection_sha256, store_sha256, *,
+                                 allowed_recoveries=None):
+        """Check all three files without completing any missing publication."""
+        return self._collection_recovery(collection, receipt, collection_sha256, store_sha256,
+                                         allowed_recoveries, publish=False)
+
+    def _collection_recovery(self, collection, receipt, collection_pin, store_pin, grants, *, publish):
+        try:
+            source, marker = FlowStore(collection), FlowStore(receipt)
+            grant = (source.path, self.path, marker.path, collection_pin, store_pin)
+            if not isinstance(grants, (set, frozenset)) or grant not in grants:
+                return dict(status="restricted")
+        except TypeError:
+            return dict(status="restricted")
+        if len(set(grant[:3])) != 3:
+            return dict(status="path-conflict")
+        try:
+            evidence = _decode(source._private_bytes(), collection_pin, "collect", None)
+        except FileNotFoundError:
+            return dict(status="collection-missing")
+        except OSError:
+            return dict(status="collection-unavailable")
+        except ValueError:
+            return dict(status="collection-mismatch")
+        if evidence["status"] != "matched":
+            return dict(status="incomplete", coverage=evidence["status"])
+        if sha256(_canonical("store", collection_pin, evidence)).hexdigest() != store_pin:
+            return dict(status="store-mismatch")
+        try:
+            if publish:
+                self._write("store", collection_pin, evidence)
+            _require(self.load(store_pin, collection_pin) == evidence)
+        except FileNotFoundError:
+            return dict(status="store-retry" if publish else "store-missing")
+        except OSError:
+            return dict(status="store-retry")
+        except ValueError:
+            return dict(status="store-conflict")
+
+        pins = dict(collectionSha256=collection_pin, storeSha256=store_pin)
+        raw = json.dumps(dict(schema="jjamtong.collection-recovery.v1", **pins),
+                         sort_keys=True, separators=(",", ":")).encode()
+        try:
+            if publish and not os.path.lexists(marker.path):
+                marker._publish(raw)
+            _require(marker._private_bytes() == raw)
+        except FileNotFoundError:
+            return dict(status="receipt-retry" if publish else "receipt-missing")
+        except OSError:
+            return dict(status="receipt-retry")
+        except ValueError:
+            return dict(status="receipt-conflict")
+        return dict(status="complete", receiptSha256=sha256(raw).hexdigest(), **pins)
+
     def save_collection_candidate(self, store_sha256, collection_sha256, candidate,
                                   candidate_sha256, destination):
         """Publish only a strict extension of the pinned request summaries.
