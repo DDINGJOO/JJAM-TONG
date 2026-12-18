@@ -4368,7 +4368,7 @@
     return result;
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {pairRecord, readPairRecord, compareJoinFiles, targetSuccessorLines, targetTeamLines, ownerLines, targetLines, componentCallLines, versionLines, executionLines, retryDetails, intervalRequests, recurrenceText, intervalDetails, siblingEventDetails, siblingSpanDetails, siblingRequestDetails, siblingLines, cutContactLines, cutAssetComparison, commonEdgeVersions, dependencyComparison, serviceRecurrence, serviceDestinations, sharedEventHandoff, sharedFailureEvents, peerOutcomes, sharedUsers, downstreamContacts, failureCalls, changeOutcomes, changeReplacement, changeDeployments, siteChanges, callerSites, methodCallers, segmentMethods, requestSegments, impactRequests, componentImpact, componentViews, assetEvents, assetContacts, segmentAssets, requestTeams, segmentRequests, buildTimeline, verificationRecord, bindFlowInputs, readFlow, orderedEvents, restore, selectedRow, callTarget, runtimeRenderer, matchingSpanLabel};
+    module.exports = {reviewAgentPair, pairRecord, readPairRecord, compareJoinFiles, targetSuccessorLines, targetTeamLines, ownerLines, targetLines, componentCallLines, versionLines, executionLines, retryDetails, intervalRequests, recurrenceText, intervalDetails, siblingEventDetails, siblingSpanDetails, siblingRequestDetails, siblingLines, cutContactLines, cutAssetComparison, commonEdgeVersions, dependencyComparison, serviceRecurrence, serviceDestinations, sharedEventHandoff, sharedFailureEvents, peerOutcomes, sharedUsers, downstreamContacts, failureCalls, changeOutcomes, changeReplacement, changeDeployments, siteChanges, callerSites, methodCallers, segmentMethods, requestSegments, impactRequests, componentImpact, componentViews, assetEvents, assetContacts, segmentAssets, requestTeams, segmentRequests, buildTimeline, verificationRecord, bindFlowInputs, readFlow, orderedEvents, restore, selectedRow, callTarget, runtimeRenderer, matchingSpanLabel};
     return;
   }
   const $ = id => document.getElementById(id);
@@ -5051,6 +5051,79 @@
     return item.traceSha256;
   }
 
+  // Compare the limited analyze_pair response. Never echo fields from an untrusted file.
+  async function reviewAgentPair(file, pin, pair, row) {
+    if (!file?.size || file.size > 4096) return '4 KiB 이하의 에이전트 비교 결과를 선택하세요.';
+    if (!digestValid(pin)) return '별도로 받은 결과 지문 64자리를 입력하세요.';
+    try {
+      const bytes = await file.arrayBuffer();
+      if (bytes.byteLength !== file.size || await sha256(bytes) !== pin)
+        return '결과 지문이 다릅니다. 파일과 지문을 다시 확인하세요.';
+      const text = new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+      const data = JSON.parse(text);
+      if (data.status === 'authorization-restricted') return '조회 제한 · 양쪽 파일과 요청의 조회 권한을 확인하세요.';
+      if (data.status === 'invalid-evidence') return '분석 실패 · 연결 파일과 비교 기록을 다시 검증하세요.';
+      requireFlow(JSON.stringify(data) === text.replace(/\s/g,''));
+      fields(data,'buildSha256 first second status');
+      if (data.buildSha256 !== pair.first.stored.buildSha256)
+        return '빌드 불일치 · 같은 빌드의 분석 결과를 받으세요.';
+      let complete = true;
+      for (const [name,side,input,trace] of [
+        ['첫 파일',data.first,pair.first,row.before],['재수집본',data.second,pair.second,row.after]
+      ]) {
+        fields(side,'coverage fileSha256 logSha256 observation sourceSha256');
+        const stored = input.stored;
+        if (side.fileSha256 !== input.digest) return name + ' 불일치 · 두 파일의 순서와 지문을 확인하세요.';
+        if (side.sourceSha256 !== stored.sourceSha256 || side.logSha256 !== stored.logSha256)
+          return name + ' 출처 불일치 · 소스와 로그 지문을 다시 확인하세요.';
+        if (side.observation && side.observation.traceSha256 !== row.id)
+          return '다른 요청입니다. 선택한 요청의 비교 결과를 받으세요.';
+        if (side.coverage !== stored.status || sortedFlowText(side.observation) !== sortedFlowText(trace ?? null))
+          return name + ' 관측 불일치 · 수집 상태와 구간 수, 시각을 다시 확인하세요.';
+        if (!trace || stored.status !== 'matched') complete = false;
+      }
+      requireFlow(data.status === (complete ? 'complete' : 'partial'));
+      if (!row.before || !row.after)
+        return '대조 일치 · ' + (row.before ? '재수집본' : '첫 파일') + ' 미관측 · 해당 요청의 기록을 추가로 받으세요.';
+      return complete ? '대조 일치 · 양쪽 관측과 출처가 분석 결과와 같습니다.' :
+        '대조 일치 · 부분 수집 · 누락된 구간을 확인한 뒤 다시 수집하세요.';
+    } catch {
+      return '결과를 읽을 수 없습니다. 에이전트 비교 결과 JSON을 다시 받으세요.';
+    }
+  }
+
+  function agentPairPanel(pair,row) {
+    const pin = node('input');
+    pin.maxLength = 64;
+    pin.style.maxWidth = '100%';
+    const label = node('label',null,'에이전트 결과의 SHA-256 지문 ');
+    label.append(pin);
+    const file = node('input');
+    file.type = 'file';
+    file.accept = '.json,application/json';
+    file.hidden = true;
+    const status = muted('');
+    status.setAttribute('role','status');
+    let revision = 0;
+    function clear() {
+      revision++;
+      status.textContent = '';
+    }
+    async function compare() {
+      clear();
+      const current = revision;
+      const message = await reviewAgentPair(file.files[0],pin.value,pair,row);
+      if (current === revision && status.isConnected) status.textContent = message;
+    }
+    pin.addEventListener('input',clear);
+    pin.addEventListener('keydown',e => {
+      if (e.key === 'Enter' && !e.isComposing) compare();
+    });
+    file.addEventListener('change',compare);
+    return box('u-card',label,file,button('에이전트 비교 결과 선택',() => file.click()),
+      button('분석 결과 대조',compare),status);
+  }
+
   function renderJoinPair(result, pair, target, save) {
     const {first,second,rows} = pair;
     result.append(muted((first.origin === 'recorded' ? '기록 자료' : '합성 자료') +
@@ -5059,7 +5132,9 @@
       t.endUnixNano + ' (Unix 나노초)' : '미관측';
     const source = (name,data) => muted(name + ' 출처 · 파일 ' + data.digest + ' · 소스 ' +
       data.stored.sourceSha256 + ' · 로그 ' + data.stored.logSha256);
-    for (const {id,before,after,label} of rows) {
+    let activePanel;
+    for (const row of rows) {
+      const {id,before,after,label} = row;
       const detail = node('details');
       detail.append(node('summary',null,label + ' · 요청 ' + id),
         muted('첫 파일 · ' + describe(before)),muted('재수집본 · ' + describe(after)),
@@ -5068,6 +5143,15 @@
           const record = await pairRecord(pair,id);
           if (detail.isConnected) save(record);
         }));
+      detail.append(button('에이전트 결과 확인',() => {
+        activePanel?.remove();
+        activePanel = agentPairPanel(pair,row);
+        detail.append(activePanel);
+        activePanel.querySelector('input').focus();
+      }));
+      detail.addEventListener('toggle',() => {
+        if (activePanel && detail.open !== detail.contains(activePanel)) activePanel.remove();
+      });
       result.append(detail);
       if (id === target) {
         detail.open = true;
