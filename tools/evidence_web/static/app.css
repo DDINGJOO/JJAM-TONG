@@ -17,8 +17,11 @@ a.btn { text-decoration: none; }
 .connected-platform .btn { font-size: 12px; min-height: 35px; }
 .connected-platform .crumb { font-size: 12px; }
 .connected-platform .badge { font-size: 11px; }
+#sourceBadge { overflow-wrap: anywhere; }
 .connection-banner { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 18px; background: #eef5e7; border: 1px solid #dbe7cd; border-radius: 6px; color: #61794c; font-size: 12px; }
 .connection-dot { width: 6px; height: 6px; background: #769956; border-radius: 50%; flex: none; }
+.connection-banner.unavailable { background: #fff5ed; border-color: #ebcdbb; color: #8f4431; }
+.connection-banner.unavailable .connection-dot { background: currentColor; }
 #queryTime { margin-left: auto; font-size: 11px; color: #7f8e73; }
 .evidence-workspace { --text: #2b4059; --muted: #6d7f94; --line: #dfe6ee; --accent: #719354; --warn: #ae7839; --bad: #b55353; display: grid; gap: 16px; min-width: 0; }
 .evidence-workspace .panel { background: #fff; border: 1px solid var(--line); border-radius: 7px; padding: 16px; box-shadow: 0 2px 5px #23394d03; overflow: visible; }
@@ -105,9 +108,15 @@ a.btn { text-decoration: none; }
 .evidence-workspace #methodSelection button[aria-disabled="true"] { cursor: wait; opacity: .75; }
 .evidence-workspace #methodTraceList:empty, .evidence-workspace #methodTraceSource:empty { display: none; }
 .evidence-workspace #moreMethodTraces { margin-top: 6px; }
+.evidence-workspace #traceBuild { overflow-wrap: anywhere; text-transform: none; font-size: 12px; }
 .evidence-workspace #traceTitle { scroll-margin-top: 90px; }
 .evidence-workspace .notices { display: grid; gap: 7px; margin-top: 10px; }
 .evidence-workspace .notice { padding: 8px 10px; background: #faf7ef; border: 1px solid #ece3ce; border-radius: 5px; font-size: 11px; color: #9a8256; line-height: 1.8; margin: 0; }
+.evidence-workspace .diagnostics { min-width: 0; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.evidence-workspace .diagnostics summary { font-size: 12px; color: #365776; font-weight: 600; }
+.evidence-workspace .diagnostics ul { list-style: none; margin: 6px 0; padding: 0; max-height: 260px; overflow: auto; }
+.evidence-workspace .diagnostics li { padding: 8px 0; border-top: 1px solid #edf0f4; }
+.evidence-workspace .diagnostics code { display: block; white-space: normal; color: #415774; }
 .evidence-workspace .raw { margin-top: 10px; }
 .evidence-workspace .raw pre { background: #f5f7fa; padding: 10px; max-height: 250px; overflow: auto; font-size: 10px; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #e7ecf1; border-radius: 4px; }
 .evidence-workspace .trace-split { grid-template-columns: 245px minmax(0, 1fr); }

@@ -1,0 +1,28 @@
+{
+  "undecided": {
+    "retention": "How long should old snapshots remain available?",
+    "deletion": "What evidence survives deletion?",
+    "validity": "Which time window applies to each deployment?",
+    "identity": "How should source trees and index digests be verified?",
+    "performance": "What lookup latency and storage budget are acceptable?"
+  },
+  "deployment": {"repository":"demo/rail", "module":"services/fares", "method":"Fare.rate(int)", "branch":"main", "version":"2"},
+  "builds": {
+    "stable": {"commit":"r4", "tree":"tree4", "build":"41", "artifact":"jar41"},
+    "canary": {"commit":"r5", "tree":"tree5", "build":"52", "artifact":"jar52"}
+  },
+  "pins": {"run":"scan41", "indexDigest":"index41", "schema":"calls-2", "config":"all", "analyzerVersion":"parser-3"},
+  "origin": {"source":"archive/east", "targetAt":"2026-03-01T00:00:00Z", "collectedAt":"2026-03-01T00:01:00Z"},
+  "cases": [
+    {"name":"old-deployment", "build":"stable", "status":"matched"},
+    {"name":"parallel-canary", "build":"canary", "pins":{"run":"scan52","indexDigest":"index52"}, "status":"matched"},
+    {"name":"old-against-canary", "build":"stable", "otherBuild":"canary", "actual":{"run":"scan52","indexDigest":"index52"}, "status":"mismatch", "differences":["commit","build","artifact","run","indexDigest","tree"]},
+    {"name":"pr-merge-vs-head", "build":"canary", "requested":{"commit":"merge-r5-r6","tree":"merged"}, "actual":{"commit":"r6","tree":"tree6"}, "status":"mismatch", "differences":["commit","tree"]},
+    {"name":"dirty-vs-clean", "build":"stable", "requested":{"tree":"tree4-with-local-edits"}, "status":"mismatch", "differences":["tree"]},
+    {"name":"dirty-unrecorded", "build":"stable", "requested":{"tree":null}, "status":"unknown", "missing":["request.tree"]},
+    {"name":"wrong-index", "build":"stable", "actual":{"indexDigest":"index42"}, "status":"mismatch", "differences":["indexDigest"]},
+    {"name":"wrong-schema", "build":"stable", "actual":{"schema":"calls-1"}, "status":"mismatch", "differences":["schema"]},
+    {"name":"wrong-config", "build":"stable", "actual":{"config":"public"}, "status":"mismatch", "differences":["config"]},
+    {"name":"snapshot-absent", "build":"stable", "actual":null, "status":"no-snapshot"}
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "schema": "agent-evidence-counterexamples.v1",
+  "issue": 15,
+  "queryFrom": "agent-evidence-v1.json",
+  "scenarios": ["BDD-AGT-001", "BDD-AGT-002", "BDD-AGT-003", "BDD-AGT-004"],
+  "evaluation": {
+    "analysisSpeed": "pending",
+    "accuracy": "pending",
+    "questionSet": "pending",
+    "baseline": "pending",
+    "measurementMethod": "pending"
+  },
+  "additionalFactForConflict": {
+    "source": "deployment-index", "originalRef": "deployments/2", "version": "3",
+    "validAt": "2026-01-01T10:15:00Z", "collectedAt": "2026-01-01T10:19:00Z",
+    "access": "team-a:read", "deployment": "release-2", "build": "build-A",
+    "relation": "reports-build", "coverage": "sample", "freshness": "known"
+  },
+  "responses": {
+    "complete-scan-without-matches": {
+      "status": "no-data", "coverage": "complete", "refs": [],
+      "cause": "unknown", "unverified": ["request-execution"]
+    },
+    "source-timeout": {
+      "status": "query-failed", "coverage": "unknown", "refs": [],
+      "cause": "unknown", "unverified": ["source-availability"]
+    },
+    "permission-denied": {
+      "status": "authorization-restricted", "coverage": "unknown", "refs": [],
+      "cause": "unknown", "unverified": ["read-access"]
+    },
+    "permission-unmapped": {
+      "status": "authorization-restricted", "coverage": "unknown", "refs": [],
+      "cause": "unknown", "unverified": ["permission-mapping"]
+    },
+    "unsupported-conversion": {
+      "status": "unsupported", "coverage": "unknown", "refs": [],
+      "cause": "unknown", "unverified": ["record-conversion"]
+    },
+    "collection-gap-without-matches": {
+      "status": "partial", "coverage": "partial", "refs": [],
+      "cause": "unknown", "unverified": ["collection-window"]
+    },
+    "only-later-trace": {
+      "status": "partial", "coverage": "partial", "refs": ["traces/52"],
+      "cause": "unknown", "unverified": ["earlier-request"]
+    },
+    "same-deployment-event": {
+      "status": "correlation-only", "coverage": "sample", "refs": ["traces/41", "traces/52", "events/7"],
+      "cause": "unknown", "unverified": ["causal-link"]
+    },
+    "incompatible-builds": {
+      "status": "conflict", "coverage": "sample", "refs": ["traces/52", "deployments/2"],
+      "cause": "unknown", "unverified": ["deployment-build"]
+    }
+  }
+}

@@ -1,0 +1,63 @@
+.unified {display:grid;gap:16px;min-width:0;color:#24374b}
+.unified :is(p,h2,code,strong,small,a,summary,span) {overflow-wrap:anywhere}
+.unified .u-muted {font-size:13px;line-height:1.65;color:#53677c;margin:0}
+.u-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.u-stat {padding:19px 22px;display:grid;gap:7px;position:relative;overflow:hidden}
+.u-stat::before {content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:#85a565}
+.u-stat:nth-child(2)::before {background:#809ec3}
+.u-stat:nth-child(3)::before {background:#9486bd}
+.u-stat:last-child::before {background:#d3a65a}
+.u-stat strong {font-size:29px;font-variant-numeric:tabular-nums;letter-spacing:-1px;line-height:1.15}
+.u-label {font-size:12px;font-weight:600;color:#53677c}
+.u-grid {display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px}
+.u-card {padding:22px;display:flex;align-items:flex-start;flex-direction:column;gap:13px;min-width:0}
+.u-card > * {max-width:100%}
+.u-title {margin:0;font-size:20px;line-height:1.4;letter-spacing:-.7px;color:#273c52}
+.u-between,.u-tools,.u-search,.u-changes,.u-group {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.u-between {width:100%;justify-content:space-between}
+.u-changes span {background:#eff4f7;color:#425b70;font-size:12px;border-radius:5px;padding:5px 10px}
+.u-details {width:100%;font-size:12px;color:#405878}
+.u-details summary {cursor:pointer;font-weight:600}
+.u-details[open] p {margin-top:6px;font-size:12px}
+.u-warning {border-left:4px solid #d59b3d}
+.u-link,.u-issue {color:#315e80;font-size:13px;padding:0;font-weight:650;background:none;border:0;cursor:pointer}
+.u-link {margin-top:auto}
+.u-issue:hover,.u-link:hover {text-decoration:underline}
+.u-tools {gap:14px}
+.u-search {flex:1 1 215px;flex-wrap:nowrap;max-width:460px;margin-left:auto}
+.u-search input {background:white;border:1px solid #c6d1de;color:#22364a;font:inherit;border-radius:7px;min-width:0;flex:1;padding:9px 12px}
+.u-group {border:1px solid #d6dee6;background:#fff;border-radius:8px;padding:3px;gap:2px}
+.u-tab {padding:7px 14px;border-radius:5px;border:0;color:#4a5d74;background:none;font-weight:600;cursor:pointer;font-size:12px}
+.u-tab[aria-pressed=true] {background:#203449;color:white}
+.u-tab:disabled,.unified button:disabled {opacity:.54;cursor:default}
+.u-explore {grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);align-items:start}
+.u-list {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;width:100%}
+.u-row {display:grid;gap:6px;background:#fff;border:1px solid #dce4ed;border-radius:8px;padding:14px;text-align:left;color:#253951;cursor:pointer}
+.u-row:hover,.u-row[aria-pressed=true] {background:#f0f6e7;border-color:#90a96e}
+.u-row strong {font-size:13px}
+.u-row small {color:#516980;font-size:12px}
+.u-flow {border-top:1px solid #dae2e9;margin-top:3px;padding-top:16px;display:grid;gap:10px;width:100%;grid-template-columns:minmax(0,1fr)}
+.u-edge {display:grid;grid-template-columns:minmax(0,1fr) 16px minmax(0,1fr);align-items:center;gap:5px}
+.u-edge code {background:#f1f5f8;padding:10px;border-radius:6px;color:#29486c;font-size:12px}
+.u-edge span {color:#65864c}
+#platformTitle:focus {outline:none}
+@media(max-width:1190px) {
+  .connected-platform #platformMobileNav {display:flex;flex-wrap:wrap;gap:6px;max-width:100%;margin-bottom:16px}
+  #platformMobileNav button {flex:none}
+}
+@media(max-width:760px) {
+  .u-grid {grid-template-columns:minmax(0,1fr)}
+  .u-metrics {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .u-stat {padding:14px 16px}
+  .u-stat strong {font-size:24px}
+  .u-card {padding:16px}
+  .u-tab {padding:7px 11px}
+  .u-search {max-width:none;flex-basis:100%}
+  .u-list {max-height:310px;overflow:auto}
+  .connected-platform .page-head > .actions {display:flex;flex-shrink:0}
+  .connected-platform .page-head .btn {padding:6px 8px;font-size:11px}
+}
+@media(max-width:540px) {
+  .evidence-workspace .snapshot-list {display:grid;grid-template-columns:minmax(0,1fr);max-height:320px;overflow:auto}
+  .evidence-workspace .snapshot {width:100%;min-width:0}
+}

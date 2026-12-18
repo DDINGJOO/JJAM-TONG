@@ -147,6 +147,38 @@ class PostgresTests(unittest.TestCase):
         self.assertEqual(["ROOT_NOT_IN_ANALYZER"], result.reasons)
         self.assertFalse(result.methods)
 
+    def test_reader_classifies_only_the_selected_analyzer_and_exact_run(self):
+        reader = EvidenceReader(self.store, self.store)
+        for run, module in (("north", "worker"), ("south", "services:archive")):
+            index = sample(run, "build-" + run)
+            index["buildIdentity"]["module"] = module
+            entry = dict(method("start"), module=module)
+            overload = dict(method("start", "(I)V"), module=module)
+            contract = dict(method("emit"), module=module)
+            index["methods"] = [entry, overload, contract]
+            for tool in index["staticEvidence"].values():
+                tool.update(methods=[entry, overload, dict(contract, abstract=True, hasBody=False, native=False)],
+                            calls=[{"caller": entry, "target": contract, "kind": "declared-call"}])
+            affected = overload if run == "north" else entry
+            index["staticEvidence"]["wala"]["unresolved"] = [
+                {"caller": affected, "reason": "no-included-CHA-target", "target": contract}]
+            self.store.publish(self.tenant, rehash(index))
+            ref = reference(index, self.tenant)
+            root = (module, entry["class"], entry["name"], entry["descriptor"])
+            result = reader.graph(GraphRequest(ref, "wala", root))
+            self.assertEqual("STATIC_CANDIDATES" if run == "north" else "PARTIAL", result.status)
+            self.assertEqual(1, result.diagnostics["outside" if run == "north" else "selected"])
+            self.assertEqual("CALL_RESOLUTION_FAILED", result.diagnostics["items"][0]["kind"])
+            self.assertEqual(1, result.diagnostics["normalDeclarations"])
+            other = reader.graph(GraphRequest(ref, "javaparser", root))
+            self.assertEqual("STATIC_CANDIDATES", other.status)
+            self.assertEqual(0, other.diagnostics["selected"])
+            limited = reader.graph(GraphRequest(ref, "wala", root, max_nodes=1))
+            self.assertEqual("PARTIAL", limited.status)
+            self.assertIn("NODE_LIMIT", limited.reasons)
+            self.assertEqual(1, limited.diagnostics["unknown" if run == "north" else "selected"])
+            self.assertEqual(index, self.store.load(ref))
+
     def test_existing_trace_consumer_uses_exact_persisted_build(self):
         self.store.publish(self.tenant, self.index)
         reader = EvidenceReader(self.store, self.store)

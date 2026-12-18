@@ -1,0 +1,20 @@
+{
+  "source": "graph-refresh-v1.json",
+  "openDecisions": ["refresh-latency-budget", "retention-period", "retry-policy"],
+  "secondsAfter": "2026-01-01T10:00:00Z",
+  "events": [
+    [0, "publish", "n-17"],
+    [1, "deploy", "blue"],
+    [60, "start", "retry-A"],
+    [90, "confirm-source", "rev2"],
+    [100, "start", "n-18"],
+    [150, "deploy", "green"],
+    [240, "publish", "n-18"],
+    [250, "deploy", "blue"],
+    [260, "publish", "retry-A"],
+    [270, "publish", "n-18"],
+    [300, "publish", "s-17"],
+    [310, "deploy", "rebuilt"]
+  ],
+  "retry": {"run": "retry-A", "input": "n-17", "ci": "north", "collected": "2026-01-01T10:04:20Z"}
+}

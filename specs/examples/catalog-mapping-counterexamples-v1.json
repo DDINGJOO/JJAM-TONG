@@ -1,0 +1,49 @@
+{
+  "snapshots": [
+    {
+      "validFrom": 1, "validUntil": 5, "collectedAt": 1,
+      "source": "registry", "catalogRevision": "c1", "mappingRevision": "m3",
+      "services": {"board-service": {"owner": "north"}},
+      "deployments": {"legacy": {"service": "board-service", "environment": "on-prem", "build": "b6"}},
+      "claims": [
+        {"deployment": "legacy", "resource": ["site/a", "pod", "7"], "source": "inventory", "kind": "observed", "collectedAt": 2}
+      ]
+    },
+    {
+      "validFrom": 5, "validUntil": 20, "collectedAt": 5,
+      "source": "registry", "catalogRevision": "c2", "mappingRevision": "m4",
+      "services": {
+        "board-service": {"owner": "south"},
+        "worker-service": {"owner": "south"},
+        "draft": {"owner": "north"}
+      },
+      "deployments": {
+        "primary": {"service": "board-service", "environment": "ECS", "build": "b8"},
+        "preview": {"service": "board-service", "environment": "EKS", "build": "b7"},
+        "mirror": {"service": "board-service", "environment": "on-prem", "build": "b7"},
+        "batch": {"service": "worker-service", "environment": "ECS", "build": "b2"}
+      },
+      "claims": [
+        {"deployment": "primary", "resource": ["aws/a", "task", "9"], "source": "inventory", "kind": "observed", "collectedAt": 5},
+        {"deployment": "mirror", "resource": ["site/b", "pod", "7"], "source": "inventory", "kind": "declared", "collectedAt": 5},
+        {"deployment": "primary", "resource": ["aws/a", "db", "1"], "name": "posts", "tag": "board", "source": "owner", "kind": "confirmed", "collectedAt": 5},
+        {"deployment": "batch", "resource": ["aws/a", "db", "1"], "name": "posts", "tag": "board", "source": "owner", "kind": "confirmed", "collectedAt": 5},
+        {"deployment": "primary", "resource": ["aws/b", "db", "1"], "name": "posts", "tag": "board", "source": "tags", "kind": "candidate", "collectedAt": 5},
+        {"deployment": "mirror", "resource": ["site/b", "db", "1"], "name": "posts", "tag": "board", "source": "tags", "kind": "candidate", "collectedAt": 5},
+        {"deployment": "preview", "resource": ["aws/a/eks", "pod", "7"], "source": "probe", "kind": "observed", "collectedAt": 5},
+        {"deployment": "batch", "resource": ["aws/a/eks", "pod", "7"], "source": "inventory", "kind": "conflict", "collectedAt": 6},
+        {"deployment": null, "resource": ["site/b", "disk", "4"], "source": "inventory", "kind": "unregistered", "collectedAt": 5}
+      ]
+    }
+  ],
+  "updates": [
+    {"at": 7, "result": "disconnected"},
+    {"at": 8, "result": "permission-denied"},
+    {"at": 9, "result": "missing-tag"},
+    {"at": 10, "result": "observed"}
+  ],
+  "events": [
+    {"resource": ["aws/a", "task", "9"], "id": "notice", "raw": "private-detail"},
+    {"resource": ["aws/a", "db", "1"], "id": "restricted", "raw": "private-detail"}
+  ]
+}

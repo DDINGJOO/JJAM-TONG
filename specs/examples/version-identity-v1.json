@@ -1,0 +1,38 @@
+{
+  "openDecisions": ["run-selection", "retention", "source-trust", "clock-skew"],
+  "executions": [
+    {
+      "repository": "sample/shop", "commit": "rev17", "module": "checkout",
+      "build": "A", "artifact": "binary-a", "method": "Cart.total(int)",
+      "version": "1.0", "branch": "main"
+    },
+    {
+      "repository": "sample/shop", "commit": "rev17", "module": "checkout",
+      "build": "B", "artifact": "binary-b", "method": "Cart.total(int)",
+      "version": "1.0", "branch": "main"
+    }
+  ],
+  "analyses": [
+    {
+      "repository": "sample/shop", "commit": "rev17", "module": "checkout",
+      "build": "A", "artifact": "binary-a", "method": "Cart.total(int)",
+      "run": "first", "indexDigest": "idx-a", "analyzerVersion": "parser-2",
+      "schema": "calls-1", "config": "public", "source": "ci/north/17",
+      "targetAt": "2026-01-02T10:00:00Z", "collectedAt": "2026-01-02T10:02:00Z"
+    },
+    {
+      "repository": "sample/shop", "commit": "rev17", "module": "checkout",
+      "build": "A", "artifact": "binary-a", "method": "Cart.total(int)",
+      "run": "repeat", "indexDigest": "idx-expanded", "analyzerVersion": "parser-2",
+      "schema": "calls-1", "config": "all", "source": "ci/south/23",
+      "targetAt": "2026-01-02T10:00:00Z", "collectedAt": "2026-01-02T10:04:00Z"
+    },
+    {
+      "repository": "sample/shop", "commit": "rev17", "module": "checkout",
+      "build": "B", "artifact": "binary-b", "method": "Cart.total(int)",
+      "run": "latest", "indexDigest": "idx-b", "analyzerVersion": "parser-2",
+      "schema": "calls-1", "config": "public", "source": "ci/north/18",
+      "targetAt": "2026-01-02T10:03:00Z", "collectedAt": "2026-01-02T10:05:00Z"
+    }
+  ]
+}

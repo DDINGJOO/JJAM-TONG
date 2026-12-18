@@ -6,6 +6,18 @@
 
 이 저장소는 **BDD 요구사항·OSS 비교 실험과 첫 라이브러리·연동 도구 구현**을 진행한다. [버전 근거 계약 Java 라이브러리](libraries/evidence-contract-java/README.md)는 빌드 정보의 일치·불일치·누락을 비교한다. [정적 호출 후보·자동 메서드 계측의 로컬 구현](docs/experiments/METHOD-OBSERVABILITY-RESULTS.md)도 검증했으며, 정확한 overload 실행 식별·부분 재분석과 통합 플랫폼 구현은 남아 있다.
 
+## 합성 예제로 시작하기
+
+저장소 루트에서 Python 3.9 이상으로 다음 명령을 실행하고 터미널에 표시된 주소를 연다. 별도 패키지나 데이터베이스가 필요 없다.
+
+```sh
+python3 -m tools.evidence_web.preview
+```
+
+`build-b`의 **Trace** 탭에서 실행 기록을 선택한 뒤 `build-a`로 바꿔 본다. 같은 실행 기록을 두 빌드와 각각 대조해 [어떤 경우에 메서드 연결을 거부하는지](tools/evidence_web/README.md#합성-예제로-빌드-비교하기) 확인할 수 있다.
+
+## 구현과 검증 범위
+
 [버전별 메서드 근거 저장 공통부](tools/evidence_store/README.md)는 PostgreSQL에 불변 분석 이력을 보관하고, 그래프 조회를 교체 가능한 계약으로 분리한다. 첫 로컬 구현의 범위와 대안은 [ADR 0005](docs/decisions/0005-local-versioned-evidence-store.md), 실제 시험과 기존 Java 근거의 재조회는 [검증 결과](docs/experiments/VERSIONED-EVIDENCE-STORE.md)에 남긴다.
 
 [GitHub 분석 결과 수집기](tools/github_evidence_sync/README.md)는 별도 Playground의 성공한 Actions 실행에서 정적 분석 결과를 가져와 로컬 DB에 저장한다. 첫 대상은 일반 Java JAR인 `method-fixture`이며, [실제 커밋별 갱신·이력 검증](docs/experiments/GITHUB-EVIDENCE-SYNC.md)과 [ADR 0006](docs/decisions/0006-github-method-evidence-pull.md)에 범위를 남긴다. Spring Boot 서비스 전체 분석·trace 지속 수집·화면 자동 갱신은 아직 연결하지 않았다.
