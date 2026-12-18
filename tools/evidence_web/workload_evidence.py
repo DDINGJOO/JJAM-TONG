@@ -894,12 +894,24 @@ class Rollback:
     collected_at: int
 
 
+@dataclass(frozen=True)
+class RequestExecution:
+    """Direct execution observation with an occurrence key unique in this rollback."""
+    occurrence: str
+    request: Request
+    execution: Execution
+    source: str
+    collected_at: int
+
+
 def query_rollback_requests(records, observations, *, known_at, execution_grants=(),
                             source_grants=(), complete=False):
-    """Compare reports of one rollback and pre-scoped (Execution, Request) pairs.
+    """Compare one rollback with its pre-scoped observations.
 
-    Only sequential, non-overlapping runs are supported. Coverage applies to
-    the supplied sample at the knowledge cutoff, never to incident recovery.
+    Sequential runs accept (Execution, Request) pairs. Overlapping replacement
+    and restoration require RequestExecution records for each sample. Their
+    occurrence keys must be comparable across the authorized sources. Coverage
+    applies to the supplied sample at the cutoff, never to incident recovery.
     """
     def unavailable(status, reason):
         return dict(status=status, reason=reason, phases=[])
@@ -938,7 +950,7 @@ def query_rollback_requests(records, observations, *, known_at, execution_grants
                or not link.valid_from <= link.collected_at <= known_at for link in links):
             return unavailable("partial", "unobserved_execution")
         if (links[0].valid_until > links[1].valid_from
-                or links[1].valid_until > links[2].valid_from
+                or links[1].valid_from >= links[2].valid_from
                 or record.collected_at < links[2].valid_from):
             return unavailable("unknown", "rollback_time")
         if selected is not None and selected != links:
@@ -958,30 +970,63 @@ def query_rollback_requests(records, observations, *, known_at, execution_grants
                            validFrom=link.valid_from, validUntil=link.valid_until,
                            collectedAt=link.collected_at, requests=[])
     partial = complete is not True
+    overlap = selected[1].valid_until > selected[2].valid_from
+    assignments = {}
     for item in observations:
-        if (not isinstance(item, (list, tuple)) or len(item) != 2
-                or not _complete_execution(item[0]) or not isinstance(item[1], Request)):
-            partial = True
-            continue
-        run, request = item
+        if overlap:
+            if (not isinstance(item, RequestExecution) or not isinstance(item.request, Request)
+                    or not _complete_execution(item.execution)
+                    or not _present(item.occurrence, item.source)
+                    or type(item.collected_at) is not int):
+                partial = True
+                continue
+            run, request = item.execution, item.request
+            if item.collected_at > known_at:
+                partial = True
+                continue
+            if item.source not in source_grants or run not in grants:
+                return unavailable("restricted", "direct_evidence_scope")
+            if run not in phases:
+                return unavailable("mismatch", "execution_identity")
+        else:
+            if (not isinstance(item, (list, tuple)) or len(item) != 2
+                    or not _complete_execution(item[0]) or not isinstance(item[1], Request)):
+                partial = True
+                continue
+            run, request = item
         if run not in phases:
             continue
         if type(request.collected_at) is int and request.collected_at > known_at:
+            partial |= overlap
             continue
         if not _present(request.source, request.request_id) or type(request.occurred_at) is not int:
             partial = True
             continue
         if request.source not in source_grants:
             return unavailable("restricted", "source_scope")
+        candidates = selected
+        if overlap:
+            if item.collected_at < request.occurred_at:
+                partial = True
+                continue
+            identity = run, request.request_id, request.occurred_at, request.resource
+            if assignments.setdefault(item.occurrence, identity) != identity:
+                return unavailable("conflict", "direct_execution")
+            # Narrow only with the explicit binding. Still check time and resource.
+            candidates = [link for link in selected if link.execution == run]
         row, = query_workload_requests(
-            [request], selected, organization=run.organization, environment=run.environment,
+            [request], candidates, organization=run.organization, environment=run.environment,
             service=run.service, known_at=known_at, execution_grants=grants)
         if row["status"] != "match" or row["execution"] != run:
             partial = True
             continue
-        phases[run]["requests"].append(dict(
+        sample = dict(
             requestId=request.request_id, occurredAt=request.occurred_at,
-            collectedAt=request.collected_at, source=request.source))
+            collectedAt=request.collected_at, source=request.source)
+        if overlap:
+            sample.update(occurrence=item.occurrence, executionSource=item.source,
+                          executionCollectedAt=item.collected_at)
+        phases[run]["requests"].append(sample)
     run_scope = selected[0].execution
     return dict(status="partial" if partial else "complete", reason="coverage" if partial else None,
                 organization=run_scope.organization, environment=run_scope.environment,
