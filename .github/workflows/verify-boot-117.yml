@@ -1,0 +1,39 @@
+name: Verify synthetic Boot artifacts for issue 117
+on:
+  push:
+    branches: [validation/issue-117-boot]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: DDINGJOO/JJAM-TONG-playground
+          ref: 0702337b8254d35a076aa799e04b5467f1712a2d
+          path: synthetic
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '21.0.13+9'
+      - name: Build pinned public fixture and verify source identity
+        run: |
+          set -eu
+          test "$(git -C synthetic rev-parse HEAD)" = 0702337b8254d35a076aa799e04b5467f1712a2d
+          python3 libraries/evidence-contract-java/build.py
+          python3 synthetic/scripts/build.py --library "$PWD/libraries/evidence-contract-java/build/evidence-contract.jar" --build-id ci-evidence-117
+          test -z "$(git -C synthetic status --porcelain)"
+          mkdir bundle
+          cp synthetic/.local/artifacts/ci-evidence-117/{board-api,activity-worker}.{jar,properties} synthetic/.local/build-results.json bundle/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: boot-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 1
+          path: bundle/
