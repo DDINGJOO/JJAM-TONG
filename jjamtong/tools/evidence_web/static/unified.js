@@ -4138,6 +4138,8 @@
   }
 
   class FlowInputError extends Error {}
+  class RecoverySelectionError extends FlowInputError {}
+
   async function readFlow(file, expected, refreshPin, environment = '') {
     if (!file.size || file.size > flowLimit)
       throw new FlowInputError('비어 있지 않은 512 KiB 이하의 근거 파일과 해당 지문을 다시 받으세요.');
@@ -4362,10 +4364,10 @@
     const status = rows.length ? (incomplete || s.mismatchedSpans ? 'partial' : 'matched') :
       (s.mismatchedSpans && !incomplete ? 'mismatch' : 'unresolved');
     requireFlow(total === s.matchedSpans && s.status === status);
-    const result = {origin, rows, stored:s, digest:expected};
-    if (history) result.update = await checkHistory(doc,s);
-    if (refreshPin !== undefined) result.verifiedRefresh = refreshPin;
-    return result;
+    const references = history ? {update:await checkHistory(doc,s)} :
+      {joinPins:{collectionSha256,storeSha256:doc.previous}};
+    return {origin,rows,stored:s,digest:expected,...references,
+      ...(refreshPin === undefined ? {} : {verifiedRefresh:refreshPin})};
   }
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {distinctRequestLines, reviewAgentPair, pairRecord, readPairRecord, compareJoinFiles, targetSuccessorLines, targetTeamLines, ownerLines, targetLines, componentCallLines, versionLines, executionLines, retryDetails, intervalRequests, recurrenceText, intervalDetails, siblingEventDetails, siblingSpanDetails, siblingRequestDetails, siblingLines, cutContactLines, cutAssetComparison, commonEdgeVersions, dependencyComparison, serviceRecurrence, serviceDestinations, sharedEventHandoff, sharedFailureEvents, peerOutcomes, sharedUsers, downstreamContacts, failureCalls, changeOutcomes, changeReplacement, changeDeployments, siteChanges, callerSites, methodCallers, segmentMethods, requestSegments, impactRequests, componentImpact, componentViews, assetEvents, assetContacts, segmentAssets, requestTeams, segmentRequests, buildTimeline, verificationRecord, bindFlowInputs, readFlow, orderedEvents, restore, selectedRow, callTarget, runtimeRenderer, matchingSpanLabel};
@@ -5002,6 +5004,66 @@
       throw new FlowInputError('검증 기록이 손상됐거나 지원하지 않는 형식입니다. 기록을 다시 받으세요.');
     }
   }
+  function requireUniqueJsonKeys(text) {
+    // JSON.parse has checked the grammar. Scan strings and braces with their original keys intact.
+    const objects = [];
+    for (const [token,quoted,colon] of text.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|[{}]/g)) {
+      if (token === '{') objects.push(new Set());
+      else if (token === '}') objects.pop();
+      else if (colon) {
+        const keys = objects[objects.length - 1];
+        const key = JSON.parse(quoted);
+        requireFlow(!keys.has(key));
+        keys.add(key);
+      }
+    }
+  }
+  async function checkRecoveryReceipt(file, expected, {joinPins,stored,rows}) {
+    if (!joinPins)
+      throw new FlowInputError('복구 기록은 연결 단계(join)의 파일과 대조할 수 있습니다.');
+    const damaged = '복구 기록이 손상됐습니다. 기록과 지문을 다시 받으세요.';
+    if (!file.size || file.size > 4096)
+      throw new FlowInputError('비어 있지 않은 4 KiB 이하의 복구 기록을 선택하세요.');
+    let bytes;
+    try {
+      bytes = await file.arrayBuffer();
+    } catch (error) {
+      if (['NotAllowedError','NotReadableError','SecurityError'].includes(error?.name))
+        throw new RecoverySelectionError('복구 기록을 읽을 수 없습니다. 브라우저의 파일 읽기 권한을 확인하고 다시 선택하세요.');
+      throw new RecoverySelectionError('복구 기록을 읽지 못했습니다. 파일을 확인하고 다시 선택하세요.');
+    }
+    if (bytes.byteLength !== file.size) throw new FlowInputError(damaged);
+    if (await sha256(bytes) !== expected)
+      throw new RecoverySelectionError('복구 기록 지문이 일치하지 않습니다. 별도로 받은 지문을 확인하고 기록을 다시 선택하세요.');
+    let text, item;
+    try {
+      text = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+      item = JSON.parse(text);
+      requireUniqueJsonKeys(text);
+    } catch {
+      throw new FlowInputError(damaged);
+    }
+    if (item?.schema !== 'jjamtong.collection-recovery.v1')
+      throw new FlowInputError('지원하지 않는 복구 기록 형식입니다. 수집본 복구 완료 기록을 선택하세요.');
+    try {
+      fields(item,'collectionSha256 schema storeSha256');
+      requireFlow(digestValid(item.collectionSha256) && digestValid(item.storeSha256) && canonical(item) === text);
+    } catch {
+      throw new FlowInputError(damaged);
+    }
+    const mismatches = [];
+    if (item.collectionSha256 !== joinPins.collectionSha256) mismatches.push('수집본');
+    if (item.storeSha256 !== joinPins.storeSha256) mismatches.push('저장본');
+    if (mismatches.length)
+      throw new FlowInputError('다른 복구 기록입니다. 연결 파일과 ' + mismatches.join('·') + ' 지문이 일치하지 않습니다.');
+    if (stored.status === 'partial' || stored.rejectedBatches || stored.conflictingSpans)
+      throw new FlowInputError('부분 수집 · 지문은 일치하지만 복구 완료를 확인할 수 없습니다.');
+    if (stored.status === 'mismatch')
+      throw new FlowInputError('빌드 불일치 · 복구 기록으로 열 수 있는 일치 요청이 없습니다.');
+    if (!rows.length)
+      throw new FlowInputError('연결할 요청이 없습니다. 수집 상태와 복구 완료 여부를 확인할 수 없습니다.');
+    return {receiptSha256:expected,...joinPins};
+  }
   function compareJoinFiles(first, second) {
     if (!first.stored || !second.stored || first.update || second.update || first.origin !== second.origin)
       throw new FlowInputError('출처 유형이 같은 연결 단계(join) 파일 두 개를 선택하세요.');
@@ -5212,10 +5274,13 @@
     }
   }
 
-  function bindFlowInputs({file,pairFile,pairPin,handoff,receipt,restart,pin,refreshPin,environment,status,result,panel,download}, render,
+  function bindFlowInputs({file,pairFile,pairPin,handoff,receipt,recoveryFile,recoveryPin,recoveryVerify,restart,
+                          pin,refreshPin,environment,status,result,panel,download}, render,
                           save = downloadRecord) {
     let revision = 0;
     let selected, record, reference, other, comparison;
+    // undefined leaves ordinary verification available; null means recovery is waiting for a file.
+    let recoveryReference;
     const coverageLabels = {full:'전체',partial:'부분',unknown:'미확인'};
     if (download) {
       download.disabled = true;
@@ -5228,22 +5293,48 @@
       record = undefined;
       if (download) download.disabled = true;
       result.replaceChildren();
-      status.textContent = reference === null ? '검증 기록을 선택하거나 조사 초기화 후 파일만 검증하세요.' :
-        (reference ? '참고용 검증 기록 선택됨 · ' : '') + (!selected ? '근거 파일을 선택하세요.' :
+      const missingInput = reference === null ? '검증 기록을 선택하거나 조사 초기화 후 파일만 검증하세요.' :
+        !selected ? '근거 파일을 선택하세요.' :
         !digestValid(pin.value) ? '파일을 선택했습니다. 별도로 받은 64자리 소문자 SHA-256 지문을 입력하세요.' :
         refreshPin.value && !digestValid(refreshPin.value) ? '갱신 지문을 확인하거나 비워 두세요.' :
-        '파일을 선택했습니다. 근거 검증을 누르세요.');
+        '';
+      if (missingInput || recoveryReference === undefined) {
+        status.textContent = (reference ? '참고용 검증 기록 선택됨 · ' : '') +
+          (missingInput || '파일을 선택했습니다. 근거 검증을 누르세요.');
+        return !missingInput;
+      }
+      if (!recoveryReference) {
+        status.textContent = '대조할 복구 기록을 선택하세요.';
+        return false;
+      }
+      if (!digestValid(recoveryPin.value)) {
+        status.textContent = '별도로 받은 복구 기록의 SHA-256 지문을 소문자 16진수 64자리로 입력하세요.';
+        return false;
+      }
+      status.textContent = '복구 기록을 선택했습니다. 복구 지문 대조를 누르세요.';
+      return true;
     }
     async function verify() {
-      reset();
-      if (reference === null || !selected || !digestValid(pin.value) || (refreshPin.value && !digestValid(refreshPin.value))) return;
+      if (recoveryReference !== undefined) {
+        reset();
+        return;
+      }
+      return verifyInputs(false);
+    }
+    async function verifyInputs(recovering) {
+      if (!reset()) return;
       const pairing = other || pairPin?.value || comparison;
+      if (recovering && pairing) {
+        status.textContent = '복구 기록은 연결 파일 한 개와 대조합니다. 조사 초기화 후 다시 선택하세요.';
+        return;
+      }
       if (pairing && (!other || !digestValid(pairPin.value))) {
         status.textContent = '재수집 파일과 별도로 받은 64자리 소문자 SHA-256 지문을 모두 지정하세요.';
         return;
       }
       const current = revision;
-      status.textContent = '지문과 저장본을 확인하고 있습니다.';
+      status.textContent = recovering ? '연결 파일과 복구 기록의 지문을 대조하고 있습니다.' :
+        '지문과 저장본을 확인하고 있습니다.';
       try {
         const receiptData = reference && await readReceipt(reference);
         if (current !== revision || !panel.isConnected) return;
@@ -5268,7 +5359,9 @@
           renderJoinPair(result,pair,target,save);
           return;
         }
-        render(data);
+        const recovery = recovering && await checkRecoveryReceipt(recoveryReference,recoveryPin.value,data);
+        if (current !== revision || !panel.isConnected) return;
+        render(recovery ? {...data,recovery} : data);
         if (download && current === revision) {
           record = computed;
           status.textContent += ' · 파일 검증 성공 · 수집 자료 범위 ' + label;
@@ -5277,7 +5370,8 @@
           download.disabled = false;
         }
       } catch (error) {
-        if (current !== revision) return;
+        if (current !== revision || !panel.isConnected) return;
+        if (error instanceof RecoverySelectionError) forgetRecoveryFile();
         result.replaceChildren();
         status.textContent = error instanceof FlowInputError ? error.message :
           error?.message === 'Fingerprint mismatch' ?
@@ -5287,10 +5381,20 @@
           '파일을 읽지 못했습니다. 파일 손상이나 내용 오류가 있는지 확인하고 정상 파일과 해당 지문을 다시 받으세요.';
       }
     }
-    for (const field of [pin,refreshPin,environment,pairPin].filter(Boolean)) {
-      field.addEventListener('input',reset);
+    function verifyRecovery() {
+      if (!recoveryReference) {
+        status.textContent = '대조할 복구 기록을 선택하세요.';
+        return;
+      }
+      return verifyInputs(true);
+    }
+    recoveryVerify?.addEventListener('click',verifyRecovery);
+    for (const field of [pin,refreshPin,environment,pairPin,recoveryPin].filter(Boolean)) {
+      field.addEventListener('input',() => {
+        if (field !== recoveryPin || recoveryReference !== undefined) reset();
+      });
       field.addEventListener('keydown',event => {
-        if (event.key === 'Enter' && !event.isComposing) return verify();
+        if (event.key === 'Enter' && !event.isComposing) return field === recoveryPin ? verifyRecovery() : verify();
       });
     }
     handoff?.addEventListener('change',() => {
@@ -5312,10 +5416,28 @@
       reference = null;
       reset();
     });
+    function forgetRecoveryFile() {
+      recoveryReference = null;
+      recoveryFile.value = '';
+    }
+    function clearRecoverySelection() {
+      if (recoveryReference === undefined) return;
+      forgetRecoveryFile();
+      reset();
+    }
+    recoveryFile?.addEventListener('click',clearRecoverySelection);
+    recoveryFile?.addEventListener('cancel',clearRecoverySelection);
+    recoveryFile?.addEventListener('change',() => {
+      const chosen = recoveryFile.files[0];
+      if (!chosen) return clearRecoverySelection();
+      recoveryReference = chosen;
+      reset();
+    });
     restart?.addEventListener('click',() => {
-      reference = undefined;
+      reference = recoveryReference = undefined;
       selected = other = comparison = undefined;
       if (pairFile) pairFile.value = pairPin.value = '';
+      if (recoveryFile) recoveryFile.value = recoveryPin.value = '';
       file.value = pin.value = refreshPin.value = environment.value = '';
       reset();
       pin.focus();
@@ -5350,8 +5472,10 @@
     receipt.accept = 'application/json,.json';
     const chooseReceipt = button('검증 기록 선택',() => receipt.click());
     const status = node('p','u-muted');
+    status.id = 'flow-status';
     status.setAttribute('role','status');
     const result = box('u-card');
+    result.id = 'flow-result';
     const panel = box('panel u-card',title('요청과 빌드 대조'),
       muted('JSON 파일과 별도로 받은 지문을 어느 순서로든 준비하세요. 파일을 먼저 선택했다면 지문 입력 후 Enter를 누르세요. 연결·갱신 이력, 요청별 자산 참조(최대 50건), 자산 영향, 합성 사건, 자원 변경과 반증 조건을 지원합니다. 최대 512 KiB까지 읽으며 자원 변경과 비교 요청은 각각 최대 200건입니다.'),
       caption,muted('갱신 이력은 별도로 받은 갱신 지문과 대조할 수 있습니다. 비워 두면 파일만 검증합니다.'),
@@ -5374,8 +5498,33 @@
     const pairLabel = node('label',null,'재수집 파일의 SHA-256 지문 ');
     pairLabel.append(pairPin);
     const pairChoice = button('재수집 파일 선택',() => pairFile.click());
-    const verify = bindFlowInputs({file,pairFile,pairPin,handoff,receipt,restart,pin,refreshPin,environment,status,result,panel,download},
-      ({origin,rows,stored:s,digest,update,verifiedRefresh,impact,timeline,changes,comparisons,assets}) => {
+    file.id = 'flow-join-file';
+    pin.id = 'flow-join-pin';
+    const recoveryFile = node('input');
+    recoveryFile.type = 'file';
+    recoveryFile.id = 'flow-recovery-file';
+    recoveryFile.style.maxWidth = '100%';
+    const recoveryChoice = node('label',null,'복구 기록 파일 ');
+    recoveryChoice.append(recoveryFile);
+    const recoveryPin = pin.cloneNode();
+    recoveryPin.id = 'flow-recovery-pin';
+    const recoveryCaption = node('label',null,'별도로 받은 복구 기록의 SHA-256 지문 ');
+    recoveryCaption.append(recoveryPin);
+    const recoveryInputs = node('details','u-details');
+    recoveryInputs.id = 'flow-recovery';
+    const recoveryGuide = muted('연결 파일과 복구 기록을 이 브라우저에서 직접 선택하세요. 별도로 받은 복구 기록 지문을 입력한 뒤 복구 지문 대조를 누르세요. 복구 기록은 4 KiB까지 읽습니다.');
+    recoveryGuide.id = 'flow-recovery-guide';
+    const recoveryDescription = recoveryGuide.id + ' ' + status.id;
+    recoveryFile.setAttribute('aria-describedby',recoveryDescription);
+    recoveryPin.setAttribute('aria-describedby',recoveryDescription);
+    const recoveryVerify = node('button','btn','복구 지문 대조');
+    recoveryVerify.type = 'button';
+    recoveryVerify.id = 'flow-recovery-verify';
+    recoveryInputs.append(node('summary',null,'복구 기록과 대조'),box('u-card',
+      recoveryGuide,recoveryCaption,recoveryChoice,recoveryVerify));
+    const verify = bindFlowInputs({file,pairFile,pairPin,handoff,receipt,recoveryFile,recoveryPin,recoveryVerify,restart,
+      pin,refreshPin,environment,status,result,panel,download},
+      ({origin,rows,stored:s,digest,update,verifiedRefresh,impact,timeline,changes,comparisons,assets,recovery}) => {
         if (assets) {
           const {recorded,lines,partial} = assets;
           const state = {matched:'빌드 일치',partial:'부분 수집',mismatch:'빌드 불일치',unresolved:'미확인'};
@@ -5527,9 +5676,18 @@
           return;
         }
         const labels = {matched:'빌드 일치',partial:'부분 수집',mismatch:'빌드 불일치',unresolved:'일치 여부 미확인'};
-        status.textContent = (origin === 'recorded' ? '저장 기록' : '합성 예제') + ' · ' +
+        status.textContent = (recovery ? '복구 기록과 일치 · ' : '') + (origin === 'recorded' ? '저장 기록' : '합성 예제') + ' · ' +
           labels[s.status] + ' · 일치 요청 ' + rows.length + '건' +
-          (verifiedRefresh ? ' · 갱신 지문 일치' : ' · 파일만 검증');
+          (recovery ? ' · 수집본·저장본 지문 일치' : verifiedRefresh ? ' · 갱신 지문 일치' : ' · 파일만 검증');
+        if (recovery) {
+          const proof = node('details','u-details');
+          proof.id = 'flow-recovery-proof';
+          proof.append(node('summary',null,'복구 기록과 연결된 지문'),
+            muted('복구 기록 지문 ' + recovery.receiptSha256), muted('수집본 지문 ' + recovery.collectionSha256),
+            muted('저장본 지문 ' + recovery.storeSha256),
+            muted('선택한 두 파일에 적힌 수집본·저장본 지문이 일치합니다. 서버 열람 권한과 배포·자산·사건 연결은 별도 근거로 확인하세요.'));
+          result.append(proof);
+        }
         if (update) {
           result.append(node('strong',null,'갱신 이력 · ' + update),
             muted('배포 전후의 지연 비교를 유보합니다. 배포 시점을 기준으로 나눈 전후 표본이 없습니다.'));
@@ -5552,8 +5710,10 @@
         result.append(proof);
       });
     choose.after(muted('두 파일 비교(선택) · 위에서 첫 연결 파일을 선택하고 아래에서 재수집한 연결 파일을 지정하세요. 각 파일은 최대 512 KiB, 요청 512건입니다. 요청을 펼쳐 비교 기록을 내려받으세요. 동료는 두 파일과 별도로 받은 지문을 같은 순서로 입력하고 비교 기록을 선택하면 해당 요청을 바로 볼 수 있습니다. 비교 기록은 지문만 담은 참고용이며 작성자를 인증하지 않습니다. 단일 검증으로 돌아가려면 조사를 초기화하세요.'),
-      pairFile,pairChoice,pairLabel,handoff,button('비교 기록 선택',() => handoff.click()),button('근거 검증',verify),download,restart,
-      muted('검증 기록에는 파일 본문 없이 지문과 검증 결과, 수집 자료 범위만 담깁니다. 전체는 파일에 담긴 요청 구간 기준입니다.'));
+      pairFile,pairChoice,pairLabel,handoff,button('비교 기록 선택',() => handoff.click()),
+      button('근거 검증',verify),download,restart,
+      muted('검증 기록에는 파일 본문 없이 지문과 검증 결과, 수집 자료 범위만 담깁니다. 전체는 파일에 담긴 요청 구간 기준입니다.'),
+      recoveryInputs);
     return panel;
   }
   async function show(reset = false) {
