@@ -13,7 +13,8 @@ import sys
 import tempfile
 import time
 
-MAX_BYTES = 10 * 1024 * 1024
+from .publication import MAX_BYTES as MAX_BYTES, has_graph_inventory
+
 SCHEMA = "jjamtong.analysis-reuse.v1"
 ROOT = Path(__file__).resolve().parents[1]
 ADAPTER = ROOT.parent / "analyzers/java"
@@ -185,7 +186,7 @@ def _validate_body(body, request, snap):
         for field in ("methods", "calls", "unresolved", "excluded"):
             if not isinstance(tool.get(field), list):
                 raise ValueError("analysis collection is missing: " + name + "." + field)
-        if not tool["methods"] or not tool["calls"]:
+        if not has_graph_inventory(tool):
             raise ValueError("analysis tool has an empty inventory: " + name)
 
 

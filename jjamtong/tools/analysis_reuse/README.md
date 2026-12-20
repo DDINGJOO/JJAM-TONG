@@ -24,10 +24,50 @@ python3 -m jjamtong.tools.analysis_reuse \
 
 캐시 경로는 신뢰할 수 있는 로컬 작업 공간에 둔다. 해시는 손상을 탐지하지만 공격자가 바꾼 결과의 진위를 인증하지 않는다. 조직 라벨은 인증·인가 경계가 아니다. 원격 캐시·다중 조직 운영·보존과 삭제·배포는 별도 구현 대상이다. 기존 GitHub 수집기, Boot 발행 도구, DB와 화면은 이 CLI를 아직 호출하지 않는다.
 
+## 승인한 분석본에서 정적 호출 경로 조회
+
+두 메서드 사이의 경로를 확인하려면 발행된 `jjamtong.methods.v1` JSON 파일 한 개를 지정한다. `--approval`에는 읽기 권한이 있는 빌드와 분석본을 선택할 때 별도로 확인한 JSON 값을 전달한다. 출발점과 도착점에는 각각 모듈, 클래스의 바이너리 이름, 메서드 이름, JVM(Java 가상 머신) 서술자를 지정한다. 서술자는 인수와 반환값의 타입을 포함한다.
+
+```sh
+python3 -B -m jjamtong.tools.analysis_reuse call-paths \
+  --analysis published-methods.json --approval "$APPROVED_ANALYSIS" \
+  --from app example.inventory.Launch start '(I)I' \
+  --to app example.inventory.Stock reserve '(I)I'
+```
+
+| 승인 필드 | 대조 대상 |
+| --- | --- |
+| `analysisSha256` | 발행 파일의 원본 바이트 지문 |
+| `buildIdentity` | `repository`, `revision`, `build`, `module`, `artifactSha256` |
+| `scope` | 발행본의 `includePackage`, `excludedPackages` |
+| `sourceTreeSha256` | 발행본 `input`의 소스 트리 지문 |
+| `configSha256` | 아래 규칙에 따른 분석 설정 지문 |
+
+`configSha256`은 `schema`, `scope`, `provenance`, `tools`를 가진 객체를 해시한 값이다. `provenance`에는 어댑터 버전, Java 버전과 공급자, 바이트코드 상한, 의존성 모드를 담는다. `tools.javaparser`에서는 `kind`, `version`, `languageLevel`을 사용한다. `tools.wala`에서는 `kind`, `version`, `algorithm`, `entrypoints`, `reflectionPolicy`, `applicationOnly`, `reachability`를 사용한다. Python의 `json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=False)` 결과를 UTF-8로 인코딩해 SHA-256을 계산한다. 목록 순서는 발행본과 동일하게 유지한다.
+
+터미널의 JSON에서 각 분석기가 반환한 `methods`가 호출 순서를 나타낸다. `edges[i]`는 `methods[i]`에서 `methods[i+1]`로 향하는 관계다. `commonEvidence`가 있는 간선은 양쪽 분석기가 같은 방향으로 기록했다. `observation`은 `NOT_COLLECTED`다. 경로는 짧은 순서대로 표시하며 분석기마다 최대 깊이 12, 경로 20개, 간선 확인 10,000회를 적용한다. `--max-depth`와 `--max-paths`로 상한을 낮출 수 있다.
+
+JavaParser가 호출을 해결해 발행하면 소스 선언 목록에 없는 메서드도 도착점으로 표시할 수 있다. 기본 생성자와 Java 레코드의 자동 생성 접근자가 여기에 해당한다. 이 도착점에서 탐색을 이어가려면 발행본에 해당 메서드의 고유한 선언과 그 메서드에서 출발하는 호출 기록이 함께 있어야 한다.
+
+일반 JAR에서 WALA의 `main` 진입점은 조회 승인 패키지 밖에 있을 수 있다. 진입점은 설정 지문으로 대조하며 반환 경로에는 승인 범위에 속하는 메서드만 포함한다. WALA 호출 간선은 호출자와 호출 대상 모두 발행본에서 `reachable: true`로 확인될 때 경로와 공통 근거에 사용한다. 확인할 수 없는 끝점이 있는 간선은 제외하고 WALA의 출처와 이유를 담은 `PARTIAL`을 반환한다. 조회 출발점의 도달 여부를 확인할 수 없거나 WALA가 출발점에 도달하지 못한 경우에도 `PARTIAL`을 반환한다. `NO_PATH`는 조회한 정적 근거에서 경로를 찾지 못했다는 뜻이다.
+
+파일, 승인, 분석 출처 또는 끝점을 확인할 수 없으면 `UNKNOWN`으로 표시한다. 어느 분석기든 메서드 목록이나 호출 목록이 비어 있거나 누락되면 `UNKNOWN`을 반환한다. 지원 범위를 벗어난 발행 형식은 `UNSUPPORTED`, 승인값과의 불일치는 `MISMATCH`로 표시한다. 분석기가 보고한 해석 공백은 발행본의 해당 분석기 전체에 적용한다. 해석 공백과 탐색 상한은 출처와 이유를 담은 `PARTIAL`로 표시한다. 한 분석기만 양쪽 끝점을 확인할 수 있을 때에도 전체 결과는 `PARTIAL`이다. 명령은 전체 상태가 `FOUND`, `NO_PATH`, `PARTIAL`이면 종료 코드 0을, `UNKNOWN`, `UNSUPPORTED`, `MISMATCH`이면 종료 코드 2를 반환한다.
+
+조회는 macOS·Linux에서 차단 없이 열 수 있는 로컬 일반 파일을 대상으로 한다. 파일 하나를 기존 상한인 10 MiB까지 읽고, `-B` 옵션으로 Python 바이트코드 캐시 쓰기를 끈다.
+
+## 회귀 검사
+
 ```sh
 python3 -m unittest jjamtong.tools.analysis_reuse.test_reuse -v
+python3 -m unittest discover -s tests -p 'test_static_call_paths.py' -v
 python3 -m experiments.analysis_reuse.run \
   --java-home /path/to/jdk21 --output /path/to/new-owned-directory --modular
 ```
 
-두 번째 명령은 합성 Java를 생성하고 컴파일한 뒤 실제 분석기를 실행한다. 출력 디렉터리는 새 경로여야 한다. [설계 결정](../../../docs/decisions/0008-exact-input-analysis-reuse.md), [복잡 구조 요구](../../../docs/requirements/CODE-ANALYSIS-SCALE.md), [실측 결과](../../../docs/experiments/ANALYSIS-REUSE-RESULTS.md)를 함께 읽는다.
+경로 조회 회귀 검사는 JDK 21과 승인된 분석기 의존 JAR이 있으면 서로 다른 두 소스 배치를 컴파일하고 현재 분석기의 발행 결과를 CLI로 확인한다. 같은 명령에서 기존 분석 재사용 회귀 검사도 실행한다. 기본 모드에서는 필수 도구가 없으면 발행 통합 시험을 건너뛴다. 이전 근거 파일을 `FLOW_PROOF_INPUT`으로 지정한 검증에서는 두 발행본의 CLI 조회가 필수다. 필수 도구가 없으면 시험을 실패 처리하고 발행 증거를 `NOT_COLLECTED`로 기록한다.
+
+기존 설치 위치를 쓰거나 `JDK21_HOME`과 `JJAMTONG_ANALYZER_DEPENDENCIES`를 지정한다. 분석기가 간접적으로 사용하는 JAR까지 포함해 클래스패스 전체의 파일명과 SHA-256 지문을 대조한다. 별도로 승인한 JSON 목록(`JJAMTONG_ANALYZER_DEPENDENCY_MANIFEST`), 기본 설치의 빌드 목록, 저장소에 기록된 재현 시험 목록 순으로 사용한다.
+
+별도의 JAR 디렉터리나 승인 목록을 지정하지 않은 연결 작업 트리에서 기본 설치가 없거나 일부 JAR만 있으면, Git 기본 작업 트리의 기존 설치를 현재 작업 트리의 재현 시험 목록과 대조한다. 한 설치 디렉터리에서 승인 목록 전체를 확인해야 컴파일을 시작한다. 승인 목록과 다른 파일이나 지문을 발견하면 컴파일 전에 실패한다.
+
+마지막 명령은 재사용 비교 실험이며 새 출력 디렉터리가 필요하다. [클래스패스 지문 기록](../../../docs/experiments/java-compact-integration-results.json), [설계 결정](../../../docs/decisions/0008-exact-input-analysis-reuse.md), [복잡 구조 요구](../../../docs/requirements/CODE-ANALYSIS-SCALE.md), [실측 결과](../../../docs/experiments/ANALYSIS-REUSE-RESULTS.md)를 함께 읽는다.
