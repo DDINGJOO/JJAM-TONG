@@ -6,11 +6,9 @@ from pathlib import Path, PurePosixPath
 from jjamtong.tools.boot_evidence import git
 from jjamtong.tools.service_analysis.collect import CollectionBudgets, git_identity, selected_source_inputs
 
-from .evaluated_gradle import to_build_manifest
+from .evaluated_gradle import SOURCE_EVIDENCE_SCHEMA as SCHEMA, to_build_manifest
 from .inventory import canonical_json, capture
 from .source_layout import to_source_layout
-
-SCHEMA = "jjamtong.gradle-source-evidence.v1"
 
 
 def _layout_by_module(layout):

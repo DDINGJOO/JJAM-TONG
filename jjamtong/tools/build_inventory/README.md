@@ -144,3 +144,60 @@ python3 -m jjamtong.tools.service_analysis \
 명세는 평가된 디렉터리, Java 파일 목록과 SHA-256을 기록한다. 명세 출력에는 하드 링크를 지원하는 기존 디렉터리에 새 파일명을 사용한다. 수집기는 Git 리비전과 실제로 읽은 소스 바이트를 대조한 뒤 조회용 작업공간을 공개한다. 소비자는 `receipt.json`에서 검사 결과를, 로컬 `/service-analysis`에서 해당 버전의 API와 정적 호출 후보를 확인할 수 있다.
 
 검증 범위는 Java 단일 프로젝트와 한 빌드 안의 멀티모듈 프로젝트다. Composite build는 거부한다. 빌드 산출물·classpath·의존성·조건 평가의 출처와 빌드 실행자 증명은 후속 범위다. 소유자의 GitHub Actions 실행에서 생성한 명세는 [지정 실행 또는 브랜치 수집기](../../collectors/github_evidence_sync/README.md)로 가져올 수 있다.
+
+## Gradle 평가 결과로 첫 서비스 연결 검토 (#368)
+
+도입 운영자는 위 Gradle 작업이 내보낸 JSON과 소유자가 별도로 승인한 연결 선언을 입력한다. 승인 선언에는 내보내기 파일 전체의 SHA-256 지문과 연결할 테넌트·서비스·저장소·리비전·모듈·경로를 고정한다. 호출자가 소유자와 빌드 루트 위치를 확인하고 승인 선언을 전달한다. 검토 명령에서 SHA-256은 승인 선언과 입력 바이트가 서로 대응하는지 확인하는 데 쓰인다. 예시 값은 합성 데이터다.
+
+```json
+{
+  "schema": "jjamtong.evaluated-catalog-approval.v1",
+  "exportSha256": "<소유자가 승인한 내보내기 파일의 SHA-256>",
+  "tenantId": "tenant-local",
+  "serviceId": "service-shipping",
+  "repositoryRef": "repo-ref-shipping",
+  "repository": "https://example.invalid/team/warehouse",
+  "revision": "0000000000000000000000000000000000000000",
+  "moduleId": "shipping",
+  "gradleBuildRoot": ".",
+  "allowedPath": "components/warehouse"
+}
+```
+
+`repository`는 내보내기의 저장소 값과 대조한다. 검토본에 표시하는 저장소 원본에는 승인한 불투명 참조 `repositoryRef`를 쓴다. `gradleBuildRoot`는 저장소 안에서 Gradle 빌드 루트가 있는 위치다. 두 루트가 같으면 `.`을 명시한다. 빌드 루트가 `tooling/analytics`이고 Gradle이 `components/warehouse`를 내보내면 검토 명령에서 사용할 모듈 경로는 `tooling/analytics/components/warehouse`다. 빌드 파일과 선택한 소스 집합의 디렉터리 및 파일에도 같은 변환을 적용한다. Gradle 프로젝트 식별자 `projectPath`는 `:shipping-query` 같은 원래 값을 사용한다.
+
+`allowedPath`는 변환된 경로를 포함해야 하는 저장소 상대 경로다. `.`은 저장소 전체를 허용한다. 두 경로 필드에는 와일드카드 없이 경로를 명시하며, 승인 범위는 경로 구성 요소 단위로 비교한다. 검토본은 한 모듈에서 선택한 소스 집합만 다룬다.
+
+```sh
+python3 -m jjamtong.tools.build_inventory.evaluated_catalog_review \
+  --export source-evidence.json --approval approved-link.json > review-result.json
+
+python3 - <<'PY'
+import json
+from pathlib import Path
+from jjamtong.tools.build_inventory.inventory import canonical_json
+
+result = json.loads(Path("review-result.json").read_bytes())
+review = result.get("review")
+if review is None:
+    raise SystemExit(result["status"])
+Path("catalog-review.json").write_bytes(canonical_json(review))
+print(review["snapshotId"], result["reviewSha256"])
+PY
+
+python3 -m jjamtong.tools.service_analysis.catalog_cli catalog-review.json \
+  --snapshot-id '<출력한 snapshotId>' --sha256 '<출력한 reviewSha256>' \
+  --tenant-id tenant-local --service-id service-shipping --format json
+```
+
+`sourceSelection`에서 Gradle이 선택한 소스 집합과 저장소 기준 디렉터리를 확인할 수 있다. 카탈로그 조회에는 저장소 기준 모듈과 빌드 파일 경로, 리비전, Gradle 평가 출처, 선언된 연결 `DECLARED`와 등록 대기 상태 `PARTIAL/REGISTRATION_PENDING`이 남는다. 빌드 루트의 위치는 소유자 승인 출처에서 확인한다. 평가에서 확인하지 못한 산출물과 클래스 경로 등의 항목은 이유 코드로 표시한다.
+
+승인에 유효한 빌드 루트 위치가 없거나 선택한 경로 근거가 불충분하면 `UNKNOWN`, 내보내기 파일이 없으면 `MISSING`, 지원하지 않는 스키마는 `UNSUPPORTED`를 반환한다. 바이트 지문·저장소·리비전·선택 모듈이 승인과 다르거나 저장소 기준 경로가 승인 범위를 벗어나면 `AUTHORIZATION_RESTRICTED`만 반환한다. 이 경우 결과에서 검토본과 식별자, 건수, 경로가 빠진다. 각 판정은 JSON의 상태 필드에서 확인한다.
+
+검토 명령은 내보내기와 승인 선언 두 파일만 읽어 경로와 버전을 대조하고 결과를 표준 출력으로 반환한다. Git 리비전과 체크아웃의 실제 파일 바이트를 대조하는 절차는 소스 수집 검증에 설명되어 있다. [소스 수집 검증](#verify-gradle-inputs-before-source-collection-207) · [카탈로그 조회 계약](../../../docs/contracts/SERVICE-REPOSITORY-CATALOG.md)
+
+독립 검증에서는 설치된 Gradle 8.7과 Java 개발 도구(JDK) 21로 합성 프로젝트를 평가한다. `python3 -m experiments.evaluated_catalog_review.prepare --gradle <실행 파일> --java-home <JDK 홈> --output <새 디렉터리>`로 오프라인 내보내기 네 건을 준비한다. 출력 디렉터리를 `JJAMTONG_EVALUATED_CATALOG_QA_DIR`로 지정한 뒤 아래 시험을 실행하면 실제 내보내기를 검토하고 기존 카탈로그 CLI로 다시 읽는다. 재배치 대조군은 저장소·리비전·모듈과 승인 범위를 유지한 채 선택 소스를 범위 밖으로 옮긴다. 중첩 빌드는 동일한 내보내기에 두 승인 선언을 적용해, 빌드 루트 위치를 반영한 범위에서만 검토본이 만들어지는지 확인한다.
+
+```sh
+python3 -m unittest discover -s tests -p 'test_evaluated_catalog_review.py' -v
+```
