@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Java 정적 호출 경로</title>
+<link rel="stylesheet" href="/call-path-view.css">
+<script defer src="/call-path-view.js"></script>
+<main>
+  <header><strong>JJAM-TONG · Java</strong><span>실행 관측 미수집</span></header>
+  <h1>정적 호출 경로</h1>
+  <p>승인된 분석본에서 두 메서드를 고르세요. 같은 이름은 괄호 안의 매개변수와 닫는 괄호 뒤의 반환 형식으로 구별합니다.</p>
+  <code id="publication"></code>
+  <div class="pair">
+    <fieldset id="start"><legend>출발 메서드</legend></fieldset>
+    <fieldset id="end"><legend>도착 메서드</legend></fieldset>
+  </div>
+  <button id="query" disabled>경로 조회</button>
+  <p id="status" role="status" tabindex="-1"></p>
+  <div id="results"></div>
+</main>
+</html>
