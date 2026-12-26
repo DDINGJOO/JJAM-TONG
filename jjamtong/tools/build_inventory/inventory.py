@@ -6,6 +6,8 @@ producer or prove that a declared compiler input set is complete.
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -233,40 +235,57 @@ class SafeReader:
     def _identity(info: os.stat_result) -> tuple[int, int, int, int, int]:
         return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
-    def _open(self, path: str, maximum: int) -> tuple[int, os.stat_result]:
+    @contextmanager
+    def _parent(self, path: str) -> Iterator[tuple[int, str]]:
         if self._root_fd is None:
             raise ValueError("SafeReader is not active")
-        path = canonical_path(path)
-        if maximum < 0 or maximum > self.file_limit:
-            raise ValueError("file read exceeds limit")
+        pieces = canonical_path(path).split("/")
         fd = os.dup(self._root_fd)
         try:
-            pieces = path.split("/")
             for piece in pieces[:-1]:
                 next_fd = os.open(piece, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
                 os.close(fd)
                 fd = next_fd
-            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-            file_fd = os.open(pieces[-1], flags, dir_fd=fd)
+            yield fd, pieces[-1]
+        finally:
             os.close(fd)
-            fd = -1
+
+    def is_directory(self, path: str) -> bool:
+        """Inspect an entry without following links or reading its contents."""
+        try:
+            with self._parent(path) as (fd, name):
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        except OSError as exc:
+            raise ValueError("unsafe file path") from exc
+        if stat.S_ISLNK(info.st_mode):
+            raise ValueError("unsafe file path")
+        return stat.S_ISDIR(info.st_mode)
+
+    def _open(self, path: str, maximum: int) -> tuple[int, os.stat_result]:
+        if maximum < 0 or maximum > self.file_limit:
+            raise ValueError("file read exceeds limit")
+        try:
+            with self._parent(path) as (fd, name):
+                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+                file_fd = os.open(name, flags, dir_fd=fd)
+        except FileNotFoundError as exc:
+            raise ValueError("declared input file is missing") from exc
+        except OSError as exc:
+            raise ValueError("unsafe file path") from exc
+        try:
             before = os.fstat(file_fd)
             if not stat.S_ISREG(before.st_mode) or before.st_size > maximum or before.st_size > self.file_limit:
-                os.close(file_fd)
                 raise ValueError("unsafe or oversized file")
             if self.checked_bytes + before.st_size > self.total_limit:
-                os.close(file_fd)
                 raise ValueError("total read limit exceeded")
             return file_fd, before
         except OSError as exc:
-            if fd >= 0:
-                os.close(fd)
-            if isinstance(exc, FileNotFoundError):
-                raise ValueError("declared input file is missing") from exc
+            os.close(file_fd)
             raise ValueError("unsafe file path") from exc
-        except Exception:
-            if fd >= 0:
-                os.close(fd)
+        except BaseException:
+            os.close(file_fd)
             raise
 
     def _consume(self, path: str, maximum: int, digest: bool) -> bytes | str:

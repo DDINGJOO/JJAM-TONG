@@ -22,6 +22,9 @@ class _Reader:
     def __exit__(self, *_args):
         return None
 
+    def is_directory(self, path):
+        return any(name.startswith(path + "/") for name in self.files)
+
     def read_bytes(self, path, *, max_bytes):
         if path not in self.files:
             raise FileNotFoundError(path)
@@ -118,6 +121,16 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual({"path": "api/pom.xml", "reason": "duplicate or cycle declaration"}, result["gaps"][0])
         self.assertEqual({"path": "lib/pom.xml", "reason": "duplicate or cycle declaration"}, result["gaps"][1])
         self.assertEqual({"path": "lib/pom.xml", "reason": "declared module descriptor missing"}, result["gaps"][2])
+
+    def test_maven_explicit_adapter_detects_cycle_through_root_pom(self):
+        entry = "operations/runner/pom.xml"
+        result = self.run_discovery({
+            entry: b"<project><modules><module>../..</module></modules></project>",
+            "pom.xml": b"<project><modules><module>operations/runner</module></modules></project>",
+        }, discovery.discover, adapter="maven", entry=entry)
+        self.assertEqual(("maven", "PARTIAL"), (result["adapter"], result["status"]))
+        self.assertEqual([entry, "pom.xml"], [item["descriptorPath"] for item in result["candidates"]])
+        self.assertEqual([{"path": entry, "reason": "duplicate or cycle declaration"}], result["gaps"])
 
     def test_maven_rejects_dtd_and_path_escape_without_candidates(self):
         dtd = b"<!DOCTYPE project [<!ENTITY x 'x'>]><project><artifactId>&x;</artifactId></project>"

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import deque
+from collections.abc import Callable
 from hashlib import sha256
 import posixpath
 import re
@@ -15,30 +17,36 @@ MAX_DESCRIPTOR_BYTES = 1024 * 1024
 MAX_MODULES = 1000
 MAX_DEPTH = 32
 MODE = "DECLARED_CANDIDATES"
+_MAVEN_LIMITATIONS = (
+    "declared POM data only; effective model is not evaluated",
+    "properties, profiles, inheritance, plugins, dependencies, artifacts, classpath, and runtime are unresolved",
+)
 
 
 def _result(adapter: str, status: str = "OK", **values: Any) -> dict[str, Any]:
     return {"adapter": adapter, "mode": MODE, "status": status, **values}
 
 
-def _relative_path(value: str) -> str:
+def _relative_path(value: str, *, allow_root: bool = False) -> str:
     """Normalize a descriptor-relative literal without permitting root escape."""
     if not isinstance(value, str) or not value or "\\" in value or "\x00" in value:
         raise ValueError("path must be a non-empty POSIX relative path")
     normalized = posixpath.normpath(value)
+    if normalized == "." and allow_root:
+        return normalized
     if normalized in (".", "..") or normalized.startswith("../") or normalized.startswith("/"):
         raise ValueError("path escapes discovery root")
     # The core helper is the final canonical-path gate used by SafeReader.
     return canonical_path(normalized)
 
 
-def _join(base: str, literal: str) -> str:
-    return _relative_path(posixpath.join(base, literal))
+def _join(base: str, literal: str, *, allow_root: bool = False) -> str:
+    return _relative_path(posixpath.join(base, literal), allow_root=allow_root)
 
 
-def _read(reader: SafeReader, path: str) -> bytes:
+def _read(reader: SafeReader, path: str, maximum: int | None = None) -> bytes:
     try:
-        return reader.read_bytes(path, max_bytes=MAX_DESCRIPTOR_BYTES)
+        return reader.read_bytes(path, max_bytes=MAX_DESCRIPTOR_BYTES if maximum is None else maximum)
     except ValueError as error:
         # Missing optional descriptors are discovery gaps; all other secure
         # reader failures (including symlinks and permissions) stay invalid.
@@ -54,7 +62,7 @@ def _xml_child(element: ElementTree.Element, name: str) -> str | None:
     return None
 
 
-def _maven_descriptor(data: bytes, path: str) -> tuple[dict[str, Any], list[str], list[str]]:
+def _maven_descriptor(data: bytes, path: str) -> tuple[dict[str, Any], list[str | None], list[str]]:
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError as error:
@@ -70,97 +78,183 @@ def _maven_descriptor(data: bytes, path: str) -> tuple[dict[str, Any], list[str]
         root = ElementTree.fromstring(text)
     except (ElementTree.ParseError, UnicodeDecodeError) as error:
         raise ValueError("invalid Maven XML") from error
+    if root.tag.rsplit("}", 1)[-1] != "project":
+        raise ValueError("Maven descriptor requires a project element")
     artifact_id = _xml_child(root, "artifactId")
     group_id = _xml_child(root, "groupId")
     declared_id = f"{group_id}:{artifact_id}" if group_id and artifact_id else artifact_id
-    module_literals: list[str] = []
+    module_declarations: list[str | None] = []
     limitations: list[str] = []
     for child in root:
         local = child.tag.rsplit("}", 1)[-1]
         if local == "modules":
             for module in child:
-                if module.tag.rsplit("}", 1)[-1] == "module":
-                    value = (module.text or "").strip()
-                    if value:
-                        module_literals.append(value)
-                    else:
-                        limitations.append("empty module declaration")
+                if module.tag.rsplit("}", 1)[-1] != "module":
+                    continue
+                if len(module):
+                    # Element.text ends at the first child and is only a fragment here.
+                    module_declarations.append(None)
+                    continue
+                module_declarations.append((module.text or "").strip())
         elif local in {"profiles", "properties", "parent", "build"}:
             limitations.append(f"{local} is not evaluated")
+            if local == "profiles" and child.findall("{*}profile/{*}modules/{*}module"):
+                limitations.append("profile module declarations are unresolved")
     candidate = {
         "descriptorPath": path,
         "descriptorSha256": sha256(data).hexdigest(),
         "declaredArtifactId": declared_id,
         "packaging": _xml_child(root, "packaging"),
-        "modulePaths": module_literals,
+        "modulePaths": [literal for literal in module_declarations if literal],
     }
-    return candidate, module_literals, limitations
+    return candidate, module_declarations, limitations
 
 
-def discover_maven(root: str, entry: str = "pom.xml") -> dict[str, Any]:
-    """Discover literal Maven aggregator modules without evaluating a POM."""
+class MavenDescriptorUnavailable(Exception):
+    """A scoped reader could not supply bytes within its scope or budget."""
+
+
+def _walk_maven(
+    entry: str, read_descriptor: Callable[[str, int], bytes], *,
+    resolve_pom_reference: Callable[[str, str], str | None] | None, declarations: bool,
+) -> dict[str, Any]:
+    candidates: list[dict[str, Any]] = []
+    gaps: list[dict[str, Any]] = []
+    limitations: list[str] = list(_MAVEN_LIMITATIONS)
+    pending: deque[tuple[str, int, str | None]] = deque([(entry, 0, None)])
+    # Paths stopped by the depth limit use the module budget without being scheduled.
+    scheduled = {entry: True}
+    resolved_pom_references: dict[str, str] = {}
+    checked_declarations = 0
+    empty_module = "empty module declaration"
+
+    def gap(path: str | None, reason: str, declared_by: str | None) -> None:
+        item: dict[str, Any] = {"path": path, "reason": reason}
+        if declarations:
+            item["declaredBy"] = declared_by
+        gaps.append(item)
+
+    descriptor = entry
+    declared_by = None
+    try:
+        while pending:
+            descriptor, depth, declared_by = pending.popleft()
+            if depth > MAX_DEPTH:
+                gap(descriptor, "depth limit reached", declared_by)
+                continue
+            try:
+                data = read_descriptor(descriptor, MAX_DESCRIPTOR_BYTES)
+            except MavenDescriptorUnavailable as error:
+                gap(descriptor, str(error), declared_by)
+                continue
+            except FileNotFoundError:
+                if descriptor == entry:
+                    gap(descriptor, "descriptor missing", declared_by)
+                    return _result("maven", "NOT_FOUND", candidates=[], gaps=gaps, limitations=limitations)
+                candidates.append({"descriptorPath": descriptor, "descriptorStatus": "MISSING"})
+                gap(descriptor, "declared module descriptor missing", declared_by)
+                continue
+            candidate, module_declarations, local_limits = _maven_descriptor(data, descriptor)
+            if declarations:
+                candidate["declaredBy"] = declared_by
+                if "profile module declarations are unresolved" in local_limits:
+                    gap(descriptor, "profile module declarations are unresolved", descriptor)
+            elif "" in module_declarations:
+                # Directory discovery bounds POM paths and reports empty declarations as a limitation.
+                local_limits.append(empty_module)
+                module_declarations = [literal for literal in module_declarations if literal != ""]
+            candidates.append(candidate)
+            limitations.extend(local_limits)
+            parent, name = posixpath.split(descriptor)
+            if name == "pom.xml":
+                # A successful read establishes both the file and its parent directory.
+                resolved_pom_references[descriptor] = descriptor
+                if posixpath.basename(parent) == "pom.xml":
+                    resolved_pom_references[parent] = descriptor
+            reported_empty = False
+            for literal in module_declarations:
+                if len(scheduled) >= MAX_MODULES or (declarations and checked_declarations >= MAX_MODULES):
+                    limitations.append("module limit reached")
+                    gap(descriptor, "module expansion limit reached", descriptor)
+                    break
+                checked_declarations += 1
+                if literal is None:
+                    gap(descriptor, "module declaration contains nested XML", descriptor)
+                    continue
+                if literal == "":
+                    if not reported_empty:
+                        gap(descriptor, empty_module, descriptor)
+                        limitations.append(empty_module)
+                        reported_empty = True
+                    continue
+                if "${" in literal:
+                    gap(literal, "module property expression is unresolved", descriptor)
+                    continue
+                try:
+                    target = _join(parent, literal, allow_root=True)
+                except ValueError:
+                    gap(literal, "module path escapes root or is invalid", descriptor)
+                    continue
+                directory_pom = "pom.xml" if target == "." else posixpath.join(target, "pom.xml")
+                explicit_pom = posixpath.basename(target) == "pom.xml"
+                child: str | None = target if explicit_pom else directory_pom
+                at_depth_limit = depth >= MAX_DEPTH
+                if explicit_pom and resolve_pom_reference is not None:
+                    child = resolved_pom_references.get(target)
+                    if child is None and not at_depth_limit:
+                        child = resolve_pom_reference(target, directory_pom)
+                        if child is not None:
+                            resolved_pom_references[target] = child
+                if child is not None and scheduled.get(child, False):
+                    gap(child, "duplicate or cycle declaration", descriptor)
+                    continue
+                if at_depth_limit:
+                    budget_path = child if child is not None else target
+                    scheduled.setdefault(budget_path, False)
+                    gap(None if explicit_pom and declarations else budget_path, "depth limit reached", descriptor)
+                    continue
+                if child is None:
+                    gap(None, "module descriptor type is unknown", descriptor)
+                    continue
+                scheduled[child] = True
+                pending.append((child, depth + 1, descriptor))
+    except (ValueError, OSError, UnicodeError) as error:
+        gaps.clear()
+        gap(descriptor if declarations else entry, str(error), declared_by)
+        return _result("maven", "INVALID", candidates=[], gaps=gaps, limitations=limitations)
+    return _result("maven", "PARTIAL" if gaps else "OK", candidates=candidates, gaps=gaps,
+                   limitations=sorted(set(limitations)))
+
+
+def discover_maven(
+    root: str | None = None, entry: str = "pom.xml", *,
+    read_descriptor: Callable[[str, int], bytes] | None = None,
+    resolve_pom_reference: Callable[[str, str], str | None] | None = None,
+) -> dict[str, Any]:
+    """Discover literal Maven modules from disk or a scoped reader and its path resolver.
+
+    The resolver chooses between a direct POM and a POM in a directory of the
+    same name. It can return None when the scoped input cannot distinguish them.
+    """
     try:
         entry_path = _relative_path(entry)
     except ValueError as error:
         return _result("maven", "INVALID", candidates=[], gaps=[str(error)], limitations=[])
-    candidates: list[dict[str, Any]] = []
-    gaps: list[dict[str, str]] = []
-    limitations = [
-        "declared POM data only; effective model is not evaluated",
-        "properties, profiles, inheritance, plugins, dependencies, artifacts, classpath, and runtime are unresolved",
-    ]
-    pending: list[tuple[str, int]] = [(entry_path, 0)]
-    queued: set[str] = {entry_path}
-    visited: set[str] = set()
+    if read_descriptor is not None:
+        return _walk_maven(entry_path, read_descriptor, resolve_pom_reference=resolve_pom_reference,
+                           declarations=True)
     try:
+        if root is None:
+            raise ValueError("discovery root is required")
         with SafeReader(root) as reader:
-            while pending:
-                descriptor, depth = pending.pop(0)
-                if descriptor in visited:
-                    gaps.append({"path": descriptor, "reason": "duplicate or cycle declaration"})
-                    continue
-                if len(visited) >= MAX_MODULES:
-                    return _result("maven", "PARTIAL", candidates=candidates, gaps=gaps,
-                                   limitations=limitations + ["module limit reached"])
-                if depth > MAX_DEPTH:
-                    gaps.append({"path": descriptor, "reason": "depth limit reached"})
-                    continue
-                visited.add(descriptor)
-                try:
-                    data = _read(reader, descriptor)
-                except FileNotFoundError:
-                    if descriptor == entry_path:
-                        return _result("maven", "NOT_FOUND", candidates=[], gaps=[{"path": descriptor, "reason": "descriptor missing"}], limitations=limitations)
-                    candidates.append({"descriptorPath": descriptor, "descriptorStatus": "MISSING"})
-                    gaps.append({"path": descriptor, "reason": "declared module descriptor missing"})
-                    continue
-                candidate, module_literals, local_limits = _maven_descriptor(data, descriptor)
-                candidates.append(candidate)
-                limitations.extend(local_limits)
-                parent = posixpath.dirname(descriptor)
-                for literal in module_literals:
-                    if len(queued) >= MAX_MODULES:
-                        limitations.append("module limit reached")
-                        gaps.append({"path": descriptor, "reason": "module expansion limit reached"})
-                        break
-                    if "${" in literal:
-                        gaps.append({"path": literal, "reason": "module property expression is unresolved"})
-                        continue
-                    try:
-                        module_dir = _join(parent, literal)
-                    except ValueError:
-                        gaps.append({"path": literal, "reason": "module path escapes root or is invalid"})
-                        continue
-                    child = _join(module_dir, "pom.xml")
-                    if child in queued or child in visited:
-                        gaps.append({"path": child, "reason": "duplicate or cycle declaration"})
-                        continue
-                    queued.add(child)
-                    pending.append((child, depth + 1))
-    except (ValueError, OSError, UnicodeError) as error:
-        return _result("maven", "INVALID", candidates=[], gaps=[{"path": entry_path, "reason": str(error)}], limitations=limitations)
-    return _result("maven", "PARTIAL" if gaps else "OK", candidates=candidates, gaps=gaps,
-                   limitations=sorted(set(limitations)))
+            def resolve_from_disk(target: str, directory_pom: str) -> str:
+                return directory_pom if reader.is_directory(target) else target
+
+            return _walk_maven(entry_path, lambda path, limit: _read(reader, path, limit),
+                               resolve_pom_reference=resolve_from_disk, declarations=False)
+    except (ValueError, OSError) as error:
+        return _result("maven", "INVALID", candidates=[], gaps=[{"path": entry_path, "reason": str(error)}],
+                       limitations=list(_MAVEN_LIMITATIONS))
 
 
 def _strip_comments(source: str) -> str:
