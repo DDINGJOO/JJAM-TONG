@@ -78,5 +78,31 @@
     candidates.sort(candidateOrder);
     return { methods, edges, collapsedEdges: candidates.slice(0, maxBridges), hiddenNodes: hiddenIds.size, hiddenEdges, collapsedTruncated: projectionReasons.length > 0, projectionReasons };
   }
-  return { projectGraph, WITNESS_NOT_ALL_PATHS, DEFAULT_MAX_NODES, DEFAULT_MAX_EDGES, DEFAULT_MAX_BRIDGES, DEFAULT_MAX_DEPTH, DEFAULT_MAX_WORK };
+  // A direct GraphResult uses tuple identities, not the display names in the workbench.
+  function symbolKey(symbol) {
+    const tuple = Array.isArray(symbol) ? symbol :
+      [symbol.module, symbol.class, symbol.name, symbol.descriptor];
+    if (tuple.length !== 4 || !tuple.every(value =>
+      typeof value === 'string' && value.trim() && value.length <= 2048)) {
+      throw new TypeError('Invalid graph symbol');
+    }
+    return JSON.stringify(tuple);
+  }
+
+  function projectCalls(graph) {
+    const methods = graph.methods.map(tuple => ({id: symbolKey(tuple)}));
+    const ids = new Set(methods.map(method => method.id));
+    if (ids.size !== methods.length || !ids.has(symbolKey(graph.request.root))) {
+      throw new TypeError('Invalid graph inventory');
+    }
+    const edges = graph.calls.map((call, index) => {
+      const source = symbolKey(call.caller), target = symbolKey(call.target);
+      if (!ids.has(source) || !ids.has(target)) throw new TypeError('Dangling call');
+      return {source, target, ordinal: index + 1};
+    });
+    // Private-method bridges must never become evidence of a direct call.
+    return projectGraph({methods, edges}, {includePrivate: true});
+  }
+
+  return { projectGraph, projectCalls, symbolKey, WITNESS_NOT_ALL_PATHS, DEFAULT_MAX_NODES, DEFAULT_MAX_EDGES, DEFAULT_MAX_BRIDGES, DEFAULT_MAX_DEPTH, DEFAULT_MAX_WORK };
 });

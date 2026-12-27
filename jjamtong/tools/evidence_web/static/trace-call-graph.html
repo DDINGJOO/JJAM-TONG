@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'">
+  <title>보관 요청 관계 대조 · JJAM-TONG</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/trace-call-graph.css">
+  <script defer src="/graph-view.js"></script>
+  <script defer src="/trace-call-graph.js"></script>
+</head>
+<body>
+<header><strong>JJAM-TONG</strong><span>로컬 분석　/　읽기 전용</span></header>
+<main>
+  <h1>보관 요청 관계 대조</h1>
+  <p>한 빌드의 정적 호출 후보와 요청 한 건에서 수집된 부모·자식 관계를 비교합니다.</p>
+  <section aria-label="파일 선택" class="selection">
+    <p>자료 제공자가 현재 조직의 읽기 범위에 맞춰 별도로 발급한 승인 파일을 사용하세요. 파일은 이 탭에서만 읽습니다.</p>
+    <div class="controls">
+      <label>01　읽기 승인<input id="approval" type="file" accept=".json" autocomplete="off"><span>파일 선택</span></label>
+      <label>02　정적 그래프<input id="graph" type="file" accept=".json" autocomplete="off"><span>파일 선택</span></label>
+      <label>03　요청 기록 (Trace)<input id="trace" type="file" accept=".json" autocomplete="off"><span>파일 선택</span></label>
+      <button type="button" id="compare">관계 대조</button>
+    </div>
+    <p class="note">승인 64 KiB 이내 · 그래프와 요청 각각 10 MiB 이내 · 다시 대조하려면 파일 세 개를 다시 선택하세요.</p>
+  </section>
+  <p id="status" role="status" tabindex="-1">파일 세 개를 선택하세요.</p>
+  <div id="results"></div>
+  <details class="guide"><summary>입력 형식과 대조 기준</summary>
+    <p>정적 그래프는 EvidenceReader.graph의 GraphResult, 요청은 method_evidence query의 단일 Trace를 JSON으로 준비하세요. 여러 요청을 합친 Flow는 지원하지 않습니다.</p>
+    <p>승인에는 두 파일의 원본 바이트 지문(SHA-256), 조직과 요청의 승인 범위, 분석 실행과 색인, 빌드 전체 정보, 분석기, 분석·계측 설정과 Trace ID가 필요합니다. 브라우저는 승인 발급자의 신원을 검증하지 않습니다.</p>
+    <p>표시 한도는 메서드 200개, 호출 위치 600개, 요청 구간 100개입니다. 그래프의 조회 한도가 더 작으면 그 값을 적용합니다.</p>
+  </details>
+</main>
+</body>
+</html>
