@@ -40,11 +40,16 @@ final class Model {
 
     static String sha256(Path path) throws IOException { return sha256(Files.readAllBytes(path)); }
 
+    // POSIX permits literal backslashes in names. Only convert actual separators.
+    static String sourceName(Path root, Path file) {
+        return root.relativize(file).toString().replace(root.getFileSystem().getSeparator(), "/");
+    }
+
     static String sourceDigest(Path root) throws IOException {
         List<String> entries = new ArrayList<>();
         try (var paths = Files.walk(root)) {
             for (Path path : paths.filter(Files::isRegularFile).filter(p -> p.toString().endsWith(".java")).sorted().toList()) {
-                entries.add(root.relativize(path).toString().replace('\\', '/') + "\0" + sha256(path) + "\n");
+                entries.add(sourceName(root, path) + "\0" + sha256(path) + "\n");
             }
         }
         return sha256(String.join("", entries).getBytes(StandardCharsets.UTF_8));

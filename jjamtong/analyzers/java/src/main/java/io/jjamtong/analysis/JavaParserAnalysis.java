@@ -60,7 +60,7 @@ final class JavaParserAnalysis {
                 var parse = parser.parse(source);
                 if (!parse.isSuccessful() || parse.getResult().isEmpty()) throw new IllegalArgumentException("JavaParser source parse failed: " + sourceRoot.relativize(source));
                 var unit = parse.getResult().orElseThrow();
-                String relative = sourceRoot.relativize(source).toString().replace('\\', '/');
+                String relative = Model.sourceName(sourceRoot, source);
                 Map<Node, Map<String, Object>> owners = new IdentityHashMap<>();
                 for (CallableDeclaration<?> declaration : unit.findAll(CallableDeclaration.class)) {
                     try {

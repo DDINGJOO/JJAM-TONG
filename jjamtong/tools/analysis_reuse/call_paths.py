@@ -282,7 +282,7 @@ def _render_graph(graph: _Graph, other: _Graph, source, start, end, max_depth, m
             "source": source, "reasons": sorted(reasons), "paths": rendered}
 
 
-def _compare(body, approval, start: MethodKey, end: MethodKey, max_depth, max_paths):
+def _compare(body, approval, start: Optional[MethodKey], end: Optional[MethodKey], max_depth, max_paths) -> dict[str, Any]:
     if not isinstance(body, dict) or body.get("schema") != SCHEMA:
         return _outcome("UNSUPPORTED", "EXPECTED_METHODS_V1_PUBLICATION")
     if body.get("status") != "complete-with-limitations":
@@ -303,7 +303,7 @@ def _compare(body, approval, start: MethodKey, end: MethodKey, max_depth, max_pa
     if inputs["sourceTreeSha256"] != approval["sourceTreeSha256"]:
         return _outcome("MISMATCH", "SOURCE_TREE_MISMATCH")
     allowed = partial(_in_scope, build["module"], scope["includePackage"], frozenset(scope["excludedPackages"]))
-    if scope != approval["scope"] or not (allowed(start) and allowed(end)):
+    if scope != approval["scope"] or any(key is not None and not allowed(key) for key in (start, end)):
         return _outcome("MISMATCH", "APPROVED_SCOPE_MISMATCH")
     try:
         configuration = _configuration(body, scope, build["module"], allowed)
@@ -322,6 +322,8 @@ def _compare(body, approval, start: MethodKey, end: MethodKey, max_depth, max_pa
     tools = body["tools"]
     if any(not has_graph_inventory(tools[name]) for name in names):
         return _outcome("UNKNOWN", "GRAPH_EVIDENCE_UNAVAILABLE")
+    if start is None or end is None:
+        return _outcome("UNKNOWN", "PATH_UNAVAILABLE")
     graphs = {name: _graph(tools[name], name, allowed) for name in names}
     if any(not any(key in graph.endpoints for graph in graphs.values()) for key in (start, end)):
         return _outcome("UNKNOWN", "ENDPOINT_NOT_UNIQUELY_INDEXED")
@@ -341,8 +343,7 @@ def _compare(body, approval, start: MethodKey, end: MethodKey, max_depth, max_pa
                        "maxEdgeVisitsPerAnalyzer": MAX_EDGE_VISITS}}
 
 
-def call_paths(path, approval, start, end, max_depth=MAX_DEPTH, max_paths=MAX_PATHS):
-    """Check caller-supplied approval before reading one bounded publication."""
+def validate_approval(approval):
     if approval is None or isinstance(approval, dict) and (
             APPROVAL_FIELDS - approval.keys() or any(approval[key] is None for key in APPROVAL_FIELDS)):
         return _outcome("UNKNOWN", "READ_APPROVAL_MISSING")
@@ -358,9 +359,18 @@ def call_paths(path, approval, start, end, max_depth=MAX_DEPTH, max_paths=MAX_PA
                 or not isinstance(approval["buildIdentity"], dict)
                 or approval["buildIdentity"].keys() != set(BUILD_FIELDS)):
             raise ValueError("invalid approval")
-        approval = dict(approval, buildIdentity=_identity(approval["buildIdentity"]))
+        _identity(approval["buildIdentity"])
     except ValueError:
         return _outcome("UNSUPPORTED", "INVALID_READ_APPROVAL")
+    return None
+
+
+def call_paths(path, approval, start, end, max_depth=MAX_DEPTH, max_paths=MAX_PATHS):
+    """Check caller-supplied approval before reading one bounded publication."""
+    failure = validate_approval(approval)
+    if failure:
+        return failure
+    approval = dict(approval, buildIdentity=_identity(approval["buildIdentity"]))
     if any(key is None or isinstance(key, (tuple, list)) and (len(key) < 4 or "" in key or None in key)
            for key in (start, end)):
         return _outcome("UNKNOWN", "ENDPOINT_MISSING")
