@@ -771,6 +771,14 @@ def _unique_declaration(key, declarations, inventory):
     return matches[0] if inventory[key] == len(matches) == 1 else None
 
 
+def _wala_declarations(methods, inventory):
+    combined = Counter(map(_endpoint, inventory))
+    by_key = defaultdict(list)
+    for declaration in methods:
+        by_key[_endpoint(declaration)].append(declaration)
+    return by_key, combined
+
+
 def _wala_declaration_kind(method):
     abstract, native, has_body = method.get("abstract"), method.get("native"), method.get("hasBody")
     if (not all(type(flag) is bool for flag in (abstract, native, has_body))
@@ -789,7 +797,7 @@ def _has_calling_declaration(key, declarations, inventory):
             and _wala_declaration_kind(method) == "concrete")
 
 
-def _wala_entrypoints_known(policy, declarations, inventory):
+def _wala_entrypoints_known(policy, declarations, inventory, *, require_unique_roots=True):
     roots, entrypoint_policy = policy["entrypoints"], policy["entrypointPolicy"]
     if not policy["entrypointsComplete"]:
         return False
@@ -811,7 +819,11 @@ def _wala_entrypoints_known(policy, declarations, inventory):
             if kind is None:
                 return False
             if kind == "concrete":
-                if not _has_calling_declaration(key, declarations, inventory):
+                # Generated roots are a set of signatures. A path consumer
+                # may check uniqueness separately at each individual hop.
+                if not inventory[key] or method.get("reachable") is not True:
+                    return False
+                if require_unique_roots and (len(methods) != 1 or inventory[key] != 1):
                     return False
                 expected.add(key)
     return roots == expected
@@ -831,6 +843,40 @@ def _package_exclusion(owner, include, excluded):
 
 def _includes_class(owner, include, excluded):
     return _package_exclusion(owner, include, excluded) is None
+
+
+def _wala_call_owner_known(key, module, scope, declarations, inventory):
+    return (key is not None and key[0] == module and _includes_class(key[1], *scope)
+            and _has_calling_declaration(key, declarations, inventory))
+
+
+def _wala_target_issue(record, target, module, scope, declarations, inventory):
+    if record.get("kind") != "possible-call":
+        return "CALL_KIND_UNSUPPORTED"
+    if target is None:
+        return "TARGET_IDENTITY_UNKNOWN"
+    if target[0] != module:
+        return "TARGET_MODULE_UNSUPPORTED"
+    if not _includes_class(target[1], *scope):
+        return "TARGET_OUTSIDE_PACKAGE_SCOPE"
+    return _wala_destination_issue(target, declarations, inventory)
+
+
+def _wala_destination_issue(target, declarations, inventory):
+    destinations = declarations.get(target, ())
+    if not inventory[target] or not destinations:
+        return "TARGET_NOT_INDEXED"
+    if inventory[target] != 1 or len(destinations) != 1:
+        return "TARGET_AMBIGUOUS"
+    declaration = destinations[0]
+    kind = _wala_declaration_kind(declaration)
+    if kind is None:
+        return "TARGET_DECLARATION_UNVERIFIED"
+    if kind == "abstract":
+        return "TARGET_ABSTRACT"
+    if declaration.get("reachable") is not True:
+        return "TARGET_REACHABILITY_UNVERIFIED"
+    return None
 
 
 def _declaration_diagnostic_known(owner, field, reason, declarations, inventory, include, excluded):
@@ -889,13 +935,10 @@ def _wala_candidates(index, tool, caller, policy, package_scope):
     combined, by_key = Counter(), defaultdict(list)
 
     def call_owner_known(key):
-        return (key is not None and key[0] == caller[0] and _includes_class(key[1], *package_scope)
-                and _has_calling_declaration(key, by_key, combined))
+        return _wala_call_owner_known(key, caller[0], package_scope, by_key, combined)
 
     if isinstance(declarations, list) and isinstance(inventory, list):
-        combined.update(map(_endpoint, inventory))
-        for declaration in declarations:
-            by_key[_endpoint(declaration)].append(declaration)
+        by_key, combined = _wala_declarations(declarations, inventory)
         selected = by_key.get(caller, ())
         if combined[caller] > 1 or len(selected) > 1:
             missing.add("CALLER_AMBIGUOUS")
@@ -953,34 +996,12 @@ def _wala_candidates(index, tool, caller, policy, package_scope):
             gaps.add("CALL_OWNER_UNKNOWN")
             continue
         target = _endpoint(record.get("target"))
-        destinations = by_key.get(target, ())
-        if record.get("kind") != "possible-call":
-            reason = "CALL_KIND_UNSUPPORTED"
-        elif target is None:
-            reason = "TARGET_IDENTITY_UNKNOWN"
-        elif target[0] != caller[0]:
-            reason = "TARGET_MODULE_UNSUPPORTED"
-        elif not _includes_class(target[1], *package_scope):
-            reason = "TARGET_OUTSIDE_PACKAGE_SCOPE"
-        elif not combined[target] or not destinations:
-            reason = "TARGET_NOT_INDEXED"
-        elif combined[target] != 1 or len(destinations) != 1:
-            reason = "TARGET_AMBIGUOUS"
-        else:
-            declaration = destinations[0]
-            kind = _wala_declaration_kind(declaration)
-            if kind is None:
-                reason = "TARGET_DECLARATION_UNVERIFIED"
-            elif kind == "abstract":
-                reason = "TARGET_ABSTRACT"
-            elif declaration.get("reachable") is not True:
-                reason = "TARGET_REACHABILITY_UNVERIFIED"
-            else:
-                verified_edge = True
-                if owner == caller:
-                    calls.append(record)
-                continue
-        if owner == caller:
+        reason = _wala_target_issue(record, target, caller[0], package_scope, by_key, combined)
+        if reason is None:
+            verified_edge = True
+            if owner == caller:
+                calls.append(record)
+        elif owner == caller:
             gaps.add(reason)
 
     # A nonempty list can still lack any usable edge from the reported graph.

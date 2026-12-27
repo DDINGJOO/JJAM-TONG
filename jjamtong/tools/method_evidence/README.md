@@ -26,6 +26,47 @@ python3 -m unittest jjamtong.tools.method_evidence.test_evidence -v
 
 이 대조는 **호출자가 제공한 manifest와 로컬 파일의 일치**를 확인한다. 빌드 출처를 인증하거나 원격 프로세스가 그 JAR을 실행한다는 사실까지 입증하지 않는다.
 
+## 승인한 빌드에서 상류 호출 경로 조회
+
+릴리스 조사자는 [호출 대상 비교 #357](https://github.com/DDINGJOO/JJAM-TONG/issues/357)에서 확인한 호출자에 어떤 메서드가 이어지는지 [상류 조회 #383](https://github.com/DDINGJOO/JJAM-TONG/issues/383)으로 확인할 수 있다. `--comparison`에는 `compare_call_targets_from_indexes`가 반환한 객체를 JSON 파일로 저장해 전달한다. `--side`로 `before` 또는 `after`를 고르고 `--index`에는 해당 쪽에서 고객이 승인한 `jjamtong.method-index.v1` 파일 하나를 지정한다.
+
+```sh
+python3 -B -m jjamtong.tools.method_evidence.upstream_impact \
+  --comparison "$COMPARISON_JSON" --side before \
+  --index "$APPROVED_INDEX" --approval "$APPROVAL_JSON"
+```
+
+`--approval`은 고객이 별도로 확인한 JSON 객체다. 승인을 확인한 때의 값을 전달하며 조회할 파일에서 승인값을 다시 만들면 파일 교체를 판별할 수 없다.
+
+| 필드 | 승인할 값 |
+| --- | --- |
+| `buildIdentity` | `repository`, `revision`, `build`, `module`, `artifactSha256` 다섯 필드 |
+| `publicationSha256` | 공백과 개행을 포함한 색인 파일 원본 바이트의 SHA-256 지문 |
+| `indexRef` | 승인한 `analysisRunId`와 `indexSha256` |
+| `configSha256` | 해당 색인의 설정 지문. 비교 응답에서는 `indexConfigSha256` 아래 선택한 쪽의 값 |
+| `scope` | `includePackage`와 `excludedPackages`. 승인 모듈은 `buildIdentity.module`에서 가져온다. 제외 패키지가 없으면 빈 배열을 명시한다. |
+
+CLI는 선택한 쪽의 빌드·참조·설정 지문을 승인과 대조한 뒤 운영체제가 읽기를 허용한 색인을 연다. 같은 파일에서 읽은 바이트로 지문을 확인하고 빌드·참조·설정·범위를 다시 확인한다. 비교 결과의 후보 목록은 탐색에 사용하지 않는다. 조회 중에 재분석이나 저장, 네트워크 요청은 발생하지 않는다.
+
+결과의 `paths`는 직접·간접 호출자마다 선택한 메서드까지의 최단 경로를 하나씩 담는다. `methods`는 호출자에서 피호출자 방향으로 나열하고 각 `edges` 항목은 `staticEvidence.wala.calls`의 0부터 시작하는 `recordIndex`와 호출 지점의 `bytecodeIndex`를 가리킨다. 같은 길이의 경로가 있으면 JVM 식별자의 정렬 순서를 따라 먼저 찾은 경로를 선택한다. 모듈·클래스·이름·서술자가 모두 일치하고 승인 범위 안에서 유일하며 도달 가능하다고 기록된 선언만 경로에 넣는다. 조회는 WALA의 클래스 계층 분석(CHA)이 발행한 애플리케이션 내부 호출 후보를 사용한다. 리플렉션과 외부 라이브러리 경유 관계에는 해석 공백이 있을 수 있다. 관측 상태는 `NOT_COLLECTED`다.
+
+| 상태 | 판정 |
+| --- | --- |
+| `FOUND`, `NO_PATH` | 조회한 정적 그래프에서 경로를 찾았거나 찾지 못했다. |
+| `PARTIAL` | 선언 중복, 해석 공백, 제외 기록 또는 탐색 상한을 `reasons`에 표시한다. 각 사유의 근거는 `reasonEvidence`에서 색인 내부의 위치 또는 적용한 탐색 상한으로 확인한다. 검증된 경로는 함께 반환한다. |
+| `UNKNOWN`, `UNSUPPORTED` | 승인 또는 필수 근거가 없거나 지원하는 입력 형식과 다르다. |
+| `MISMATCH`, `ACCESS_RESTRICTED` | 승인 정보와 근거가 서로 다르거나 운영체제가 읽기를 거부했다. |
+
+상류 조회에서는 승인한 모듈과 패키지 안에서 진입점을 확인해야 한다. 범위 밖의 진입점만으로는 경로를 제공하지 않는다. Boot 분석에서 생성한 진입점 집합이 일치해도 선언이 중복된 메서드는 경로에서 제외한다. 나머지 경로는 `PARTIAL`로 표시한다.
+
+성공과 부분 결과는 종료 코드 0을 반환한다. 조회를 거부하면 종료 코드 2로 상태·사유·관측 상태만 출력한다. 비교 JSON과 색인은 각각 10 MiB까지 읽으며, 경로는 최대 12개 간선과 호출자 100명으로 제한한다. `--max-depth`와 `--max-callers`로 상한을 낮출 수 있다.
+
+JDK 21 로컬 시험에서 루트에 배치한 일반 JAR과 중첩 모듈의 Boot JAR에 대해 이전·이후 빌드를 각각 만들었다. 병합 분석기로 생성한 결과를 색인으로 발행한 뒤, 색인 두 개를 비교한 결과를 저장해 실제 CLI에 입력했다. 다단계 경로와 각 간선의 원본 위치, 오버로드의 분리, 같은 릴리스 이름의 다른 JAR 거부, 파일 읽기 권한을 회수한 뒤의 재조회 거부를 확인했다. `JDK21_HOME`과 로컬 분석기 의존성 경로인 `JJAMTONG_ANALYZER_DEPENDENCIES`를 지정하고 아래 명령으로 재현할 수 있다. 운영체제 권한 회수 시험은 일반 사용자로 실행한다.
+
+```sh
+JJAMTONG_REQUIRE_UPSTREAM_JDK21=1 python3 -B -m unittest tests.test_static_upstream_impact -v
+```
+
 ## 소스와 바이트코드의 선언 대조
 
 [생성 메서드와 저장소 호출 검증 #85](https://github.com/DDINGJOO/JJAM-TONG/issues/85)에서는 한 분석 실행의 모듈·클래스·메서드 이름·JVM 메서드 서술자(인수와 반환 타입)를 모두 지정한다. 색인을 만들 때 빌드 명세에서 같은 소스 경로가 두 번 나오면 해시가 같아도 거부한다. 파일별 해시와 소스 전체 해시는 같은 파일 목록에서 계산한다.
