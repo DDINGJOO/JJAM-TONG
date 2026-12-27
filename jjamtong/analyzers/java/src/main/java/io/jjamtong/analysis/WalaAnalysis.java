@@ -22,6 +22,7 @@ final class WalaAnalysis {
         return run(config, List.of());
     }
     static Map<String, Object> run(Config config, List<Path> dependencies) throws Exception {
+        var packageScope = Main.PackageScope.from(config);
         var scope = AnalysisScopeReader.instance.makeJavaBinaryAnalysisScope(config.artifact().toString(), null);
         List<JarFile> libraries = new ArrayList<>();
         try {
@@ -37,7 +38,7 @@ final class WalaAnalysis {
                 for (var type : hierarchy) {
                     if (!type.getClassLoader().getReference().equals(ClassLoaderReference.Application)) continue;
                     for (var method : type.getDeclaredMethods()) {
-                        if (config.included(className(method)) && !method.isAbstract() && !method.isNative()) entrypoints.add(new DefaultEntrypoint(method, hierarchy));
+                        if (packageScope.exclusion(className(method)) == null && !method.isAbstract() && !method.isNative()) entrypoints.add(new DefaultEntrypoint(method, hierarchy));
                     }
                 }
             } else Util.makeMainEntrypoints(hierarchy, "L" + config.entrypoint().replace('.', '/')).forEach(entrypoints::add);
@@ -49,7 +50,7 @@ final class WalaAnalysis {
             Set<Map<String, Object>> reachable = new HashSet<>();
             for (var node : graph) {
                 var method = node.getMethod();
-                if (!application(method) || !config.included(className(method))) continue;
+                if (!application(method) || packageScope.exclusion(className(method)) != null) continue;
                 var caller = key(config, method); reachable.add(caller);
                 var sites = node.iterateCallSites();
                 while (sites.hasNext()) {
@@ -61,7 +62,7 @@ final class WalaAnalysis {
                     var targets = graph.getPossibleTargets(node, site);
                     for (var targetNode : targets) {
                         var target = targetNode.getMethod();
-                        String reason = exclusionReason(config, target);
+                        String reason = exclusionReason(packageScope, target);
                         if (reason == null) {
                             calls.add(Model.obj("caller", caller, "target", key(config, target), "kind", "possible-call", "bytecodeIndex", site.getProgramCounter()));
                         } else {
@@ -72,7 +73,7 @@ final class WalaAnalysis {
                         // The application-only graph omits library nodes. Check for a known
                         // declaration before interpreting an empty candidate set as a gap.
                         var declaration = hierarchy.resolveMethod(declared);
-                        String reason = declaration == null ? null : exclusionReason(config, declaration);
+                        String reason = declaration == null ? null : exclusionReason(packageScope, declaration);
                         if (reason == null) {
                             unresolved.add(Model.obj("caller", caller, "target", Model.key(config.module(), declaredClass,
                                     declaredName, declared.getDescriptor().toString()), "reason", "no-included-CHA-target",
@@ -88,8 +89,9 @@ final class WalaAnalysis {
                 if (!type.getClassLoader().getReference().equals(ClassLoaderReference.Application)) continue;
                 for (var method : type.getDeclaredMethods()) {
                     var methodKey = key(config, method);
-                    if (!config.included(className(method))) {
-                        excluded.add(Model.obj("method", methodKey, "reason", config.excluded(className(method)) ? "excluded-package" : "outside-include-package"));
+                    String exclusion = packageScope.exclusion(className(method));
+                    if (exclusion != null) {
+                        excluded.add(Model.obj("method", methodKey, "reason", exclusion));
                         continue;
                     }
                     var definition = new java.util.TreeMap<String, Object>(methodKey);
@@ -104,10 +106,9 @@ final class WalaAnalysis {
             for (JarFile library : libraries) library.close();
         }
     }
-    private static String exclusionReason(Config config, IMethod method) {
-        String name = className(method);
-        if (config.excluded(name)) return "excluded-package-call";
-        if (!config.included(name)) return "outside-include-package-call";
+    private static String exclusionReason(Main.PackageScope scope, IMethod method) {
+        String exclusion = scope.exclusion(className(method));
+        if (exclusion != null) return exclusion + "-call";
         return application(method) ? null : "non-application-call";
     }
     private static boolean application(IMethod method) { return method.getDeclaringClass().getClassLoader().getReference().equals(ClassLoaderReference.Application); }
