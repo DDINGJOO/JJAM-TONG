@@ -6,6 +6,11 @@ import sys
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["call-sites"]:
+        from .call_sites import main as call_sites_main
+
+        return call_sites_main(argv[1:])
+
     if argv[:1] == ["call-paths"]:
         from .call_paths import main as call_paths_main
 
