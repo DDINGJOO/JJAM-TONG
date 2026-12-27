@@ -6,6 +6,7 @@ import os
 import stat
 
 from jjamtong.tools.analysis_reuse import call_paths as paths
+from jjamtong.tools.analysis_reuse.publication import has_graph_inventory
 from . import call_target_delta as delta
 from .evidence import HEX64, IDENTIFIER, MAX_BYTES, validate_index
 
@@ -92,7 +93,7 @@ def _query(data, approval, start):
     tools = index.get("staticEvidence", {})
     for name in paths.EDGE_KINDS:
         tool = tools.get(name)
-        if not tool or not tool.get("methods") or not all(isinstance(tool.get(k), list) for k in ("methods", "calls")):
+        if not tool or not has_graph_inventory(tool):
             return _reject("UNKNOWN", "MISSING_ANALYZER")
         if any(len(tool.get(k, [])) > MAX_ROWS for k in paths.COLLECTIONS):
             return _reject("PARTIAL", "INPUT_LIMIT")

@@ -51,7 +51,14 @@ class CycleTests(unittest.TestCase):
         self.assertEqual(self.query()["analyzers"]["javaparser"]["cycles"][0]["methods"],
                          [self.start, self.start])
 
+    def test_empty_calls_do_not_prove_absence_of_cycles(self):
+        for tool in (self.parser, self.wala):
+            self.parser["calls"] = [dict(self.back, kind="declared-call")]
+            tool["calls"] = []
+            self.assertEqual(self.query()["status"], "UNKNOWN")
+
     def test_return_to_other_overload(self):
+        self.parser["calls"] = [dict(self.back, kind="declared-call")]
         self.back["target"] = dict(self.start, descriptor="(I)V")
         self.wala["calls"] = [self.wala["calls"][0], self.back]
         self.assertEqual(self.query()["status"], "NO_CYCLE")
@@ -93,6 +100,7 @@ class CycleTests(unittest.TestCase):
             self.assertEqual(cycles.query(self.path, json.dumps(pins), self.key)["status"], "UNKNOWN")
 
     def test_gaps_and_limits(self):
+        self.parser["calls"] = [dict(self.back, kind="declared-call")]
         self.wala["unresolved"].append({"reason": "call-resolution-failed"})
         result = self.query()
         self.assertEqual(result["status"], "PARTIAL")

@@ -51,6 +51,18 @@ class CallSites(unittest.TestCase):
             self.assertNotIn("sample.launch", json.dumps(result))
         self.assertEqual(self.query(analyzer="wala", path_index=1)["status"], "UNKNOWN")
 
+    def test_unresolved_calls_preserve_locations_and_report_gaps(self):
+        java = self.case.body["tools"]["javaparser"]
+        for owner, status in ((self.case.bridge, "FOUND"), (self.case.start, "PARTIAL"), (None, "PARTIAL")):
+            java["unresolved"] = [dict(caller=owner, reason="call-resolution-failed")]
+            self.prepare()
+            for analyzer in ("javaparser", "wala"):
+                result = self.query(analyzer=analyzer)
+                self.assertEqual(result["status"], status)
+                self.assertEqual(result["locations"], [dict(source=self.name, line=n) for n in (8, 13)])
+                if status == "PARTIAL":
+                    self.assertEqual(result["reason"], "INCOMPLETE_SOURCE_EVIDENCE")
+
     def test_approval_and_tree_before_any_read(self):
         with patch.object(sites, "Snapshot", side_effect=AssertionError("unexpected read")):
             self.assertEqual(self.query(approval=None)["status"], "UNKNOWN")

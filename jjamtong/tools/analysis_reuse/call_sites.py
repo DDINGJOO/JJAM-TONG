@@ -151,7 +151,13 @@ def _locations(body, approved, report, analyzer, path_index, edge_index):
     java = body["tools"]["javaparser"]
     result.update(locationAnalyzer="javaparser", locationVersion=java["version"])
     kind = "declared-constructor-call" if target[2] == "<init>" else "declared-call"
-    found, missing = set(), False
+    # A gap without an identifiable caller cannot be ruled out for this edge.
+    gaps = java.get("unresolved")
+    missing = not isinstance(gaps, list) or any(
+        not isinstance(row, dict) or paths._record_key(row.get("caller")) in (None, caller)
+        for row in gaps
+    )
+    found = set()
     for call in java["calls"]:
         if (not isinstance(call, dict) or call.get("kind") != kind
                 or paths._record_key(call.get("caller")) != caller
