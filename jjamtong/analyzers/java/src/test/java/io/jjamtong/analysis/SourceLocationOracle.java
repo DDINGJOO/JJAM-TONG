@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.spi.ToolProvider;
 
 /** Independent exact-location expectations across renamed packages and source layouts. */
 public final class SourceLocationOracle {
@@ -15,9 +16,10 @@ public final class SourceLocationOracle {
     public static void main(String[] args) throws Exception {
         Path directory = Files.createTempDirectory("jjamtong-source-location-");
         try {
+            checkPackageScope();
             check(directory.resolve("conventional/src/main/java"), "sample.pipeline");
             check(directory.resolve("remapped/inputs"), "org.example.renamed");
-            System.out.println("PASS: two source layouts; 48 cross-file types each; exact files, lines, descriptors and relation sets; deterministic output");
+            System.out.println("PASS: two source layouts; 48 cross-file types each; exact files, lines, descriptors and relation sets; deterministic output; required JARs and bounded literal package scopes");
         } finally {
             try (var paths = Files.walk(directory)) {
                 for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(path);
@@ -55,9 +57,14 @@ public final class SourceLocationOracle {
                 "  public static String pass(String value) { return value; }", "}"));
         expectedMethods.add(method(gateway, "pass", integer, gatewayPath, 3));
         expectedMethods.add(method(gateway, "pass", string, gatewayPath, 4));
-        var config = new Config(sources, sources.resolve("unused.jar"), module, sources.resolve("unused.json"),
+        var config = new Config(sources, sources.resolveSibling("classes.jar"), module, sources.resolve("unused.json"),
                 sources.resolve("unused-output.json"), mainClass, prefix, List.of());
-        var result = JavaParserAnalysis.run(config);
+        requireRejected("missing JavaParser JAR", () -> JavaParserAnalysis.run(config));
+        requireRejected("missing JavaParser JAR", () -> JavaParserAnalysis.run(config, List.of()));
+        var result = JavaParserAnalysis.runSourceOnly(config);
+        compileJar(sources, config.artifact());
+        require(Model.JSON.toJson(result).equals(Model.JSON.toJson(JavaParserAnalysis.run(config))),
+                "compiled input preserves exact source locations");
         Set<String> methods = new HashSet<>(), calls = new HashSet<>();
         var actualMethods = (List<Map<String, Object>>) result.get("methods");
         var actualCalls = (List<Map<String, Object>>) result.get("calls");
@@ -79,7 +86,60 @@ public final class SourceLocationOracle {
         require(calls.equals(expectedCalls) && actualCalls.size() == expectedCalls.size(), "exact calls and locations: " + prefix);
         require(((List<?>) result.get("unresolved")).isEmpty(), "no unresolved cross-file types");
         require(((List<?>) result.get("excluded")).isEmpty(), "no excluded types");
-        require(Model.JSON.toJson(result).equals(Model.JSON.toJson(JavaParserAnalysis.run(config))), "deterministic parser result");
+        require(Model.JSON.toJson(result).equals(Model.JSON.toJson(JavaParserAnalysis.run(config, List.of()))), "deterministic parser result");
+    }
+
+    private static void checkPackageScope() throws Exception {
+        List<String> args = new ArrayList<>(List.of("--source-root", ".", "--artifact", "classes.jar",
+                "--module", "scope", "--metadata", "metadata.json", "--output", "output.json",
+                "--include-prefix", "studio.한글2.", "--exclude-package", "studio.한글2.hidden"));
+        var config = Main.parse(args.toArray(String[]::new));
+        var scope = Main.PackageScope.from(config);
+        require("excluded-package".equals(scope.exclusion("studio.한글2.hidden.nested.Reader")), "descendant exclusion");
+        require(scope.exclusion("studio.한글2.hiddenwork.Reader") == null, "literal exclusion boundary");
+        require("outside-include-package".equals(scope.exclusion("studio.한글20.Reader")), "literal include boundary");
+        require("excluded-package".equals(scope.exclusion("studio.한글2.hidden")), "exact-name exclusion");
+        for (int index : List.of(11, 13)) {
+            String valid = args.get(index);
+            for (String invalid : List.of("studio.*", "studio.hid den", " studio.hidden", "studio.hidden\n",
+                    "studio..hidden", "studio." + "x".repeat(250))) {
+                args.set(index, invalid);
+                requireRejected("invalid package scope", () -> Main.parse(args.toArray(String[]::new)));
+            }
+            args.set(index, valid);
+        }
+        args.set(13, "studio." + "x".repeat(249));
+        for (int i = 1; i < 256; i++) args.addAll(List.of("--exclude-package", "unrelated.group" + i));
+        require(Main.parse(args.toArray(String[]::new)).excludedPackages().size() == 256, "scope at the bounds");
+        args.addAll(List.of("--exclude-package", "unrelated.extra"));
+        requireRejected("too many excluded packages", () -> Main.parse(args.toArray(String[]::new)));
+    }
+
+    private static void compileJar(Path sources, Path jar) throws Exception {
+        Path classes = Files.createDirectory(jar.resolveSibling("classes"));
+        List<String> args = new ArrayList<>(List.of("--release", "17", "-proc:none", "-d", classes.toString()));
+        try (var paths = Files.walk(sources)) {
+            paths.filter(path -> path.toString().endsWith(".java")).sorted().map(Path::toString).forEach(args::add);
+        }
+        require(ToolProvider.findFirst("javac").orElseThrow().run(System.out, System.err, args.toArray(String[]::new)) == 0,
+                "compile source-location fixture");
+        require(ToolProvider.findFirst("jar").orElseThrow().run(System.out, System.err,
+                "--create", "--file", jar.toString(), "-C", classes.toString(), ".") == 0, "package source-location fixture");
+    }
+
+    @FunctionalInterface
+    private interface CheckedAction {
+        void run() throws Exception;
+    }
+
+    private static void requireRejected(String message, CheckedAction action) throws Exception {
+        try {
+            action.run();
+        } catch (IllegalArgumentException failure) {
+            require(failure.getMessage().contains(message), "expected rejection: " + message);
+            return;
+        }
+        throw new AssertionError("expected rejection: " + message);
     }
 
     private static void write(Path root, String relative, List<String> lines) throws Exception {

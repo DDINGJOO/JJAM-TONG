@@ -2,6 +2,7 @@
 
 from collections import Counter, defaultdict
 import re
+from unicodedata import category
 
 from .evidence import HEX64, IDENTIFIER, build_identity, digest, method_key, validate_index
 
@@ -48,6 +49,10 @@ _STATIC_ONLY_TOOL_FIELDS = ("kind", "reachability", "applicationOnly", "language
 _METHODS_SCHEMA = "jjamtong.methods.v1"
 _BOOT_DEPENDENCY_LIMIT = 256
 _PACKAGE_SCOPE_FIELDS = ("includePackage", "excludedPackages")
+_PACKAGE_NAME_LIMIT = 256
+_PACKAGE_RULE_LIMIT = 256
+_PACKAGE_START_CATEGORIES = frozenset(("Lu", "Ll", "Lt", "Lm", "Lo", "Nl", "Sc", "Pc"))
+_PACKAGE_PART_CATEGORIES = _PACKAGE_START_CATEGORIES | {"Mn", "Mc", "Nd"}
 # JVMS 4.2 and 4.3 define unqualified names and the descriptor grammar.
 _UNQUALIFIED_EXCLUSIONS = r".;/\["
 _CLASS_COMPONENT = rf"[^{_UNQUALIFIED_EXCLUSIONS}]+"
@@ -304,7 +309,13 @@ def _copied_entrypoints(config, tool, module, label, *, allow_empty=False):
 
 
 def _package_name(value):
-    return isinstance(value, str) and _text(value) and _BINARY_CLASS_NAME.fullmatch(value) is not None
+    # Scope rules are dotted Java identifiers, without ignorable characters.
+    # JVM binary class names have a different grammar.
+    return isinstance(value, str) and 0 < len(value) <= _PACKAGE_NAME_LIMIT and all(
+        part and category(part[0]) in _PACKAGE_START_CATEGORIES
+        and all(category(char) in _PACKAGE_PART_CATEGORIES for char in part[1:])
+        for part in value.split(".")
+    )
 
 
 def _unknown_setting(value):
@@ -453,7 +464,7 @@ def _wala_possible_modes(policy):
     return possible
 
 
-def _wala_policy(index, tool, module, side):
+def _wala_policy(index, tool, module, side) -> dict:
     config = index["config"]
     scope = config.get("scope")
     scope = scope if isinstance(scope, dict) else {}
@@ -495,7 +506,8 @@ def _wala_policy(index, tool, module, side):
     if not isinstance(class_sha, str) or not HEX64.fullmatch(class_sha):
         class_sha = None
     dependency_entries, dependencies, dependencies_complete = _boot_dependencies(inputs.get("dependencyArtifacts"))
-    exclusions = tuple(filter(_package_name, excluded)) if isinstance(excluded, list) else ()
+    exclusions = (tuple(filter(_package_name, excluded))
+                  if isinstance(excluded, list) and len(excluded) <= _PACKAGE_RULE_LIMIT else ())
     return dict(settings, **_java_runtime_settings(provenance), adapterVersion=adapter_version,
                   adapterVerified=adapter_verified, verifiedSettings=verified_settings,
                   schemaKnown=config.get("schema") == _METHODS_SCHEMA,

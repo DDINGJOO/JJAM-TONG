@@ -198,15 +198,16 @@ def _collect(project, output, run_id, runtime_module, publish_index, baseline, g
         raise ValueError("Cannot publish an index without existing build evidence")
     layout_document = source_layout(project)
     gradle_binding = None
+    gradle_inputs = None
     if gradle_evidence is not None:
-        from jjamtong.tools.build_inventory.gradle_source_evidence import verify_collection, verify_inputs
-        from jjamtong.tools.build_inventory.inventory import save_snapshot
+        from jjamtong.tools.build_inventory.gradle_source_evidence import verify_inputs
         if artifact_modules or classpath:
             raise ValueError("Gradle evidence currently supports source-only collection without an explicit classpath")
         evidence_root = Path(project["sourceRoot"])
         gradle_binding, checkout, gradle_snapshot = verify_inputs(
             gradle_evidence, evidence_root, project["tenant"], layout_document,
         )
+        gradle_inputs = checkout, evidence_root, gradle_snapshot
     output = Path(output).absolute()
     if output.exists() or any(path.is_symlink() for path in (output, *output.parents)):
         raise ValueError("Analysis output must be a new directory without symlinks")
@@ -231,6 +232,10 @@ def _collect(project, output, run_id, runtime_module, publish_index, baseline, g
                 command.append("--include-all-selected-java")
             subprocess.run(command, check=True, timeout=180)
             if gradle_binding is not None:
+                assert gradle_inputs is not None
+                from jjamtong.tools.build_inventory.gradle_source_evidence import verify_collection
+                from jjamtong.tools.build_inventory.inventory import save_snapshot
+                checkout, evidence_root, gradle_snapshot = gradle_inputs
                 verify_collection(_read_json(collected_source, MAX_SNAPSHOT_BYTES), gradle_binding, checkout,
                                   evidence_root, layout_document)
                 save_snapshot(gradle_snapshot, gradle_snapshot_path)
@@ -304,9 +309,20 @@ def _collect(project, output, run_id, runtime_module, publish_index, baseline, g
         raise
 
 
+class _CycleParser(argparse.ArgumentParser):
+    def error(self, message):
+        self.exit(2, "Invalid call-cycles arguments. Use --help.\n")
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    argv = sys.argv[1:] if argv is None else argv
+    parser_type = _CycleParser if argv[:1] == ["call-cycles"] else argparse.ArgumentParser
+    parser = parser_type(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
+    cycles = commands.add_parser("call-cycles", allow_abbrev=False, help="Find static cycles in one approved method index")
+    cycles.add_argument("--index", action="append")
+    cycles.add_argument("--approval", action="append")
+    cycles.add_argument("--method", action="append", nargs=4, metavar=("MODULE", "CLASS", "NAME", "DESCRIPTOR"))
     inspect = commands.add_parser("inspect", help="Validate explicit project inputs without executing target code")
     inspect.add_argument("--project", required=True)
     record = commands.add_parser("record-build", help="Record caller-built artifact and source hashes; does not build")
@@ -331,6 +347,12 @@ def main(argv=None):
     gradle.add_argument("--run-id", required=True)
     gradle.add_argument("--baseline")
     args = parser.parse_args(argv)
+    if args.command == "call-cycles":
+        from jjamtong.tools.method_evidence.call_cycles import run
+        inputs = (args.index, args.approval, args.method)
+        if any(values and len(values) > 1 for values in inputs):
+            parser.error("duplicate selection")
+        return run(*(values[0] if values else None for values in inputs))
     try:
         if args.command == "inspect":
             project = load_project(args.project)

@@ -2979,6 +2979,28 @@ class CallTargetDeltaFromIndexesTest(unittest.TestCase):
                         self.assertEqual(fingerprints.setdefault(first, result["configSha256"]), result["configSha256"])
             self.assertNotEqual(fingerprints[17], fingerprints[21])
 
+    def test_invalid_declared_package_scope_leaves_coverage_unknown(self):
+        invalid = ("demo.*", "demo.hid den", " demo.hidden", "demo.hidden\n",
+                   "demo..hidden", "demo." + "x" * 252)
+        for layout, (field, value) in product(("flat", "nested"), (
+            *(("includePackage", name) for name in invalid),
+            *(("excludedPackages", ["extra.hidden", name]) for name in invalid),
+            ("excludedPackages", [f"extra.group{i}" for i in range(257)]),
+        )):
+            with self.subTest(layout=layout, field=field, value=value[:16]):
+                before, after, caller, _, targets = self.pair(layout=layout)
+                for index in (before, after):
+                    index["config"]["scope"][field] = value
+                gap = ("WALA_PACKAGE_SCOPE_UNKNOWN",)
+                self.assert_projected_pair(before, after, caller, targets, reasons=(gap, gap))
+
+    def test_declared_package_bounds_keep_valid_scope(self):
+        scope = dict(includePackage="demo", excludedPackages=[
+            "extra." + "x" * 250, "extra.한글2", *(f"extra.group{i}" for i in range(254)),
+        ])
+        before, after, caller, refs, targets = self.pair(scope_before=scope, scope_after=scope)
+        self.assertEqual(explicit_comparison_sha(before), self.assert_delta(before, after, caller, refs, targets)["configSha256"])
+
     def test_partial_exclusion_lists_keep_known_rules_and_filter_candidates(self):
         for layout, subpackage, left_rules in product(("flat", "nested"), ("internal", "spi.private"),
                                                       ("empty complete", "different complete", "same complete", "missing", "partial")):
