@@ -41,6 +41,12 @@ VERSION = re.compile(r"[\w.+-]{1,120}")
 MethodKey = tuple[str, str, str, str]
 
 
+@dataclass(frozen=True)
+class MethodRef:
+    publication: str
+    index: int
+
+
 @dataclass
 class _Graph:
     declarations: set[MethodKey]
@@ -282,7 +288,7 @@ def _render_graph(graph: _Graph, other: _Graph, source, start, end, max_depth, m
             "source": source, "reasons": sorted(reasons), "paths": rendered}
 
 
-def _compare(body, approval, start: MethodKey, end: MethodKey, max_depth, max_paths):
+def _compare(body, approval, start: MethodKey, end: MethodKey, max_depth, max_paths, page):
     if not isinstance(body, dict) or body.get("schema") != SCHEMA:
         return _outcome("UNSUPPORTED", "EXPECTED_METHODS_V1_PUBLICATION")
     if body.get("status") != "complete-with-limitations":
@@ -303,7 +309,8 @@ def _compare(body, approval, start: MethodKey, end: MethodKey, max_depth, max_pa
     if inputs["sourceTreeSha256"] != approval["sourceTreeSha256"]:
         return _outcome("MISMATCH", "SOURCE_TREE_MISMATCH")
     allowed = partial(_in_scope, build["module"], scope["includePackage"], frozenset(scope["excludedPackages"]))
-    if scope != approval["scope"] or not (allowed(start) and allowed(end)):
+    if scope != approval["scope"] or (page is None and not isinstance(start, MethodRef)
+                                      and not (allowed(start) and allowed(end))):
         return _outcome("MISMATCH", "APPROVED_SCOPE_MISMATCH")
     try:
         configuration = _configuration(body, scope, build["module"], allowed)
@@ -323,6 +330,20 @@ def _compare(body, approval, start: MethodKey, end: MethodKey, max_depth, max_pa
     if any(not has_graph_inventory(tools[name]) for name in names):
         return _outcome("UNKNOWN", "GRAPH_EVIDENCE_UNAVAILABLE")
     graphs = {name: _graph(tools[name], name, allowed) for name in names}
+    if page is not None or isinstance(start, MethodRef):
+        keys = sorted(set.union(*(graph.endpoints for graph in graphs.values())))
+        if page is not None:
+            search, offset = page
+            matches = [i for i, key in enumerate(keys) if search in " ".join(key).casefold()]
+            indices = matches[offset:offset + PAGE_SIZE]
+            reasons = {name: sorted(graph.reasons) for name, graph in graphs.items() if graph.reasons}
+            return {"status": "PARTIAL" if reasons else "READY", "reasons": reasons,
+                    "methods": [dict(zip(METHOD_FIELDS, keys[i])) for i in indices], "indices": indices,
+                    "more": len(matches) > offset + PAGE_SIZE, "analysisSha256": approval["analysisSha256"],
+                    "observation": "NOT_COLLECTED"}
+        if any(ref.index >= len(keys) for ref in (start, end)):
+            return _outcome("UNKNOWN", "ENDPOINT_NOT_UNIQUELY_INDEXED")
+        start, end = keys[start.index], keys[end.index]
     if any(not any(key in graph.endpoints for graph in graphs.values()) for key in (start, end)):
         return _outcome("UNKNOWN", "ENDPOINT_NOT_UNIQUELY_INDEXED")
     results = {}
@@ -341,8 +362,22 @@ def _compare(body, approval, start: MethodKey, end: MethodKey, max_depth, max_pa
                        "maxEdgeVisitsPerAnalyzer": MAX_EDGE_VISITS}}
 
 
-def call_paths(path, approval, start, end, max_depth=MAX_DEPTH, max_paths=MAX_PATHS):
+PAGE_SIZE = 60
+
+
+def method_page(path, approval, search="", offset=0, *, nofollow=False):
+    """List selectable endpoints only after validating the same publication as a path query."""
+    if not isinstance(search, str) or len(search) > 256 or type(offset) is not int or not 0 <= offset <= MAX_BYTES:
+        raise ValueError("Invalid method page")
+    return _read(path, approval, None, None, MAX_DEPTH, MAX_PATHS, (search.strip().casefold(), offset), nofollow)
+
+
+def call_paths(path, approval, start, end, max_depth=MAX_DEPTH, max_paths=MAX_PATHS, *, nofollow=False):
     """Check caller-supplied approval before reading one bounded publication."""
+    return _read(path, approval, start, end, max_depth, max_paths, None, nofollow)
+
+
+def _read(path, approval, start, end, max_depth, max_paths, page, nofollow):
     if approval is None or isinstance(approval, dict) and (
             APPROVAL_FIELDS - approval.keys() or any(approval[key] is None for key in APPROVAL_FIELDS)):
         return _outcome("UNKNOWN", "READ_APPROVAL_MISSING")
@@ -361,16 +396,24 @@ def call_paths(path, approval, start, end, max_depth=MAX_DEPTH, max_paths=MAX_PA
         approval = dict(approval, buildIdentity=_identity(approval["buildIdentity"]))
     except ValueError:
         return _outcome("UNSUPPORTED", "INVALID_READ_APPROVAL")
-    if any(key is None or isinstance(key, (tuple, list)) and (len(key) < 4 or "" in key or None in key)
-           for key in (start, end)):
-        return _outcome("UNKNOWN", "ENDPOINT_MISSING")
-    if not all(isinstance(key, (tuple, list)) and len(key) == 4 for key in (start, end)):
-        return _outcome("UNSUPPORTED", "INVALID_METHOD_IDENTITY")
-    start_key, end_key = _key(start), _key(end)
-    if start_key is None or end_key is None:
-        return _outcome("UNSUPPORTED", "INVALID_METHOD_IDENTITY")
+    start_key = end_key = None
+    if isinstance(start, MethodRef) and isinstance(end, MethodRef):
+        if any(ref.publication != approval["analysisSha256"] for ref in (start, end)):
+            return _outcome("MISMATCH", "PUBLICATION_DIGEST_MISMATCH")
+        if any(type(ref.index) is not int or ref.index < 0 for ref in (start, end)):
+            return _outcome("UNSUPPORTED", "INVALID_METHOD_IDENTITY")
+        start_key, end_key = start, end
+    elif page is None:
+        if any(key is None or isinstance(key, (tuple, list)) and (len(key) < 4 or "" in key or None in key)
+               for key in (start, end)):
+            return _outcome("UNKNOWN", "ENDPOINT_MISSING")
+        if not all(isinstance(key, (tuple, list)) and len(key) == 4 for key in (start, end)):
+            return _outcome("UNSUPPORTED", "INVALID_METHOD_IDENTITY")
+        start_key, end_key = _key(start), _key(end)
+        if start_key is None or end_key is None:
+            return _outcome("UNSUPPORTED", "INVALID_METHOD_IDENTITY")
     if not all(type(budget) is int and 1 <= budget <= limit for budget, limit in
-               ((max_depth, MAX_DEPTH), (max_paths, MAX_PATHS))):
+                   ((max_depth, MAX_DEPTH), (max_paths, MAX_PATHS))):
         return _outcome("UNSUPPORTED", "INVALID_SEARCH_BUDGET")
     if not path:
         return _outcome("UNKNOWN", "PUBLICATION_MISSING")
@@ -379,7 +422,7 @@ def call_paths(path, approval, start, end, max_depth=MAX_DEPTH, max_paths=MAX_PA
         return _outcome("UNSUPPORTED", "NONBLOCKING_LOCAL_FILE_OPEN_UNAVAILABLE")
     try:
         # Do not block on a named pipe or follow a second path obtained from the JSON.
-        fd = os.open(path, os.O_RDONLY | nonblocking)
+        fd = os.open(path, os.O_RDONLY | nonblocking | (os.O_NOFOLLOW if nofollow else 0))
         try:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 return _outcome("UNSUPPORTED", "EXPECTED_REGULAR_FILE")
@@ -397,7 +440,7 @@ def call_paths(path, approval, start, end, max_depth=MAX_DEPTH, max_paths=MAX_PA
         body = _decode(payload.decode("utf-8"))
     except (ValueError, RecursionError):
         return _outcome("UNSUPPORTED", "INVALID_PUBLICATION_JSON")
-    return _compare(body, approval, start_key, end_key, max_depth, max_paths)
+    return _compare(body, approval, start_key, end_key, max_depth, max_paths, page)
 
 
 class _Arguments(argparse.ArgumentParser):

@@ -71,3 +71,17 @@ python3 -m experiments.analysis_reuse.run \
 별도의 JAR 디렉터리나 승인 목록을 지정하지 않은 연결 작업 트리에서 기본 설치가 없거나 일부 JAR만 있으면, Git 기본 작업 트리의 기존 설치를 현재 작업 트리의 재현 시험 목록과 대조한다. 한 설치 디렉터리에서 승인 목록 전체를 확인해야 컴파일을 시작한다. 승인 목록과 다른 파일이나 지문을 발견하면 컴파일 전에 실패한다.
 
 마지막 명령은 재사용 비교 실험이며 새 출력 디렉터리가 필요하다. [클래스패스 지문 기록](../../../docs/experiments/java-compact-integration-results.json), [설계 결정](../../../docs/decisions/0008-exact-input-analysis-reuse.md), [복잡 구조 요구](../../../docs/requirements/CODE-ANALYSIS-SCALE.md), [실측 결과](../../../docs/experiments/ANALYSIS-REUSE-RESULTS.md)를 함께 읽는다.
+
+### 승인된 Java 호출 경로를 브라우저에서 확인하기 ([#377](https://github.com/DDINGJOO/JJAM-TONG/issues/377))
+
+호스트는 신뢰하는 별도 경로로 확인한 위 `call-paths`의 승인 JSON 객체를 64 KiB 이하의 일반 파일에 둔다. 발행본 자체에서 승인값을 만들지 않는다. 호스트 계정이 소유한 전용 디렉터리(권한 0700)에 같은 계정이 소유한 승인 파일을 둔다. 다른 사용자의 쓰기 권한과 링크를 허용하지 않는다. macOS에서는 승인 파일과 계정 파일, 각각의 전용 디렉터리에 확장 접근 제어 목록(ACL)이 없어야 한다. 이 화면은 macOS와 Linux에서 사용한다. 계정 파일은 프로젝트 밖의 비공개 디렉터리에 두고 로컬 주소에 유효한 HTTPS 인증서를 준비한다.
+
+```sh
+python3 -B -m jjamtong.apps.call_path_view --tenant "$TENANT" --reader "$READER" \
+  --accounts "$ACCOUNTS" --tls-cert "$CERT" --tls-key "$KEY" \
+  --approval "$APPROVAL" --analysis "$ANALYSIS" --port 0
+```
+
+출력된 루프백 주소에서 지정된 계정으로 로그인한다. 메서드는 한 번에 60개씩 표시한다. 검색어는 256자까지 입력할 수 있다. 화면은 발행본 지문과 해당 발행본에서의 순번으로 선택한 메서드를 다시 찾는다. 출발과 도착을 각각 검색하고 모듈·클래스·이름·JVM 서술자(매개변수와 반환 형식)를 확인한 뒤 경로를 조회한다. JavaParser의 선언 경로와 WALA의 가능 경로를 따로 펼친다. 같은 방향의 직접 호출을 두 분석기가 모두 보고한 경우에만 공통 근거로 표시한다. 실행 관측은 수집하지 않는다.
+
+조회할 때마다 계정과 시작 시 고정한 승인을 다시 확인한다. 승인을 철회하려면 승인 파일을 내린다. 다른 발행본을 열려면 서버를 다시 시작한다. 이미 열린 화면은 다음 조회에서 거부 응답을 받으면 선택과 결과를 지운다. 이 화면은 로컬 조회용이며, 주소 길이는 8192자, 응답은 4 MiB로 제한된다. 출처와 사유를 위한 64 KiB를 제외하고 두 분석기에 같은 분량을 배정한다. 표시 한도를 넘으면 완전한 경로까지만 보여 주고 부분 결과에 `DISPLAY_BYTE_LIMIT`를 남긴다.
