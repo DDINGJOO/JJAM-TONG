@@ -311,12 +311,15 @@ def _collect(project, output, run_id, runtime_module, publish_index, baseline, g
 
 class _CycleParser(argparse.ArgumentParser):
     def error(self, message):
-        self.exit(2, "Invalid call-cycles arguments. Use --help.\n")
+        self.exit(2, "Invalid analysis arguments. Use --help.\n")
 
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    parser_type = _CycleParser if argv[:1] == ["call-cycles"] else argparse.ArgumentParser
+    # A leading option is invalid here. Its value may be sensitive, so
+    # use the same redacted diagnostic as a misplaced call-cycles option.
+    cycle_option = any(arg.partition("=")[0] in {"--index", "--approval", "--method"} for arg in argv)
+    parser_type = _CycleParser if argv[:1] == ["call-cycles"] or cycle_option else argparse.ArgumentParser
     parser = parser_type(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
     cycles = commands.add_parser("call-cycles", allow_abbrev=False, help="Find static cycles in one approved method index")

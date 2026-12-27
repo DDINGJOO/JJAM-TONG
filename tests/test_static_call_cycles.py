@@ -58,6 +58,18 @@ class CycleTests(unittest.TestCase):
 
     def test_parser_errors_hide_arguments(self):
         private = str(self.path)
+        for options in (["inspect", "--project", "call-cycles", "--bogus"],
+                        ["inspect", "--project=call-cycles", "--bogus"],
+                        ["--bogus", "inspect", "--project", "call-cycles"]):
+            proc = subprocess.run([sys.executable, "-B", "-m", "jjamtong.tools.project_analysis",
+                                   *options], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("unrecognized arguments: --bogus", proc.stderr)
+        for before in (["--index", private], ["--index=" + private]):
+            proc = subprocess.run([sys.executable, "-B", "-m", "jjamtong.tools.project_analysis",
+                                   *before, "call-cycles"], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 2)
+            self.assertNotIn(private, proc.stdout + proc.stderr)
         for extra in ([private], ["--index", private], ["--approval", private, "--approval", private],
                       ["--method", private], ["--unknown=" + private]):
             proc = subprocess.run([sys.executable, "-B", "-m", "jjamtong.tools.project_analysis",
