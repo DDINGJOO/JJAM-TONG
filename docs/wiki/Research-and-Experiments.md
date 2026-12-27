@@ -287,3 +287,4 @@ record별 출처·시각을 공개 조회로 연결하는 #173과 전체 이력 
 - [여러 서비스의 요청 추적](../contracts/RUNTIME-FEDERATION.md#로컬-계정별-조회-범위)은 허용된 서비스의 정확한 빌드만 조회한다. 부모 스팬과 별도 연결을 구분하고 권한 밖의 실행은 추정하지 않는다.
 - [화면과 조회 서버의 계약](../../jjamtong/tools/service_analysis/README.md)은 호환성 오류와 미설정을 구분한다. 첫 업무 API 선택에만 검증한 실행 모듈을 적용하며, 사용자가 직접 선택한 뒤에는 늦은 응답이 선택을 바꾸지 않는다.
 - [동시 조회 비용](../experiments/WORKSPACE-VALIDATION-CAPACITY.md)은 두 전략의 입력 교체·손상·복구 결과를 비교한다. [네 신호의 사전 검사](../experiments/MULTI-SIGNAL-PREFLIGHT.md)는 사람이 독립적으로 작성한 기대값의 유무와 합성 시험 결과를 구분한다.
+- [보관 요청 관계 대조](../../jjamtong/platform/evidence/README.md#보관-요청-관계-대조)는 별도로 읽기 승인을 받은 한 빌드의 정적 후보와 단일 요청에서 관측한 부모·자식 관계를 구분한다. [#367](https://github.com/DDINGJOO/JJAM-TONG/issues/367)에서 두 근거가 같은 메서드 쌍을 가리키는 조건과 대조를 거절하는 경우를 다룬다.
