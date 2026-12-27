@@ -74,8 +74,8 @@ class _DeclarationSnapshot(Snapshot):
         self._initialize(dict(data, endpoints=visible), "current")
 
     @staticmethod
-    def route_key(route):
-        return Snapshot.route_key(route) + (route["handlerId"],)
+    def route_key(r):
+        return Snapshot.route_key(r) + (r["handlerId"],)
 
 
 class DeclarationWorkspace(SourceWorkspace):

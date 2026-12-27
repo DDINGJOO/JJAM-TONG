@@ -61,6 +61,7 @@ def serve(registry, cert, key, approval, analysis):
         command, cwd=ROOT, stdout=subprocess.PIPE, stderr=errors,
     ) as process:
         try:
+            assert process.stdout is not None
             ready, _, _ = select.select([process.stdout], [], [], 8)
             origin = os.read(process.stdout.fileno(), 512).decode().strip() if ready else ""
             if not re.fullmatch(r"https://127\.0\.0\.1:[0-9]{1,5}", origin):

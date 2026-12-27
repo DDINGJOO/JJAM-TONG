@@ -40,6 +40,4 @@ Playground 검증 브랜치에서 실제 GitHub Actions가 생성한 두 커밋�
 
 소스 관리자는 선택한 커밋에서 허용된 Maven 설정 파일만 내보낸다. 도입 운영자는 체크아웃 없이 별도로 승인된 Git TAR에서 첫 서비스의 Maven 등록 후보와 커밋 근거를 확인할 수 있다. 로컬 명령의 입력과 부분 결과 판정, 독립 QA 재현 절차는 [Maven 모듈 발견 계약](../contracts/LOCAL-MAVEN-DISCOVERY.md)에 있다.
 
-도입 운영자는 체크아웃 없이 승인된 Git TAR에서 첫 서비스의 Maven 등록 후보와 커밋 근거를 확인할 수 있다. 로컬 명령의 입력과 부분 결과 판정, 독립 QA 재현 절차는 [Maven 모듈 발견 계약](../contracts/LOCAL-MAVEN-DISCOVERY.md)에 있다.
-
 Java 앱 개발자는 [기동 시 빌드 확인](../contracts/LOCAL-JAVA-STARTUP-BUILD.md)에서 승인 명세와 실행 파일을 대조하고 계측 코드에 빌드 식별 정보를 전달하는 방법을 확인할 수 있다.

@@ -24,6 +24,8 @@ def sha(raw):
 
 
 class CatalogOpen(unittest.TestCase):
+    body: dict
+
     @classmethod
     def setUpClass(cls):
         home = java_home()

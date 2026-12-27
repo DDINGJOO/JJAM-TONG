@@ -416,7 +416,8 @@ def _read(path, approval, start, end, max_depth, max_paths, page, nofollow):
         if any(key is None or isinstance(key, (tuple, list)) and (len(key) < 4 or "" in key or None in key)
                for key in (start, end)):
             return _outcome("UNKNOWN", "ENDPOINT_MISSING")
-        if not all(isinstance(key, (tuple, list)) and len(key) == 4 for key in (start, end)):
+        if (not isinstance(start, (tuple, list)) or not isinstance(end, (tuple, list))
+                or len(start) != 4 or len(end) != 4):
             return _outcome("UNSUPPORTED", "INVALID_METHOD_IDENTITY")
         start_key, end_key = _key(start), _key(end)
         if start_key is None or end_key is None:
