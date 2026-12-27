@@ -1,11 +1,12 @@
 package io.jjamtong.evidence;
 
+import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
-/** Compares metadata only. Does not discover analyses, validate schemas, or observe execution. */
+/** Links explicit identities. Startup verification is opt-in and does not observe requests. */
 public final class EvidenceLinker {
     private EvidenceLinker() {}
 
@@ -20,6 +21,13 @@ public final class EvidenceLinker {
             Objects.requireNonNull(analysis, "analysis");
             Objects.requireNonNull(runtime, "runtime");
         }
+    }
+
+    /** Verify an owner-frozen application JAR before forwarding a runtime identity. */
+    public static RuntimeBuildEvidence startup(Class<?> entry, Path approvedJar,
+                                               Optional<BuildIdentity> manifest,
+                                               boolean readAllowed, long maxBytes) {
+        return RuntimeBuildEvidence.verify(entry, approvedJar, manifest, readAllowed, maxBytes);
     }
 
     public static Result compare(Optional<AnalysisIdentity> analysis, Optional<BuildIdentity> runtime) {

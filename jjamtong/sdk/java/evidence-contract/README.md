@@ -19,6 +19,7 @@ python3 jjamtong/sdk/java/evidence-contract/build.py --java-home "$JDK_HOME"
 | `BuildIdentity` | 저장소·revision·빌드·모듈·최종 산출물 SHA-256 식별 정보를 보관 |
 | `AnalysisIdentity` | 대상 빌드와 분석 실행·분석기 이름/버전·스키마 버전·설정/인덱스 해시를 보관 |
 | `EvidenceLinker.compare` | 호출자가 명시적으로 선택한 분석과 실행 측 빌드 정보의 일치 여부를 비교 |
+| `EvidenceLinker.startup` | 명시적으로 허용한 앱 JAR과 진입 클래스의 코드 출처를 대조하고 승인 지문이 일치할 때 실행 빌드 정보를 반환 |
 | `ArtifactDigests.sha256` | 완성된 파일의 SHA-256 해시를 계산 |
 
 SHA-256은 파일 내용에서 계산하는 해시다. 해시만으로 저장소 출처나 실제 실행 사실을 인증하지 않는다. revision 등 문자열은 공백만 있는 값을 거부하며, 해시의 대소문자를 제외하면 입력을 그대로 비교한다. GitHub·CI 제품별 식별자를 필수 형식으로 요구하지 않는다.
@@ -51,6 +52,6 @@ var result = EvidenceLinker.compare(Optional.empty(), Optional.of(build));
 
 JDK 17·21에서 각각 23개 계약 검증을 통과했다. JDK 17로 만든 JAR을 별도 소비자 코드에서 JDK 21로 컴파일·실행한 검증도 통과했다. [실행 기록](../../../../docs/experiments/library-contract-results.json)과 [ADR 0002](../../../../docs/decisions/0002-experimental-build-identity.md)에 조건을 남긴다. 이는 기존 47개 Draft BDD의 실행 완료를 뜻하지 않는다.
 
-최종 앱 JAR을 만든 뒤 외부 파일에 식별 정보를 남기는 방식을 적용한다. 이 외부 파일을 sidecar manifest라 부른다. 앱 내부에 최종 앱 JAR 전체의 해시를 넣으면 파일 자체가 바뀌므로, 전체 해시를 그 파일 안에 다시 넣지 않는다. 앱 시작 시 실제 파일과 sidecar의 해시를 대조하는 것은 대상 프로젝트의 연동 책임이다. 해시를 계산하는 동안 파일이 바뀌지 않아야 한다.
+최종 앱 JAR을 만든 뒤 외부 파일에 식별 정보를 남기는 방식을 적용한다. 이 외부 파일을 sidecar manifest라 부른다. 앱 내부에 최종 앱 JAR 전체의 해시를 넣으면 파일 자체가 바뀌므로, 전체 해시를 그 파일 안에 다시 넣지 않는다. 앱 소유자는 [기동 시 빌드 확인](../../../../docs/contracts/LOCAL-JAVA-STARTUP-BUILD.md)을 호출하고 승인 명세와 현재 읽기 결정을 제공한다. 해시를 계산하는 동안 파일이 바뀌지 않아야 한다.
 
 별도 MSA 대상에 JAR을 적용한 [로컬 검증 결과](../../../../docs/experiments/LOCAL-MSA-TARGET.md)를 남겼다. 후속 [자동 메서드 분석·OTel 실행 연결](../../../../docs/experiments/METHOD-OBSERVABILITY-RESULTS.md)은 별도 도구에서 비교하며 [T25 #44](https://github.com/DDINGJOO/JJAM-TONG/issues/44)로 관리한다. 이 계약 JAR 자체에는 분석기·계측 agent를 포함하지 않는다.
