@@ -40,6 +40,16 @@ final class JavaParserAnalysis {
         return run(config, List.of());
     }
     static Map<String, Object> run(Config config, List<Path> dependencies) throws Exception {
+        if (!Files.isRegularFile(config.artifact())) throw new IllegalArgumentException("missing JavaParser JAR input");
+        return analyzeSources(config, dependencies);
+    }
+
+    static Map<String, Object> runSourceOnly(Config config) throws Exception {
+        return analyzeSources(config, List.of());
+    }
+
+    private static Map<String, Object> analyzeSources(Config config, List<Path> dependencies) throws Exception {
+        var scope = Main.PackageScope.from(config);
         Path sourceRoot = config.sourceRoot().toAbsolutePath().normalize();
         var parserConfig = new ParserConfiguration().setLanguageLevel(config.boot() ? ParserConfiguration.LanguageLevel.JAVA_21 : ParserConfiguration.LanguageLevel.JAVA_17);
         // Direct parsing keeps token-backed source positions. Cached lookup units
@@ -60,7 +70,7 @@ final class JavaParserAnalysis {
                 var parse = parser.parse(source);
                 if (!parse.isSuccessful() || parse.getResult().isEmpty()) throw new IllegalArgumentException("JavaParser source parse failed: " + sourceRoot.relativize(source));
                 var unit = parse.getResult().orElseThrow();
-                String relative = sourceRoot.relativize(source).toString().replace('\\', '/');
+                String relative = Model.sourceName(sourceRoot, source);
                 Map<Node, Map<String, Object>> owners = new IdentityHashMap<>();
                 for (CallableDeclaration<?> declaration : unit.findAll(CallableDeclaration.class)) {
                     try {
@@ -72,8 +82,9 @@ final class JavaParserAnalysis {
                             key = key(config, constructor.resolve()); body = true;
                         } else continue;
                         String className = (String) key.get("class");
-                        if (!config.included(className)) {
-                            excluded.add(Model.obj("method", key, "reason", config.excluded(className) ? "excluded-package" : "outside-include-package"));
+                        String exclusion = scope.exclusion(className);
+                        if (exclusion != null) {
+                            excluded.add(Model.obj("method", key, "reason", exclusion));
                             continue;
                         }
                         owners.put(declaration, key);
@@ -94,7 +105,7 @@ final class JavaParserAnalysis {
                         var target = key(config, resolved);
                         String targetClass = (String) target.get("class");
                         if (reflection(targetClass, (String) target.get("name"))) unresolved.add(Model.obj("caller", caller, "reason", "reflection-target-not-inferred", "line", line(call), "source", relative));
-                        recordCall(config, calls, excluded, Model.obj("caller", caller, "target", target,
+                        recordCall(scope, calls, excluded, Model.obj("caller", caller, "target", target,
                                 "source", relative, "line", line(call)), targetClass, "declared-call", resolved, sourceFiles);
                     } catch (RuntimeException failure) {
                         unresolved.add(Model.obj("caller", caller, "reason", "call-resolution-failed", "failureType", failure.getClass().getSimpleName(), "source", relative, "line", line(call)));
@@ -114,7 +125,7 @@ final class JavaParserAnalysis {
                     try {
                         var resolved = creation.resolve();
                         var target = key(config, resolved);
-                        recordCall(config, calls, excluded, Model.obj("caller", caller, "target", target,
+                        recordCall(scope, calls, excluded, Model.obj("caller", caller, "target", target,
                                 "source", relative, "line", line(creation)), (String) target.get("class"),
                                 "declared-constructor-call", resolved, sourceFiles);
                     } catch (RuntimeException failure) {
@@ -127,12 +138,12 @@ final class JavaParserAnalysis {
         return Model.obj("version", "3.28.2", "kind", "declaration-resolution", "languageLevel", config.boot() ? "JAVA_21" : "JAVA_17", "methods", Model.sorted(methods), "calls", Model.sorted(calls), "unresolved", Model.sorted(unresolved), "excluded", Model.sorted(excluded));
     }
 
-    private static void recordCall(Config config, List<Map<String, Object>> calls, List<Map<String, Object>> excluded,
+    private static void recordCall(Main.PackageScope scope, List<Map<String, Object>> calls, List<Map<String, Object>> excluded,
                                    Map<String, Object> site, String targetClass, String kind,
                                    ResolvedMethodLikeDeclaration resolved, Set<Path> sourceFiles) {
-        String reason;
-        if (!config.included(targetClass)) {
-            reason = config.excluded(targetClass) ? "excluded-package-call" : "outside-include-package-call";
+        String reason = scope.exclusion(targetClass);
+        if (reason != null) {
+            reason += "-call";
         } else if (!fromSelectedSource(resolved.declaringType(), sourceFiles) && !fromSelectedSource(resolved, sourceFiles)) {
             reason = "non-application-call";
         } else {

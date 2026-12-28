@@ -29,7 +29,13 @@ else:
     DATABASE_ERRORS = (psycopg.Error,)
 
 STATIC = Path(__file__).with_name("static")
-ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
+TRACE_GRAPH_ASSETS = {
+    "/trace-call-graph": ("trace-call-graph.html", "text/html; charset=utf-8"),
+    "/trace-call-graph.js": ("trace-call-graph.js", "text/javascript; charset=utf-8"),
+    "/trace-call-graph.css": ("trace-call-graph.css", "text/css; charset=utf-8"),
+    "/graph-view.js": ("graph-view.js", "text/javascript; charset=utf-8"),
+}
+ASSETS = {**TRACE_GRAPH_ASSETS, "/": ("index.html", "text/html; charset=utf-8"),
           "/demo": ("demo.html", "text/html; charset=utf-8"),
           "/prototype.css": ("prototype.css", "text/css; charset=utf-8"),
           "/prototype.js": ("prototype.js", "text/javascript; charset=utf-8"),

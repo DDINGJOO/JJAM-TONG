@@ -48,6 +48,12 @@ class _ArchiveMismatch(Exception):
 
 
 @dataclass(frozen=True)
+class _ExportScope:
+    revision: str
+    allowed: frozenset[str]
+
+
+@dataclass(frozen=True)
 class _Approval:
     tenant: str
     source_ref: str
@@ -208,7 +214,7 @@ def _check_entry_header(member: tarfile.TarInfo) -> None:
 
 
 def _checked_entry_path(
-    member: tarfile.TarInfo, approval: _Approval, *,
+    member: tarfile.TarInfo, approval: Union[_Approval, _ExportScope], *,
     extended_path: str | None = None, seen: Container[str] = (),
 ) -> str:
     name = extended_path if extended_path is not None else member.name
@@ -224,7 +230,7 @@ def _checked_entry_path(
 
 
 def _scan_archive(
-    raw: bytes, approval: _Approval,
+    raw: bytes, approval: Union[_Approval, _ExportScope],
 ) -> tuple[str | None, dict[str, tuple[int, int]], set[str], list[str]]:
     """Verify archive metadata and collect approved POM offsets and directory paths."""
     offset = 0

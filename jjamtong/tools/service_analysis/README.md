@@ -266,3 +266,19 @@ node --check jjamtong/tools/evidence_web/static/prototype.js
 `catalog.py`는 고정한 JSON 바이트·스냅샷 ID·SHA-256·테넌트 범위에서 명시 서비스/저장소 ID 관계만 읽는다. 스냅샷·내부 매핑은 불변이고 반환 결과는 분리된 복사본이다. `catalog_cli.py`는 같은 reader의 JSON·사람용 출력을 제공한다. [입력·출처·상태·예산·실행 예제](../../../docs/contracts/SERVICE-REPOSITORY-CATALOG.md)와 [합성 입력](../../../specs/examples/service-repository-catalog-v1.json)을 참고한다.
 
 이 기능은 독립된 로컬 reader이며 현재 `/service-analysis` 화면의 데이터 경로를 바꾸지 않는다. 전체 서비스 목록·변경·빌드 이력 API/화면과 조직 인가·자동 온보딩은 후속 구현이다.
+
+### 승인한 서비스의 Java 선언 열기
+
+[#372](https://github.com/DDINGJOO/JJAM-TONG/issues/372)에서는 서비스 식별자로 카탈로그와 수집 결과를 대조해 Java 선언을 조회한다. 조회할 때마다 신뢰하는 호출자가 현재 읽기 승인을 JSON으로 표준 입력에 전달한다.
+
+```sh
+python3 -B -m jjamtong.tools.service_analysis.catalog_open \
+  --catalog "$CATALOG" --source "$SOURCE" --service-id "$SERVICE_ID" \
+  --limit 100 < "$APPROVAL"
+```
+
+승인값은 조회할 파일이나 작업 디렉터리에서 추출하지 않는다. 별도로 승인한 발행 기록에서 두 파일의 SHA-256 지문(`catalogSha256`, `sourceSha256`)과 `snapshotId`, `tenantId`, `serviceId`, `linkId`, `sourceRef`, `repositoryFingerprintSha256`, `revision`, `module`, `sourceRoots`를 확인한다. `revisionManifestSha256`은 승인한 Git 커밋에서 발행본에 포함된 모든 모듈의 모든 소스 루트에 있는 Java 파일을 대상으로 계산한다. 반면 `sourceRoots`에는 조회할 모듈의 소스 루트만 넣는다. 저장소 기준 상대 경로와 크기, 파일 내용의 지문을 경로순으로 정렬해 `collect.SourceManifest.fingerprint()`를 적용한다.
+
+필수 목록 `privatePathSha256`에는 커밋에 포함된 파일과 그 밖의 보호 대상 경로의 지문을 빠짐없이 넣는다. 맨 앞의 슬래시를 뺀 POSIX 경로를 유니코드 NFKC 방식으로 정규화하고 `casefold()`를 적용한 뒤 UTF-8 바이트의 SHA-256 지문을 계산한다. 목록이 비면 조회가 거부된다. 호출자가 목록의 완전성을 책임진다.
+
+공개를 허용한 API 경로는 원문 그대로 UTF-8로 인코딩해 SHA-256 지문을 `displayRouteSha256`에 넣는다. 표시 승인이 없는 경로나 보호 대상과 충돌하는 경로는 숨기고 결과를 `PARTIAL`로 표시한다. 두 목록을 포함한 승인 입력은 최대 65,536바이트다.

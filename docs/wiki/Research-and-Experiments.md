@@ -287,3 +287,17 @@ record별 출처·시각을 공개 조회로 연결하는 #173과 전체 이력 
 - [여러 서비스의 요청 추적](../contracts/RUNTIME-FEDERATION.md#로컬-계정별-조회-범위)은 허용된 서비스의 정확한 빌드만 조회한다. 부모 스팬과 별도 연결을 구분하고 권한 밖의 실행은 추정하지 않는다.
 - [화면과 조회 서버의 계약](../../jjamtong/tools/service_analysis/README.md)은 호환성 오류와 미설정을 구분한다. 첫 업무 API 선택에만 검증한 실행 모듈을 적용하며, 사용자가 직접 선택한 뒤에는 늦은 응답이 선택을 바꾸지 않는다.
 - [동시 조회 비용](../experiments/WORKSPACE-VALIDATION-CAPACITY.md)은 두 전략의 입력 교체·손상·복구 결과를 비교한다. [네 신호의 사전 검사](../experiments/MULTI-SIGNAL-PREFLIGHT.md)는 사람이 독립적으로 작성한 기대값의 유무와 합성 시험 결과를 구분한다.
+
+## 승인한 발행본 조회
+
+- [서비스의 Java 선언 열기](../../jjamtong/tools/service_analysis/README.md#승인한-서비스의-java-선언-열기)는 서비스 식별자와 승인한 리비전을 대조한다. 화면에 공개할 경로와 보호할 경로는 별도로 확인한다.
+- [보관 요청 관계 대조](../../jjamtong/platform/evidence/README.md#보관-요청-관계-대조)는 별도로 읽기 승인을 받은 한 빌드의 정적 후보와 단일 요청에서 관측한 부모·자식 관계를 구분한다. [#367](https://github.com/DDINGJOO/JJAM-TONG/issues/367)에서 두 근거가 같은 메서드 쌍을 가리키는 조건과 대조를 거절하는 경우를 다룬다.
+- [정적 경로에서 호출문 찾기](../../jjamtong/tools/analysis_reuse/README.md#정적-경로에서-호출문-찾기)는 승인된 발행본의 JavaParser 호출 위치를 확인하고 WALA에만 있는 후보는 위치 미확인으로 남긴다.
+
+### 메서드로 돌아오는 정적 호출 경로
+
+[#375](https://github.com/DDINGJOO/JJAM-TONG/issues/375)의 `python3 -m jjamtong.tools.project_analysis call-cycles`는 읽기를 허용한 로컬 일반 파일 하나를 `--index`로 받는다. 파일을 고정한 뒤 별도로 승인한 JSON 객체를 `--approval`로 전달한다. 객체에는 파일 바이트의 SHA-256 지문인 `fileSha256`, 빌드 식별 정보 전체인 `buildIdentity`, `analysisRunId`, `configSha256`, `indexSha256`을 넣는다. 조회할 파일에서 승인값을 다시 만들면 다른 빌드로 바뀌었는지 확인할 수 없다.
+
+`--method` 뒤에는 모듈, 클래스, 메서드 이름과 자바 가상 머신의 메서드 서명(예를 들어 `'(I)V'`)을 차례로 적는다. 결과의 메서드 목록은 첫 항목에서 출발해 마지막 항목에서 같은 서명으로 돌아온다. JavaParser의 선언 관계와 WALA의 정적 호출 후보는 따로 읽는다. 실행 관측은 수집하지 않는다.
+
+자바 분석기 0.2.4가 생성한 버전 1 색인을 대상으로 한다. 파일은 10 MiB, 목록은 각각 5만 건까지 처리한다. 분석기마다 최대 12단계, 간선 방문 1만 회, 순환 20개와 순환 목록의 직렬화 분량 약 128 KiB로 제한한다. 미해결 호출이나 한도에 따른 부분 결과에서 빈 목록은 순환이 없다는 뜻이 아니다. [두 소스 배치의 재현 절차](../../experiments/static_call_cycles/prepare.py)는 JDK 21과 지문을 확인한 의존 파일을 사용한다.

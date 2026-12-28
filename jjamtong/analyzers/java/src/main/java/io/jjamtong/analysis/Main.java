@@ -6,9 +6,17 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 
 public final class Main {
+    private static final int PACKAGE_NAME_LIMIT = 256;
+    private static final int PACKAGE_RULE_LIMIT = 256;
+    // Java identifier characters without ignorable characters, as in the index consumers.
+    private static final Pattern PACKAGE_COMPONENT =
+            Pattern.compile("[\\p{L}\\p{Nl}\\p{Sc}\\p{Pc}][\\p{L}\\p{Nl}\\p{Sc}\\p{Pc}\\p{Mn}\\p{Mc}\\p{Nd}]*");
+
     private Main() { }
     public static void main(String[] args) {
         try { analyze(parse(args)); }
@@ -57,9 +65,14 @@ public final class Main {
                 default -> args[i];
             };
             String value = args[i + 1];
-            if (option.equals("--include-package") || option.equals("--exclude-package")) value = value.replaceAll("\\.$", "");
-            if (option.equals("--exclude-package")) excluded.add(value);
-            else if (!List.of("--source-root", "--artifact", "--module", "--metadata", "--output", "--include-package", "--entrypoint", "--artifact-format", "--entrypoint-policy").contains(option)) throw new IllegalArgumentException("unknown option: " + option);
+            if (option.equals("--include-package") || option.equals("--exclude-package")) {
+                if (value.endsWith(".")) value = value.substring(0, value.length() - 1);
+                requirePackageName(value);
+            }
+            if (option.equals("--exclude-package")) {
+                if (excluded.size() == PACKAGE_RULE_LIMIT) throw new IllegalArgumentException("too many excluded packages");
+                excluded.add(value);
+            } else if (!List.of("--source-root", "--artifact", "--module", "--metadata", "--output", "--include-package", "--entrypoint", "--artifact-format", "--entrypoint-policy").contains(option)) throw new IllegalArgumentException("unknown option: " + option);
             else if (values.put(option, value) != null) throw new IllegalArgumentException("duplicate option: " + option);
         }
         if (excluded.isEmpty()) excluded.add("fixture.board.excluded");
@@ -74,5 +87,34 @@ public final class Main {
         String value = args.get(name);
         if (value == null || value.isBlank()) throw new IllegalArgumentException("required argument " + name);
         return value;
+    }
+
+    private static void requirePackageName(String value) {
+        if (value == null || value.length() > 2 * PACKAGE_NAME_LIMIT
+                || value.codePointCount(0, value.length()) > PACKAGE_NAME_LIMIT) {
+            throw new IllegalArgumentException("invalid package scope");
+        }
+        for (String component : value.split("\\.", -1)) {
+            if (!PACKAGE_COMPONENT.matcher(component).matches()) throw new IllegalArgumentException("invalid package scope");
+        }
+    }
+
+    record PackageScope(String include, Set<String> excluded) {
+        static PackageScope from(Config config) {
+            requirePackageName(config.includePackage());
+            if (config.excludedPackages().size() > PACKAGE_RULE_LIMIT) throw new IllegalArgumentException("too many excluded packages");
+            config.excludedPackages().forEach(Main::requirePackageName);
+            return new PackageScope(config.includePackage(), Set.copyOf(config.excludedPackages()));
+        }
+
+        String exclusion(String className) {
+            for (String prefix = className; !excluded.isEmpty();) {
+                if (excluded.contains(prefix)) return "excluded-package";
+                int separator = prefix.lastIndexOf('.');
+                if (separator < 0) break;
+                prefix = prefix.substring(0, separator);
+            }
+            return className.equals(include) || className.startsWith(include + ".") ? null : "outside-include-package";
+        }
     }
 }

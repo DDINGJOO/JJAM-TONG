@@ -44,11 +44,15 @@ def _load(path, tenant):
     # Never follow a replacement link or wait on a named pipe.
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as stream:
-        info = os.fstat(fd)
-        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.geteuid()
-                or stat.S_IMODE(info.st_mode) != 0o600):
-            raise ValueError("Expected a private registry file (0600)")
-        raw = stream.read(_MAX_FILE + 1)
+        return _read_registry(stream, tenant)
+
+
+def _read_registry(stream, tenant):
+    info = os.fstat(stream.fileno())
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o600):
+        raise ValueError("Expected a private registry file (0600)")
+    raw = stream.read(_MAX_FILE + 1)
     if len(raw) > _MAX_FILE:
         raise ValueError("User registry too large")
     try:
@@ -81,7 +85,10 @@ class Accounts:
     def __init__(self, path, tenant):
         self.path = _registry_path(path)
         self.tenant = identifier(tenant)
-        _load(self.path, self.tenant)
+        self._snapshot()
+
+    def _snapshot(self):
+        return _load(_registry_path(self.path), self.tenant)
 
     def authenticate(self, authorization_header):
         if not isinstance(authorization_header, str) or len(authorization_header) > 2048:
@@ -94,7 +101,7 @@ class Accounts:
             name, separator, password = credentials.partition(":")
             if not separator or not _NAME.fullmatch(name):
                 return None
-            row = _load(_registry_path(self.path), self.tenant).get(name)
+            row = self._snapshot().get(name)
             # Use the same derivation for a validly formed unknown or disabled name.
             salt = bytes.fromhex(row["salt"]) if row else bytes(16)
             expected = bytes.fromhex(row["verifier"]) if row else bytes(32)

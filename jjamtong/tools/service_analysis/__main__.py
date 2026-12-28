@@ -2,7 +2,7 @@
 import argparse
 import os
 from pathlib import Path
-from jjamtong.tools.evidence_web.server import ASSETS, WorkspaceServer
+from jjamtong.tools.evidence_web.server import ASSETS, TRACE_GRAPH_ASSETS, WorkspaceServer
 from .workspace import SourceWorkspace
 from .evidence_inputs import EvidenceInputsWorkspace
 from .live import LiveSourceWorkspace
@@ -52,7 +52,7 @@ def main():
               if k in ("/demo", "/demo-entry.js", "/prototype.js", "/prototype.css", "/app.css")}
     assets.update({"/": ("service.html", "text/html; charset=utf-8"),
                    "/service-analysis": ("service.html", "text/html; charset=utf-8"),
-                   "/graph-view.js": ("graph-view.js", "text/javascript; charset=utf-8"),
+                   **TRACE_GRAPH_ASSETS,
                    "/service.js": ("service.js", "text/javascript; charset=utf-8"),
                    "/service-presentation.js": ("service-presentation.js", "text/javascript; charset=utf-8"),
                    "/federation-view.js": ("federation-view.js", "text/javascript; charset=utf-8"),
