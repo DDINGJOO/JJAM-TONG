@@ -82,6 +82,67 @@ python3 -m jjamtong.tools.service_analysis.collect \
 
 런타임 Trace를 조회할 때 서버는 소스·빌드 산출물·불변 분석 색인의 일치 여부를 먼저 확인한다. 연결된 API의 Trace 목록도 **핸들러 실행 후보**다. 이 절에서 재조회한 이전 저장 기록에는 HTTP 경로가 없으므로 해당 URL의 직접 관측으로 표현하지 않는다. 오버로드가 구분되지 않으면 후보를 유지하며, 빈 목록은 미실행의 증거가 아니다. 저장한 부분 수집 상태와 수집 신선도를 함께 읽어야 한다. 설정이 없거나 빌드가 다르면 연결하지 않는다. 이 기능은 지속 수집이나 모든 관측 신호의 저장소 채택을 뜻하지 않는다.
 
+## 보관 Trace의 직계 하위 구간 시간 조회
+
+한 요청의 실행 기록인 Trace에서 조사할 구간을 고른다. 자료 제공자가 승인한 [`method_evidence query` 결과](../method_evidence/README.md#색인-생성과-정확한-이력-조회) 한 건을 표준 입력으로 전달한다. `APPROVAL_JSON`에는 승인 JSON 객체 자체를, `SPAN_ID`에는 조사할 구간의 ID를 지정한다.
+
+```sh
+python3 -m jjamtong.tools.service_analysis.child_span_coverage \
+  --approval "$APPROVAL_JSON" --span-id "$SPAN_ID" < "$TRACE_JSON"
+```
+
+| 승인 필드 | 자료 제공자가 별도로 확인할 값 |
+| --- | --- |
+| `read` | 읽기 승인 여부. JSON 불리언 `true`로 승인한다. |
+| `traceSha256` | 표준 입력에 전달할 원본 바이트의 SHA-256 지문. 공백과 마지막 개행도 포함한다. |
+| `analysisRunId`, `indexSha256`, `analysisConfigSha256` | 분석 실행 ID와 색인 및 분석 설정 지문 |
+| `buildIdentity` | `repository`, `revision`, `build`, `module`, `artifactSha256` 다섯 필드 |
+| `telemetryConfigSha256` | 각 구간의 `resource.configSha256`과 대조할 계측 설정 지문 |
+| `traceId`, `spanId` | 승인한 Trace와 조사할 구간의 ID. `spanId`는 `--span-id`와 일치해야 한다. |
+
+보고서와 별도로 전달받은 승인값으로 바이트 지문과 조회 범위를 확인한다. 이 로컬 대조에서 읽기 권한의 근거는 자료 제공자의 승인이다. 승인 JSON은 최대 64 KiB, 표준 입력은 최대 10 MiB다. 구간·부모 관계·제외 기록은 각각 100개까지 확인한다. 표준 입력의 끝을 확인한 뒤 전체 바이트의 지문을 비교한다. 논블로킹 파이프에서 입력의 끝을 확인하기 전에 읽기가 대기 상태에 이르면 `TRACE_READ_FAILED`를 반환한다.
+
+바이트 지문과 조회 범위가 일치하면, 각 구간에 기록된 부모 ID를 보고서의 부모 관계와 대조한다. 선택 구간 안에서 시작하고 끝나는 직계 하위 구간만 집계한다. 출력 JSON의 `children`에서 집계에 사용한 구간의 ID와 경과 시간을 확인한다. 최상위 `elapsed_ns`는 선택 구간의 경과 시간이다. `observed_ns`는 하위 구간이 하나 이상 관측된 시간, `overlap_ns`는 둘 이상 겹친 시간, `unobserved_ns`는 관측한 구간이 덮지 않은 시간이다. 단위는 나노초다. CPU 사용 시간과 지연 원인은 별도 근거로 판단한다. `source`는 조회 출처, 승인 범위, 원본 상태를 담는다.
+
+| 상태 | 판정 |
+| --- | --- |
+| `AVAILABLE` | 확인한 직계 하위 구간으로 시간 합계를 계산했다. |
+| `PARTIAL` | 조회 범위 밖에 있거나 수집되지 않은 부모 구간과 선택 구간을 벗어난 하위 구간 등의 사유를 `reasons`에 표시한다. 채택 목록과 제외 목록에 모두 나타난 하위 구간 ID는 집계에서 제외하고 `DUPLICATE_SPAN_ID`를 표시한다. 입력이 상한을 넘거나 원본이 수집 상한을 보고하면 상태와 사유만 반환한다. |
+| `UNKNOWN` | 승인, 입력, 상세 조회의 범위, 구간의 시각이나 부모 관계를 확인할 수 없다. 상세 조회에 필요한 범위 필드가 빠지면 `TRACE_SCOPE_MISSING_OR_INVALID`와 확인된 상한 사유를 반환한다. 선택한 구간의 ID가 채택 목록과 제외 목록에 모두 있거나 채택 목록에 같은 ID가 반복돼도 이 상태를 반환한다. 표준 입력이 닫혀 있거나 비어 있으면 `TRACE_INPUT_MISSING`을 반환한다. 조회 결과에서 이력 미수집이나 계측 설정 누락을 확인하면 각각 `HISTORY_NOT_COLLECTED`, `MISSING_TELEMETRY_CONFIG`를 표시한다. |
+| `DENIED`, `MISMATCH` | 읽기 거절은 표준 입력에 접근하기 전에 반환한다. 바이트 지문·빌드·설정·조회 범위가 다르면 집계를 거절한다. 보고서의 조회 범위가 승인값과 다르면 `TRACE_SCOPE_MISMATCH`를, 처음 100개 구간에서 승인 범위와 다름을 확인하면 `SPAN_SCOPE_MISMATCH`를 표시한다. 조회 범위가 일치하고 원본의 제외 기록에서 빌드 불일치를 확인하면 `BUILD_IDENTITY_MISMATCH`를 표시한다. 이 세 경우에는 확인된 상한 사유도 함께 반환한다. |
+| `UNSUPPORTED` | Flow 수집 결과 전체, 저장용 Flow 문서, 개별 요약 행은 `FLOW_SUMMARY`를 반환한다. JSON 배열이나 `trace` 또는 `traces` 필드가 있는 객체는 `EXPECTED_SINGLE_TRACE`를 반환한다. 상세 조회 필드가 함께 있어도 같은 판정을 적용한다. |
+
+시각은 0부터 2⁶⁴−1까지의 정수 또는 같은 범위의 최대 20자리 10진수 문자열로 받는다. 승인 범위를 확인한 뒤 검사 범위 안의 모든 구간에서 시작·종료 시각과 확인 가능한 부모 관계를 검증한다. 시각 오류는 `TIMING_MISSING_OR_INVALID`, 부모 관계 오류는 `PARENT_RELATION_MISSING_OR_INVALID`로 표시한다. 오류가 있으면 `UNKNOWN`과 확인된 수집 사유를 함께 반환한다. 시간 합계가 있으면 종료 코드 `0`, 상태와 사유만 반환하면 `2`다. 제한된 응답에는 식별자·건수·입력 본문·경로를 싣지 않는다.
+
+구간·부모 관계·제외 기록 중 하나라도 100개를 넘으면 `TRACE_LIMIT`을 표시하고 시간 집계를 생략한다. 이 세 목록 중 하나가 빠졌거나 배열이 아니면 `UNKNOWN`과 `TRACE_EVIDENCE_MISSING_OR_INVALID`를 반환한다. 이때 `OUTPUT_BYTE_LIMIT`처럼 이미 확인한 상한 사유도 함께 표시한다.
+
+수집 사유 배열이 빠졌거나 알 수 없는 항목을 포함하면 `COLLECTION_REASONS_UNVERIFIED`를 표시한다. 원본이 `PARTIAL`인데 배열이 비어 있어도 같은 사유를 표시한다. 상세 조회의 여러 조건이 겹치면 아래 표에서 먼저 해당하는 판정을 적용한다. 구간과 사유의 나열 순서가 달라도 검사 범위 안에 같은 근거가 있으면 판정은 같다.
+
+| 확인한 조건 | CLI 판정 |
+| --- | --- |
+| 조회 범위 또는 구간의 승인 범위가 다르거나, 원본의 빌드 불일치를 제외 기록으로 확인했다. | `MISMATCH`와 확인된 상한 사유를 반환한다. |
+| 검사 범위의 시각·부모 관계·범위 등 필수 근거가 유효하지 않거나 원본 상태가 구간 기록과 모순된다. | `UNKNOWN`과 확인된 상한 사유를 반환한다. |
+| 필수 검사를 통과했으며 원본이 `PER_TRACE_RECORD_LIMIT` 또는 `OUTPUT_BYTE_LIMIT`을 보고했거나, CLI가 `TRACE_LIMIT`을 확인했다. | `PARTIAL`과 확인된 상한 사유를 반환한다. 수집 사유를 검증할 수 없으면 `COLLECTION_REASONS_UNVERIFIED`도 표시한다. |
+| 확인된 상한이 없고 수집 사유를 검증할 수 없다. | 원본이 `PARTIAL`이고 선택 구간의 근거가 유효하며 부모 관계 또는 제외 기록으로 누락을 확인하면 `PARTIAL`을 반환한다. 그 외에는 `UNKNOWN`을 반환한다. |
+| 확인된 상한이 없고 수집 사유를 검증했다. | 선택 구간의 근거가 유효하면 시간 합계를 반환한다. 선택 구간을 확인할 수 없으면 `UNKNOWN`을 반환한다. |
+
+구간이 정확히 100개여도 수집 사유를 확인했고 원본이 상한에 따른 누락을 보고하지 않았으며 검사 목록이 상한을 넘지 않으면 시간을 집계한다. 예를 들어 부모가 수집되지 않은 구간이 포함된 조회에서 99개와 100개는 해당 사유와 집계 결과를 함께 반환한다. 101개를 생산자 기본값으로 조회하면 `PER_TRACE_RECORD_LIMIT`과 확인된 사유만 반환한다. 원본 바이트의 지문 승인은 자료 제공자가 보관한 기록을 기준으로 한다.
+
+조회 범위가 일치하면 선택할 구간이 없는 경우에도 처음 100개 제외 기록을 확인한다. 이 범위에 구간 ID가 빠지거나 잘못된 제외 기록이 있으면 `UNKNOWN`과 `TRACE_EVIDENCE_MISSING_OR_INVALID`를 반환하고 확인한 상한 사유를 남긴다. 구간 ID가 유효한 제외 기록에 빌드 식별 정보 누락, 빌드 불일치, 계측 설정 불일치가 기록되어 있으면 요약에 빠진 사유도 `reasons`에 표시한다. 해당 기록의 사유가 비어 있거나 이 세 가지로 확인되지 않으면 `REJECTION_REASON_UNVERIFIED`를 표시한다. 이때 확인한 다른 수집 사유는 함께 남긴다.
+
+처음 100개 구간에서 유효한 Trace ID, 빌드 식별 정보, 계측 설정을 각각 승인값과 대조한다. 같은 구간에 다른 범위 필드나 구간 ID가 빠져 있거나 다른 구간을 확인할 수 없어도, 불일치를 확인하면 `MISMATCH`와 확인된 상한 사유를 반환한다. 확인한 불일치가 없고 구간의 Trace·빌드·계측 설정을 확인할 수 없으면 `UNKNOWN`과 `SPAN_SCOPE_MISSING_OR_INVALID`를 반환한다. 구간 ID가 없거나 유효하지 않으면 `SPAN_IDENTITY_MISSING_OR_INVALID`를 표시한다. `UNKNOWN`에는 확인된 수집 사유와 상한 사유를 함께 표시한다.
+
+원본 조회의 `MISMATCH`는 일치하는 구간이 없고 처음 100개 제외 기록 안에서 빌드 불일치를 확인한 경우에 인정한다. 제외 기록이 100개를 넘어 검사 범위 안에서 불일치를 확인할 수 없으면 `PARTIAL`을 반환하고 원본 조회의 수집 사유를 남긴다. 상세 조회가 `MISMATCH`, `UNRESOLVED` 또는 `NO_MATCHING_SPANS`를 보고하면서 일치하는 구간을 포함하면 `UNKNOWN`을 반환한다. 검사 범위 안의 시각이나 부모 관계에 오류가 있으면 해당 사유를 표시하며, 시각과 부모 관계가 유효하면 `TRACE_EVIDENCE_MISSING_OR_INVALID`를 표시한다. 수집 범위 밖의 부모나 상한 도달 등 이미 확인한 수집 사유도 함께 반환한다. 상세 조회에 축약 응답의 `reason` 필드가 섞여 있어도 상세 조회의 범위와 상한을 확인한다.
+
+회귀 시험은 [실제 Boot 보고서](../../../docs/experiments/boot-method-evidence-results.json)의 `trace`를 단일 JSON 객체로 직렬화하고, 별도로 고정한 승인값과 대조한다. 직계 하위 구간 4개의 관측 2,956,793 ns, 중첩 0 ns, 미관측 70,240,665 ns와 원본 `PARTIAL`을 확인한다. 같은 Trace에 보고서의 다른 실제 빌드를 승인값으로 지정하면 집계를 거절한다. [#366](https://github.com/DDINGJOO/JJAM-TONG/issues/366)
+
+일부 반례는 합성 기록을 `method_evidence query`로 조회한 뒤 실제 명령줄에 전달한다. 손자 구간의 종료 시각 누락과 구간의 계측 설정 누락·불일치를 확인한다. 상한 사유를 지운 바이트는 원본 승인 지문과 대조하며, 수집 사유가 비어 있거나 `null`인 조회와 빈 결과의 제외 기록에서 구간 ID가 빠진 경우도 확인한다. 회귀 시험에는 Python 3.9 이상과 체크아웃 밖에 있는 쓰기 가능한 `TMPDIR`이 필요하다. 시험 파일은 그 경로의 임시 디렉터리에 만들고 종료 시 삭제한다.
+
+```sh
+TMPDIR=/path/to/writable/temp-outside-checkout \
+  python3 -B -m unittest discover -s tests -p 'test_archived_span_timing.py' -v
+```
+
 ## API 표시 범위와 수집 상태
 
 `--api-presentation /path/to/api-presentation.json`으로 운영자가 선언한 API 역할을 표시한다.

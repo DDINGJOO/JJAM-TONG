@@ -40,6 +40,10 @@
 
 요구사항과 로컬 비교 실험이 있으며 운영용 메서드 분석기·계측·통합 조회 제품은 아직 없다. Python/SQLite 실험은 제품 기술 채택이 아니다. 블로그 작성·발행은 이 프로젝트의 목표에 포함하지 않는다. 실제 구현·미검증의 구분은 [실험 페이지](Research-and-Experiments.md)에서 확인한다.
 
+보관 Trace의 시간을 조회하려면 조사할 구간을 고르고, 자료 제공자가 승인한 상세 조회 결과 한 건을 명령줄 도구의 표준 입력으로 전달한다. 도구는 별도로 받은 바이트 지문과 조회 범위를 대조한다. 선택한 구간의 경과 시간, 직계 하위 구간이 덮는 시간, 겹치는 시간, 미관측 시간과 수집 사유를 터미널에서 확인할 수 있다. CPU 사용 시간과 지연 원인은 별도 근거로 판단한다. [구현 #366](https://github.com/DDINGJOO/JJAM-TONG/issues/366) · [시간 집계 #348](https://github.com/DDINGJOO/JJAM-TONG/issues/348) · [근거 조회 #13](https://github.com/DDINGJOO/JJAM-TONG/issues/13) · [지연 조사 #17](https://github.com/DDINGJOO/JJAM-TONG/issues/17)
+
+집계에는 구간별 시각과 부모 관계가 담긴 단일 Trace 상세 결과가 필요하다. 여러 Trace를 담은 보고서나 Flow 요약이 있으면 해당 Trace의 상세 결과를 준비해야 한다. 입력이 허용량을 초과하거나 원본 조회가 상한에 따른 누락을 보고하면 터미널에 상태와 사유만 표시한다. 집계에 필요한 근거를 확인할 수 없을 때도 상태와 사유만 표시한다. 구간이 정확히 100개이고 나머지 검사도 통과하면 시간을 집계한다. 실행 방법과 사유 코드, 판정 순서는 [명령줄 사용 안내](../../jjamtong/tools/service_analysis/README.md#보관-trace의-직계-하위-구간-시간-조회)에서 확인할 수 있다. 실시간 요청 조회와 웹 화면은 별도 작업에서 다룬다. [#339](https://github.com/DDINGJOO/JJAM-TONG/issues/339)
+
 ## 첫 라이브러리 구현
 
 [빌드 식별 계약 라이브러리](../../jjamtong/sdk/java/evidence-contract/README.md)는 외부 의존성 없는 Java JAR로 만들었다. JDK 17·21에서 각 23개 계약 검증을 통과했으며, JDK 17 JAR을 JDK 21 소비자가 사용하는 검증도 통과했다. [ADR 0002](../decisions/0002-experimental-build-identity.md)와 [실행 기록](../experiments/library-contract-results.json)에 범위와 조건을 남긴다. 메타데이터의 일치를 확인하는 공통부이며 자동 메서드 분석·실행 수집 완료를 뜻하지 않는다. 사용자 요청에 따라 실제 Kafka·Redis·PostgreSQL을 쓰는 합성 MSA 대상도 별도 로컬 저장소에 만들었다. [외부 앱 적용·장애 복구 9개 시나리오와 실행 한계](../experiments/LOCAL-MSA-TARGET.md)를 확인할 수 있다.
