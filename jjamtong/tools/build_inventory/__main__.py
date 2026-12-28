@@ -11,6 +11,11 @@ from .inventory import SafeReader, _json_no_duplicates, link_analysis, load_mani
 MAX_JSON = 10 * 1024 * 1024
 
 
+class _PublishParser(argparse.ArgumentParser):
+    def error(self, _message):
+        self.exit(2, "Invalid arguments. Use publish-gradle-service --help.\n")
+
+
 def _read_index(path):
     path = Path(path).absolute()
     with SafeReader(path.parent) as reader:
@@ -30,7 +35,11 @@ def _emit(document, output=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    argv = sys.argv[1:] if argv is None else argv
+    # Invalid arguments may precede the subcommand and still reach the root parser.
+    publisher_requested = "publish-gradle-service" in argv
+    parser_type = _PublishParser if publisher_requested else argparse.ArgumentParser
+    parser = parser_type(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
     find = commands.add_parser("discover", help="Read descriptors without running a build")
     find.add_argument("--root", required=True)
@@ -60,7 +69,19 @@ def main(argv=None):
     link.add_argument("--index-sha256", required=True)
     link.add_argument("--config-sha256", required=True)
     link.add_argument("--output")
+    publish = commands.add_parser("publish-gradle-service", allow_abbrev=False,
+                                  help="Publish one service from a pinned local Gradle approval")
+    publish.add_argument("--root", required=True)
+    publish.add_argument("--approval", required=True)
+    publish.add_argument("--approval-sha256", required=True)
+    publish.add_argument("--output", required=True)
     args = parser.parse_args(argv)
+    if args.command == "publish-gradle-service":
+        from .gradle_catalog import publish_gradle_service
+
+        result = publish_gradle_service(args.root, args.approval, args.approval_sha256, args.output)
+        _emit(result)
+        return 0 if result["status"]["state"] == "AVAILABLE" else 1
     try:
         if args.command == "discover":
             result = discover(args.root, adapter=args.adapter, entry=args.entry)

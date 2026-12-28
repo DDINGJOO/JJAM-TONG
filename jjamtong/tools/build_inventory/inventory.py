@@ -196,30 +196,50 @@ def _validate_manifest(document: Any) -> dict[str, Any]:
     return _json_no_duplicates(canonical_json(manifest))
 
 
+class ReadLimitExceeded(ValueError):
+    """A file or cumulative byte limit prevented a read."""
+
+
 class SafeReader:
     """Descriptor-rooted reader which rejects symlinks and unstable files."""
     def __init__(self, root: os.PathLike[str] | str, *, total_limit: int = _TOTAL_LIMIT,
-                 file_limit: int = _FILE_LIMIT) -> None:
+                 file_limit: int = _FILE_LIMIT, excluded_directory: tuple[int, int] | None = None,
+                 reject_parent_components: bool = False) -> None:
         if type(total_limit) is not int or type(file_limit) is not int or total_limit < 0 or file_limit < 0:
             raise ValueError("invalid read limit")
-        self.root = os.path.abspath(os.fspath(root))
+        root_path = os.fspath(root)
+        if reject_parent_components and ".." in root_path.split(os.sep):
+            raise ValueError("verification root contains a parent component")
+        # Preserve every component for the descriptor walk, including those before '..'.
+        self.root = root_path if os.path.isabs(root_path) else os.path.join(os.getcwd(), root_path)
         self.total_limit, self.file_limit = total_limit, file_limit
+        self._excluded_directory = excluded_directory
         self.checked_files = 0
         self.checked_bytes = 0
         self._root_fd: int | None = None
+
+    @staticmethod
+    def _open_directory(path: str, *, dir_fd: int | None = None) -> int:
+        # Traversal only needs search access. Opening for reading also requires
+        # permission to list the directory, including ancestors of the root.
+        search = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
+        return os.open(path, search | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
 
     def __enter__(self) -> "SafeReader":
         required = ("O_DIRECTORY", "O_NOFOLLOW", "O_NONBLOCK")
         if os.name != "posix" or any(not hasattr(os, flag) for flag in required):
             raise ValueError("secure file verification unsupported")
-        fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+        fd = self._open_directory("/")
         try:
-            for part in self.root.split(os.sep)[1:]:
-                if not part:
-                    continue
-                next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
-                os.close(fd)
-                fd = next_fd
+            for part in self.root.split(os.sep):
+                if part:
+                    next_fd = self._open_directory(part, dir_fd=fd)
+                    os.close(fd)
+                    fd = next_fd
+                if self._excluded_directory is not None:
+                    info = os.fstat(fd)
+                    if (info.st_dev, info.st_ino) == self._excluded_directory:
+                        raise ValueError("verification root crosses an excluded directory")
             self._root_fd = fd
             return self
         except Exception:
@@ -230,6 +250,14 @@ class SafeReader:
         if self._root_fd is not None:
             os.close(self._root_fd)
             self._root_fd = None
+
+    @property
+    def directory_identity(self) -> tuple[int, int]:
+        """Identify the open directory, independent of subsequent path changes."""
+        if self._root_fd is None:
+            raise ValueError("SafeReader is not active")
+        info = os.fstat(self._root_fd)
+        return info.st_dev, info.st_ino
 
     @staticmethod
     def _identity(info: os.stat_result) -> tuple[int, int, int, int, int]:
@@ -243,7 +271,7 @@ class SafeReader:
         fd = os.dup(self._root_fd)
         try:
             for piece in pieces[:-1]:
-                next_fd = os.open(piece, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                next_fd = self._open_directory(piece, dir_fd=fd)
                 os.close(fd)
                 fd = next_fd
             yield fd, pieces[-1]
@@ -276,10 +304,12 @@ class SafeReader:
             raise ValueError("unsafe file path") from exc
         try:
             before = os.fstat(file_fd)
-            if not stat.S_ISREG(before.st_mode) or before.st_size > maximum or before.st_size > self.file_limit:
+            if not stat.S_ISREG(before.st_mode):
                 raise ValueError("unsafe or oversized file")
+            if before.st_size > maximum:
+                raise ReadLimitExceeded("unsafe or oversized file")
             if self.checked_bytes + before.st_size > self.total_limit:
-                raise ValueError("total read limit exceeded")
+                raise ReadLimitExceeded("total read limit exceeded")
             return file_fd, before
         except OSError as exc:
             os.close(file_fd)
