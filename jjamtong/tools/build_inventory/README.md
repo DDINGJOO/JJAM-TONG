@@ -145,6 +145,10 @@ python3 -m jjamtong.tools.service_analysis \
 
 검증 범위는 Java 단일 프로젝트와 한 빌드 안의 멀티모듈 프로젝트다. Composite build는 거부한다. 빌드 산출물·classpath·의존성·조건 평가의 출처와 빌드 실행자 증명은 후속 범위다. 소유자의 GitHub Actions 실행에서 생성한 명세는 [지정 실행 또는 브랜치 수집기](../../collectors/github_evidence_sync/README.md)로 가져올 수 있다.
 
+## 승인한 Gradle 서비스 한 개를 로컬에 등록 (#365)
+
+`python3 -m jjamtong.tools.build_inventory publish-gradle-service`는 프로젝트 밖의 승인 JSON과 승인 파일의 SHA-256 지문을 받는다. 승인된 디렉터리에서 허용 목록의 설명자만 대조한 뒤 서비스와 모듈의 선언된 연결을 카탈로그에 발행한다. 별도 `catalog_cli`에서 고정한 등록본을 조회할 수 있다. 리비전은 승인 선언에서 가져오며 동적 Gradle 설정은 미지원이다. [실행 방법과 입력 계약](../../../docs/contracts/LOCAL-GRADLE-CATALOG.md)
+
 ## Gradle 평가 결과로 첫 서비스 연결 검토 (#368)
 
 도입 운영자는 위 Gradle 작업이 내보낸 JSON과 소유자가 별도로 승인한 연결 선언을 입력한다. 승인 선언에는 내보내기 파일 전체의 SHA-256 지문과 연결할 테넌트·서비스·저장소·리비전·모듈·경로를 고정한다. 호출자가 소유자와 빌드 루트 위치를 확인하고 승인 선언을 전달한다. 검토 명령에서 SHA-256은 승인 선언과 입력 바이트가 서로 대응하는지 확인하는 데 쓰인다. 예시 값은 합성 데이터다.
