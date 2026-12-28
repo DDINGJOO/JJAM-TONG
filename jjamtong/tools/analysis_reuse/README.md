@@ -55,6 +55,45 @@ JavaParser가 호출을 해결해 발행하면 소스 선언 목록에 없는 �
 
 조회는 macOS·Linux에서 차단 없이 열 수 있는 로컬 일반 파일을 대상으로 한다. 파일 하나를 기존 상한인 10 MiB까지 읽고, `-B` 옵션으로 Python 바이트코드 캐시 쓰기를 끈다.
 
+## 두 승인 빌드의 정적 호출 경로 비교
+
+릴리스 조사자는 같은 저장소와 모듈의 `jjamtong.methods.v1` 발행본 두 개를 지정한다. 파일을 읽을 로컬 권한과 소유자가 빌드별로 별도 전달한 [경로 조회 승인 JSON](#승인한-분석본에서-정적-호출-경로-조회)이 필요하다. `--from`과 `--to`의 메서드 식별자 네 항목은 양쪽 빌드에 공통으로 적용한다.
+
+```sh
+python3 -B -m jjamtong.tools.analysis_reuse.call_path_delta \
+  --before-analysis before-methods.json --before-approval "$BEFORE_APPROVAL" \
+  --after-analysis after-methods.json --after-approval "$AFTER_APPROVAL" \
+  --from 'services+test/stock room' example.inventory.Launch start '(Ljava/lang/String;)I' \
+  --to 'services+test/stock room' example.inventory.Stock reserve '(Ljava/lang/String;)I'
+```
+
+모듈명이 `-relay`처럼 하이픈으로 시작하면 위 명령의 끝점 옵션을 다음과 같이 바꾼다. 모듈명은 `=` 뒤에 붙이고, `--from`과 `--to`에는 클래스·메서드·JVM 서술자 세 항목을 전달한다.
+
+```sh
+  --from-module=-relay --from example.inventory.Launch start '(Ljava/lang/String;)I' \
+  --to-module=-relay --to example.inventory.Stock reserve '(Ljava/lang/String;)I'
+```
+
+터미널의 JSON에서 `analyzers.javaparser`와 `analyzers.wala`의 `added`, `removed`, `retained` 및 항목별 `counts`를 확인한다. 비교 기준은 경로에 포함된 메서드의 전체 순서와 각 메서드의 모듈·클래스·이름·JVM 서술자다. 첫 호출 대상이 같아도 더 뒤의 메서드가 달라지면 이전 경로는 `removed`, 이후 경로는 `added`에 표시된다. `retained`에는 양쪽 빌드의 경로와 간선 근거를 각각 담는다. 소스 파일 위치와 두 분석기의 공통 간선 표시가 바뀌어도 메서드 순서가 같으면 유지로 판정한다.
+
+`provenance.before`와 `provenance.after`에서 발행본·빌드 식별자·JAR·클래스 입력·소스 트리·분석 설정의 지문을 확인한다. 각 분석기의 `before.source`와 `after.source`에는 분석기 버전이 표시된다. 실제 실행의 수집 상태는 `observation`에 `NOT_COLLECTED`로 표시한다.
+
+끝점과 빌드별 승인값에는 발행본의 원래 모듈 ID를 사용한다. `services/dispatch (legacy)` 같은 상대 경로형과 `:services:stock` 같은 Gradle 경로형 모듈 ID를 전달할 수 있다. 비교 명령의 응답에서 `methods[].module`은 `module:sha256:<64자리 16진수>` 형식의 표시용 참조다. 원래 모듈 ID를 UTF-8로 인코딩하고 앞에 `jjamtong.call-path-delta.module.v1`과 NUL 바이트를 붙여 SHA-256 지문을 계산한다. 같은 ID에는 빌드와 소스 위치에 관계없이 같은 참조를 표시한다. 비교 명령을 다시 실행할 때에는 끝점에 원래 ID를 전달한다.
+
+응답과 출처 정보에는 원래 모듈 ID, 소스 본문, 로컬 절대 경로를 싣지 않는다. 클래스와 메서드 이름에는 `normal€`처럼 출력 가능한 Java 식별자를 쓸 수 있다. 클래스 이름을 잇는 마침표와 생성자·클래스 초기화 이름도 지원한다. JVM 서술자에는 기본형, `Ljava/lang/String;` 같은 참조형과 배열을 쓸 수 있다. 반환할 경로의 클래스·메서드 이름이나 서술자가 표시 범위를 벗어나면 경로와 건수를 생략하고 `UNSUPPORTED`와 `UNSAFE_METHOD_DISPLAY` 이유를 표시한다.
+
+- 두 조회가 모두 완전하면 `CHANGED` 또는 `UNCHANGED`를 반환한다. `UNCHANGED`의 추가·제거 건수는 0이다.
+- 해석 공백, 분석기별 끝점 미확인, 탐색 상한이 있으면 `PARTIAL`을 반환하고 원인이 있는 쪽의 `reasons`를 표시한다. WALA 메서드 목록에서 도달 여부가 누락되거나 참·거짓 값으로 기록되지 않아도 부분 결과가 된다. 영향을 받은 분석기의 추가·제거 목록과 건수는 `null`로 보류한다. 양쪽에서 확인한 유지 경로는 표시한다.
+- 두 발행본을 각 승인값과 대조하고, 저장소·모듈·패키지 범위·분석 설정이 일치한 뒤 끝점을 찾는다. 설정 지문에는 WALA 진입점 목록이 포함된다. 승인값이나 비교 조건이 어긋나면 `MISMATCH`, 승인이나 끝점을 확인할 수 없으면 `UNKNOWN`, 지원 범위를 벗어난 발행본은 `UNSUPPORTED`다. 어느 분석기든 메서드 목록이나 호출 목록이 비어 있거나 누락되면 `UNKNOWN`과 `GRAPH_EVIDENCE_UNAVAILABLE`을 반환한다. 이 세 상태에서는 경로나 건수를 반환하지 않는다. 한쪽에서 발생한 오류는 `side`로 확인할 수 있다.
+
+종료 코드는 `CHANGED`, `UNCHANGED`, `PARTIAL`이면 0, 그 외에는 2다. 파일 읽기 상한은 파일당 10 MiB다. 파일과 분석기마다 깊이 12, 경로 20개, 간선 확인 10,000회의 상한을 적용한다. 깊이와 경로 상한은 `--max-depth`, `--max-paths`로 함께 낮출 수 있다.
+
+일반 JAR의 재현 시험은 JDK 21의 컴파일러로 Java 17 바이트코드를 만든다. `JDK21_HOME`과 `JJAMTONG_ANALYZER_DEPENDENCIES`에 기존 JDK와 승인된 의존 JAR 디렉터리를 지정한다. `TMPDIR`에는 실제 위치가 체크아웃 밖에 있고 쓰기 가능한 디렉터리를 지정한다. 시험용 소스·JAR·발행본은 모두 그 아래에 생성하며, 체크아웃은 읽기 전용이어도 된다. 이 조건을 충족하지 않으면 시험은 실패한다.
+
+```sh
+python3 -B -m unittest discover -s tests -p 'test_call_path_delta.py' -v
+```
+
 ## 회귀 검사
 
 ```sh
