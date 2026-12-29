@@ -11,7 +11,10 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import tempfile
+from unicodedata import category
+from urllib.parse import urlsplit
 
 BUILD_FIELDS = ("repository", "revision", "build", "module", "artifactSha256")
 RESOURCE_KEYS = {key: "jjamtong." + ("artifact.sha256" if key == "artifactSha256" else key)
@@ -23,6 +26,138 @@ MAX_BYTES = 10 * 1024 * 1024
 TRACE_RECORD_LIMIT = 100
 DIAGNOSTIC_PAGE_SIZE = 20
 TRACE_CANDIDATE_LIMIT = 10000
+_LABEL_PART = r"[A-Za-z0-9_][A-Za-z0-9_.+-]*"
+_LABEL = re.compile(_LABEL_PART)
+_NAMESPACED_LABEL = re.compile(rf"{_LABEL_PART}(?:/{_LABEL_PART})*")
+_REPOSITORY_ALIAS = re.compile(rf"(?![A-Za-z]:){_LABEL_PART}:{_LABEL_PART}")
+_HTTPS_AUTHORITY = re.compile(r"(?:[A-Za-z0-9][A-Za-z0-9.-]*|\[[A-Fa-f0-9:.]+\])(?::[0-9]+)?")
+_SOURCE_PATH_POLICY = "verified-source-labels-v3"
+_SOURCE_PATH_BRACKETS = {"(": ")", "[": "]"}
+
+# Run only for local publication. The JDK parses verified copies without compiling
+# or executing the analyzed app. Only matches against submitted labels go to stdout.
+_JAVA_SOURCE_SCREEN = r'''
+import com.sun.source.tree.*;
+import com.sun.source.util.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+import java.util.regex.*;
+import javax.tools.*;
+
+class SourceScreen {
+    private static final Pattern SPACE = Pattern.compile("(?U)\\s+");
+    private static final Pattern LITERALS_OR_COMMENTS = Pattern.compile(
+        "\"\"\"(?:\\\\[\\s\\S]|(?!\"\"\")[^\\\\])*+\"\"\""
+        + "|\"(?:\\\\[^\\r\\n]|[^\"\\\\\\r\\n])*+\""
+        + "|'(?:\\\\[^\\r\\n]|[^'\\\\\\r\\n])*+'"
+        + "|(?<comment>//[^\\r\\n]*|/\\*[\\s\\S]*?\\*/)");
+
+    public static void main(String[] args) throws IOException {
+        var input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+        var labels = new HashSet<>(input.lines().toList());
+        var compiler = ToolProvider.getSystemJavaCompiler();
+        try (var files = compiler.getStandardFileManager(null, Locale.ROOT, StandardCharsets.UTF_8);
+             var entries = Files.list(Path.of("sources"));
+             var output = new PrintWriter(System.out, false, StandardCharsets.UTF_8)) {
+            for (var entry : entries.toList()) {
+                var diagnostics = new DiagnosticCollector<JavaFileObject>();
+                var task = (JavacTask) compiler.getTask(null, files, diagnostics,
+                    List.of("-proc:none", "--source", args[0]), null, files.getJavaFileObjects(entry));
+                var units = task.parse().iterator();
+                var unit = units.next();
+                if (units.hasNext() || diagnostics.getDiagnostics().stream()
+                        .anyMatch(diagnostic -> diagnostic.getKind() == Diagnostic.Kind.ERROR)) {
+                    throw new IllegalArgumentException();
+                }
+
+                String body = unit.getSourceFile().getCharContent(false).toString();
+                body.lines().forEach(line -> check(line, labels, output));
+                var positions = Trees.instance(task).getSourcePositions();
+                new TreePathScanner<Void, Void>() {
+                    @Override
+                    public Void scan(Tree tree, Void unused) {
+                        if (tree instanceof PackageTree || tree instanceof ImportTree
+                                || (tree instanceof StatementTree && !(tree instanceof BlockTree)
+                                    && !(tree instanceof ClassTree))
+                                || isCompoundExpression(tree)) {
+                            long start = positions.getStartPosition(unit, tree);
+                            long end = positions.getEndPosition(unit, tree);
+                            if (end == Diagnostic.NOPOS && (isImplicitRecordParameter(tree, start)
+                                    || isImplicitEnumInitializer(tree, start))) {
+                                return null;
+                            }
+                            if (start < 0 || end < start || end > body.length()) {
+                                throw new IllegalArgumentException();
+                            }
+                            String text = body.substring((int) start, (int) end);
+                            check(text, labels, output);
+                            var tokens = LITERALS_OR_COMMENTS.matcher(text);
+                            String uncommented = tokens.replaceAll(match -> Matcher.quoteReplacement(
+                                tokens.group("comment") == null ? match.group() : " "));
+                            check(uncommented, labels, output);
+                            if (text.contains("\\u")) {
+                                check(tree.toString(), labels, output);
+                            }
+                        }
+                        return super.scan(tree, unused);
+                    }
+
+                    private boolean isImplicitRecordParameter(Tree tree, long start) {
+                        // javac copies record components into a compact constructor's parameters.
+                        // The copies start in the record header, which is visited separately.
+                        var parent = getCurrentPath();
+                        return start >= 0 && tree instanceof VariableTree
+                            && parent.getLeaf() instanceof MethodTree constructor
+                            && constructor.getReturnType() == null
+                            && parent.getParentPath().getLeaf().getKind() == Tree.Kind.RECORD
+                            && constructor.getParameters().contains(tree)
+                            && start < positions.getStartPosition(unit, constructor);
+                    }
+
+                    private boolean isImplicitEnumInitializer(Tree tree, long start) {
+                        // javac inserts a constructor node for an enum constant with no
+                        // arguments or class body, even when it has written parentheses.
+                        // The enclosing constant's range has already been screened.
+                        var parent = getCurrentPath();
+                        return start >= 0 && tree instanceof NewClassTree initializer
+                            && parent.getLeaf() instanceof VariableTree constant
+                            && parent.getParentPath().getLeaf() instanceof ClassTree owner
+                            && owner.getKind() == Tree.Kind.ENUM
+                            && constant.getInitializer() == initializer
+                            && initializer.getEnclosingExpression() == null && initializer.getTypeArguments().isEmpty()
+                            && initializer.getArguments().isEmpty() && initializer.getClassBody() == null
+                            && positions.getStartPosition(unit, constant) <= start
+                            && start < positions.getEndPosition(unit, constant)
+                            && initializer.getIdentifier() instanceof IdentifierTree type
+                            && type.getName().contentEquals(owner.getSimpleName())
+                            && positions.getStartPosition(unit, type) == start
+                            && positions.getEndPosition(unit, type) == Diagnostic.NOPOS;
+                    }
+                }.scan(unit, null);
+            }
+            if (output.checkError()) throw new IOException();
+        }
+    }
+
+    private static boolean isCompoundExpression(Tree tree) {
+        if (!(tree instanceof ExpressionTree) || tree instanceof LiteralTree) return false;
+        // Java identifiers and qualified names can also be ordinary source path components.
+        while (tree instanceof MemberSelectTree member) tree = member.getExpression();
+        return !(tree instanceof IdentifierTree);
+    }
+
+    private static void check(String source, Set<String> labels, PrintWriter output) {
+        String text = SPACE.matcher(source).replaceAll(" ").trim();
+        if (labels.remove(text)) output.println(text);
+        if (text.endsWith(";")) {
+            String statement = text.substring(0, text.length() - 1).stripTrailing();
+            if (labels.remove(statement)) output.println(statement);
+        }
+    }
+}
+'''
 
 
 def digest(value):
@@ -55,6 +190,169 @@ def method_key(method):
     return tuple(method[key] for key in ("module", "class", "name", "descriptor"))
 
 
+def _valid_source_label_characters(text, punctuation):
+    return all(character.isalnum() or character in punctuation or category(character) in {"Mn", "Mc"}
+               for character in text)
+
+
+def _valid_source_label_part(part):
+    return (bool(part) and (part[0].isalnum() or part[0] == "_") and not part.endswith(" ")
+            and _valid_source_label_characters(part[1:], " _.+-"))
+
+
+def _valid_source_module(module):
+    """Validate an exact module identifier that can be shown in source navigation."""
+    if not isinstance(module, str) or len(module) > 4096 or not module.isprintable():
+        return False
+    if module.startswith(":"):
+        from jjamtong.tools.build_inventory.evaluated_gradle import _project_path
+
+        try:
+            _project_path(module)
+        except ValueError:
+            return False
+        # Gradle's project-path grammar also accepts source syntax in a segment.
+        return (not {".", ".."}.intersection(module.split(":"))
+                and _valid_source_label_characters(module, " :_.+-@~"))
+    return all(map(_valid_source_label_part, module.split(":" if ":" in module else "/")))
+
+
+def _valid_source_build_label(label):
+    """Use the same display-safe build name for publication and navigation."""
+    if not isinstance(label, str) or not label or len(label) > 4096:
+        return False
+    if "/" in label:
+        return _NAMESPACED_LABEL.fullmatch(label) is not None
+    return _valid_source_label_part(label)
+
+
+def _valid_source_repository(repository):
+    if _NAMESPACED_LABEL.fullmatch(repository) or _REPOSITORY_ALIAS.fullmatch(repository):
+        return True
+    if not repository.isprintable() or any(character.isspace() or character in "?#" for character in repository):
+        return False
+    try:
+        url = urlsplit(repository)
+        port = url.port
+    except ValueError:
+        return False
+    return (url.scheme == "https" and _HTTPS_AUTHORITY.fullmatch(url.netloc) is not None
+            and (port is None or port > 0) and _NAMESPACED_LABEL.fullmatch(url.path.removeprefix("/")) is not None)
+
+
+def _source_display_metadata(index):
+    """The free-form provenance labels shared by the publisher and public readers."""
+    build, config = index["buildIdentity"], index["config"]
+    return {
+        "repository": build["repository"], "revision": build["revision"],
+        "build": build["build"], "module": build["module"],
+        "analysisRunId": index["analysisRunId"], "adapterVersion": config["adapter"],
+        "analyzerVersion": config["tools"]["javaparser"]["version"],
+    }
+
+
+def _source_display_metadata_issue(labels):
+    validators = {
+        "repository": _valid_source_repository, "revision": _LABEL.fullmatch,
+        "build": _valid_source_build_label, "module": _valid_source_module,
+        "analysisRunId": IDENTIFIER.fullmatch, "adapterVersion": _LABEL.fullmatch,
+        "analyzerVersion": _LABEL.fullmatch,
+    }
+    for field, validate in validators.items():
+        value = labels[field]
+        if not isinstance(value, str) or len(value) > 4096 or not validate(value):
+            return field
+    return None
+
+
+def _source_path_shape(path):
+    """Check the syntax of an exact, source-root-relative Java file path."""
+    return (isinstance(path, str) and len(path) <= 4096 and path.endswith(".java")
+            and path.isprintable() and "\\" not in path and ":" not in path
+            and all(part not in {"", ".", ".."} for part in path.split("/")))
+
+
+def _source_display_path_shape(path):
+    if not _source_path_shape(path):
+        return False
+    for part in path.split("/"):
+        # A space before a slash can introduce a second, absolute path label.
+        if not part.strip() or part.endswith(" ") or not _valid_source_label_characters(part, " _.$+-@~()[]"):
+            return False
+        # Brackets used as labels must open and close in the same component.
+        if "()" in part or "[]" in part:
+            return False
+        closing = []
+        for character in part:
+            if character in _SOURCE_PATH_BRACKETS:
+                closing.append(_SOURCE_PATH_BRACKETS[character])
+            elif character in ")]" and (not closing or character != closing.pop()):
+                return False
+        if closing:
+            return False
+    return True
+
+
+def _source_display_parts(value):
+    return {value, *(part for part in re.split(r"[/:]", value) if part)}
+
+
+def _screen_source_labels(root, sources, labels, language_level):
+    """Check display text and its components against the verified Java files."""
+    by_text = {}
+    for label in labels:
+        parts = _source_display_parts(label)
+        if label.endswith(".java"):
+            parts.add(label.rsplit("/", 1)[-1].removesuffix(".java"))
+        for part in parts:
+            by_text.setdefault(" ".join(part.split()), set()).add(label)
+    release = {"JAVA_17": "17", "JAVA_21": "21"}.get(language_level) if isinstance(language_level, str) else None
+    if release is None:
+        raise ValueError("Java source level unavailable for display screening")
+    home = (os.environ.get("JDK21_HOME") or os.environ.get("JAVA_HOME")
+            or (os.environ.get("JDK17_HOME") if release == "17" else None))
+    java = str((Path(home) / "bin/java").absolute()) if home else "java"
+    launcher_options = {"JDK_JAVA_OPTIONS", "JDK_JAVAC_OPTIONS", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH"}
+    environment = {key: value for key, value in os.environ.items() if key not in launcher_options}
+    try:
+        with tempfile.TemporaryDirectory(prefix="source-display-") as directory:
+            scratch = Path(directory)
+            (scratch / "SourceScreen.java").write_text(_JAVA_SOURCE_SCREEN, encoding="utf-8")
+            (scratch / "sources").mkdir()
+            for number, (path, signature) in enumerate(sources.items()):
+                body = (Path(root) / path).read_bytes()
+                if hashlib.sha256(body).hexdigest() != signature:
+                    raise ValueError("Source bytes changed during display screening")
+                (scratch / "sources" / f"{number}.java").write_bytes(body.removeprefix(b"\xef\xbb\xbf"))
+            result = subprocess.run([java, "-XX:ActiveProcessorCount=2", "--source", "17", "SourceScreen.java", release],
+                                    cwd=scratch, env=environment, input="\n".join(by_text).encode(),
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=60)
+        return {label for match in result.stdout.decode("utf-8").splitlines() for label in by_text[match]}
+    except (KeyError, OSError, UnicodeError, subprocess.SubprocessError):
+        raise ValueError("Java source ranges unavailable for display screening") from None
+
+
+def _publish_source_locations(parser, paths, source_groups):
+    published = dict(parser)
+    for field in ("methods", "calls", "unresolved", "excluded"):
+        if field not in parser:
+            continue
+        rows = []
+        for row in parser[field]:
+            if isinstance(row, dict) and ({"source", "line", "sourceGroup"} & row.keys()):
+                path = row.get("source")
+                if isinstance(path, str) and path in paths:
+                    row = {key: value for key, value in row.items() if key != "sourceGroup"}
+                else:
+                    group = source_groups.get(path) if isinstance(path, str) else None
+                    row = {key: value for key, value in row.items() if key not in {"source", "line", "sourceGroup"}}
+                    if group is not None:
+                        row["sourceGroup"] = group
+            rows.append(row)
+        published[field] = rows
+    return published
+
+
 def _source_files(root):
     root = Path(root)
     files = {}
@@ -75,11 +373,62 @@ def source_digest(root):
     return _tree_digest(_source_files(root))
 
 
-def create_index(analysis, manifest, artifact, sources, run_id):
-    """Verify local input bytes before publishing an immutable analysis snapshot."""
+def _screened_source_display(index, root, files, paths):
+    labels = _source_display_metadata(index)
+    if _source_display_metadata_issue(labels) is not None:
+        raise ValueError("Source-navigation metadata failed display screening")
+    if not isinstance(paths, (list, tuple, set, frozenset)):
+        raise ValueError("Expected a collection of approved source paths")
+    approved = set()
+    for path in paths:
+        if not isinstance(path, str) or path not in files or path in approved:
+            raise ValueError("Invalid approved source path")
+        approved.add(path)
+    candidates = {path for path in approved if _source_display_path_shape(path)}
+    metadata = set(labels.values())
+    tools = index.get("staticEvidence")
+    parser = tools.get("javaparser") if isinstance(tools, dict) else None
+    language_level = parser.get("languageLevel") if isinstance(parser, dict) else None
+    withheld = _screen_source_labels(root, files, candidates | metadata, language_level)
+    if metadata & withheld:
+        raise ValueError("Source-navigation metadata failed display screening")
+    return {"policy": _SOURCE_PATH_POLICY, "paths": sorted(candidates - withheld), "metadataSha256": digest(labels)}
+
+
+def approve_source_display(index, sources, approved_source_paths):
+    """Screen display labels for an already selected v1 index with verified local source."""
+    validate_index(index)
+    files = _source_files(sources)
+    if not files or index["input"]["sourceTreeSha256"] != _tree_digest(files):
+        raise ValueError("Analysis source bytes mismatch")
+    display = _screened_source_display(index, sources, files, approved_source_paths)
+    return dict(display, indexSha256=index["indexSha256"])
+
+
+def create_index(analysis, manifest, artifact, sources, run_id, *, include_source_files=False,
+                 approved_source_paths=None):
+    """Publish a verified snapshot of static evidence.
+
+    For terminal navigation, pass exact relative paths independently approved
+    for display. The publisher screens paths and provenance labels against
+    the verified source. The default index keeps the original analyzer
+    evidence. Use approve_source_display for terminal approval of that index.
+    Other JavaParser locations retain only an index-local file group when the
+    source file is verified. A full inventory requires every path to pass.
+    """
     if not IDENTIFIER.fullmatch(run_id):
         raise ValueError("Invalid analysis run ID")
     identity = build_identity(manifest)
+    public = include_source_files or approved_source_paths is not None
+    if public:
+        # The declaration consumer owns the source-navigation scope contract.
+        from .declaration_lookup import _validate_source_scope
+
+        if not _valid_source_module(identity["module"]):
+            raise ValueError("Invalid source-navigation module")
+        if not _valid_source_build_label(identity["build"]):
+            raise ValueError("Invalid source-navigation build label")
+        _validate_source_scope(analysis.get("scope"), require_exclusions=True)
     if manifest.get("sourceState") != "clean":
         raise ValueError("Final evidence requires a clean-source manifest")
     if analysis.get("schema") != "jjamtong.methods.v1" or analysis.get("module") != identity["module"]:
@@ -106,6 +455,35 @@ def create_index(analysis, manifest, artifact, sources, run_id):
     tools = analysis["tools"]
     if set(tools) != {"javaparser", "wala"}:
         raise ValueError("Expected the two experimental static adapters")
+    config = {"scope": analysis["scope"], "schema": analysis["schema"],
+              "adapter": analysis["provenance"]["adapterVersion"],
+              "tools": {key: {field: value.get(field) for field in
+                               ("version", "algorithm", "entrypoints", "reflectionPolicy")}
+                        for key, value in tools.items()}}
+    inputs = dict(analysis["input"])
+    inputs.pop("sourceFiles", None)
+    inputs.pop("displaySourcePaths", None)
+    inputs.pop("sourcePathPolicy", None)
+    display = None
+    display_paths = set()
+    if approved_source_paths is not None:
+        display = _screened_source_display(
+            {"buildIdentity": identity, "config": config, "analysisRunId": run_id, "staticEvidence": tools},
+            sources, actual_sources, approved_source_paths,
+        )
+        display_paths = set(display["paths"])
+        inputs["displaySourcePaths"] = display["paths"].copy()
+        inputs["sourcePathPolicy"] = _SOURCE_PATH_POLICY
+    if include_source_files:
+        if display_paths != actual_sources.keys():
+            raise ValueError("Source file inventory requires display approval for every path")
+        inputs["sourceFiles"] = [
+            {"path": path, "sha256": sha256} for path, sha256 in sorted(actual_sources.items())
+        ]
+    if approved_source_paths is not None:
+        hidden = sorted(actual_sources.keys() - display_paths)
+        source_groups = {path: group for group, path in enumerate(hidden, 1)}
+        tools = dict(tools, javaparser=_publish_source_locations(tools["javaparser"], display_paths, source_groups))
     methods = {}
     for tool in tools.values():
         for item in tool["methods"]:
@@ -115,28 +493,31 @@ def create_index(analysis, manifest, artifact, sources, run_id):
             methods[key] = dict(zip(("module", "class", "name", "descriptor"), key))
     if not methods:
         raise ValueError("Empty method inventory is not successful analysis")
-    config = {"scope": analysis["scope"], "schema": analysis["schema"],
-              "adapter": analysis["provenance"]["adapterVersion"],
-              "tools": {key: {field: value.get(field) for field in
-                               ("version", "algorithm", "entrypoints", "reflectionPolicy")}
-                        for key, value in tools.items()}}
     result = {"schema": "jjamtong.method-index.v1", "analysisRunId": run_id,
               "buildIdentity": identity, "configSha256": digest(config), "config": config,
-              "input": analysis["input"], "provenance": analysis["provenance"],
+              "input": inputs, "provenance": analysis["provenance"],
               "methods": [methods[key] for key in sorted(methods)],
               "staticEvidence": tools, "limitations": analysis["limitations"],
               "identityAssurance": "local bytes checked against caller-supplied manifest; not build attestation"}
+    if display is not None:
+        result["sourceDisplay"] = display
     result["indexSha256"] = digest(result)
     return result
 
 
-def validate_index(index):
+def _validate_index_digests(index):
     body = {key: value for key, value in index.items() if key != "indexSha256"}
     if index.get("schema") != "jjamtong.method-index.v1" or digest(body) != index.get("indexSha256"):
         raise ValueError("Index digest or schema mismatch")
+    if digest(index["config"]) != index["configSha256"]:
+        raise ValueError("Altered configuration")
+
+
+def validate_index(index):
+    _validate_index_digests(index)
     build_identity(index["buildIdentity"])
-    if not index.get("methods") or digest(index["config"]) != index["configSha256"]:
-        raise ValueError("Missing inventory or altered configuration")
+    if not index.get("methods"):
+        raise ValueError("Missing inventory")
     return index
 
 
