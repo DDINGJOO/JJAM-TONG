@@ -274,6 +274,14 @@ class AttachFixture(unittest.TestCase):
 class WindowsAttachTest(AttachFixture):
     private = True
 
+    def test_binary_input_mode_failure_is_an_input_error(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        with patch("msvcrt.setmode", side_effect=OSError(errno.EBADF, "closed")):
+            with self.assertRaises(cli._AttachFailure) as result:
+                cli._read_jar(1024)
+        self.assertEqual((result.exception.status, result.exception.reason), ("RESTRICTED", "input-denied"))
+        self.assertEqual(list(self.lib.iterdir()), [])
+
     def test_open_lib_cannot_be_moved(self):
         from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
         cwd = os.getcwd()

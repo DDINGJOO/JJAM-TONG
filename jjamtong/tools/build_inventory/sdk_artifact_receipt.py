@@ -256,6 +256,9 @@ def _open_lib() -> Iterator[tuple[str, int, int]]:
 def _read_jar(limit: int) -> bytes:
     data = bytearray()
     try:
+        if sys.platform == "win32":
+            import msvcrt
+            msvcrt.setmode(0, os.O_BINARY)
         # Use the stdin descriptor so would-block and EOF remain distinct.
         while len(data) <= limit:
             chunk = os.read(0, min(64 * 1024, limit - len(data) + 1))
@@ -1315,10 +1318,8 @@ def _attach(args: argparse.Namespace) -> dict:
     if args.lib_dir != "lib":
         raise _AttachFailure("RESTRICTED", "unsafe-output-directory")
     if args.private_lib and sys.platform == "win32":
-        import msvcrt
         try:
             with _windows_lib() as publish:
-                msvcrt.setmode(0, os.O_BINARY)
                 data, digest = _approved_jar(args)
                 publish(data)
         except OSError as exc:
