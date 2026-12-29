@@ -1123,7 +1123,7 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
     share_read_write = 3  # Deliberately omit FILE_SHARE_DELETE.
     reparse_point = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT
     may_exist = False
-    pending_cleanup = None
+    cleanup_error = None
 
     class UnicodeString(ctypes.Structure):
         _fields_ = [("length", ctypes.c_uint16), ("maximum_length", ctypes.c_uint16),
@@ -1183,10 +1183,18 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
             return _AttachFailure("PARTIAL", "interrupted")
         return _AttachFailure("PARTIAL", "output-incomplete")
 
-    def release(handle):
-        # A close error cannot establish that pending deletion completed.
-        if not close(handle):
-            raise _AttachFailure("PARTIAL", "output-cleanup-incomplete")
+    def release(handle, *, deleting=False):
+        # Finish unwinding every handle without masking a pending input or write error.
+        nonlocal cleanup_error
+        try:
+            if close(handle):
+                return
+        except (OSError, KeyboardInterrupt):
+            pass
+        if deleting:
+            cleanup_error = "stage-unconfirmed"
+        elif cleanup_error is None:
+            cleanup_error = "cleanup-incomplete"
 
     def check(result):
         if not result:
@@ -1199,7 +1207,7 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
 
     @contextmanager
     def child(parent, name, access, share, options, *, create=False, absent_ok=False):
-        nonlocal pending_cleanup
+        nonlocal cleanup_error
         encoded = name.encode("utf-16-le", "surrogatepass")
         buffer = ctypes.create_string_buffer(encoded, len(encoded) + 2)
         path = UnicodeString(len(encoded), sizeof(buffer), ctypes.addressof(buffer))
@@ -1219,27 +1227,19 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
                 if not (absent_ok and error == 2):
                     raise failure(error)
             yield handle.value
-        except (_AttachFailure, OSError, KeyboardInterrupt) as exc:
-            if create and handle.value and not may_exist:
-                if isinstance(exc, _AttachFailure):
-                    pending_cleanup = exc.reason
-                elif isinstance(exc, OSError):
-                    pending_cleanup = failure(getattr(exc, "winerror", None)).reason
-                else:
-                    pending_cleanup = "interrupted"
-            raise
         finally:
             if handle.value:
+                deleting = create and not may_exist
                 try:
-                    if create and not may_exist:
+                    if deleting:
                         # FileDispositionInformation deletes only this exclusively created handle.
                         delete = ctypes.c_ubyte(1)
                         if set_info(handle, byref(IoStatus()), byref(delete), sizeof(delete), 13) != 0:
-                            raise _AttachFailure("PARTIAL", "output-cleanup-incomplete")
+                            cleanup_error = "stage-unconfirmed"
+                except (OSError, KeyboardInterrupt):
+                    cleanup_error = "stage-unconfirmed"
                 finally:
-                    release(handle)
-                if create:
-                    pending_cleanup = None
+                    release(handle, deleting=deleting)
 
     def publish(data: bytes) -> None:
         nonlocal may_exist
@@ -1326,13 +1326,19 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
     except (OSError, KeyboardInterrupt, _AttachFailure) as exc:
         if may_exist:
             raise uncertain from None
-        if pending_cleanup is not None:
-            raise _AttachFailure("PARTIAL", pending_cleanup + "-stage-unconfirmed") from None
         if isinstance(exc, KeyboardInterrupt):
-            raise _AttachFailure("PARTIAL", "interrupted") from None
-        if isinstance(exc, OSError):
-            raise failure(getattr(exc, "winerror", None)) from None
-        raise
+            primary = _AttachFailure("PARTIAL", "interrupted")
+        elif isinstance(exc, OSError):
+            primary = failure(getattr(exc, "winerror", None))
+        else:
+            primary = exc
+        if cleanup_error:
+            raise _AttachFailure("PARTIAL", primary.reason + "-" + cleanup_error) from None
+        raise primary from None
+    if cleanup_error:
+        if may_exist:
+            raise uncertain
+        raise _AttachFailure("PARTIAL", "output-" + cleanup_error)
 
 
 def _approved_jar(args: argparse.Namespace) -> tuple[bytes, str]:

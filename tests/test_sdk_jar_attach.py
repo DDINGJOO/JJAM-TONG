@@ -365,6 +365,46 @@ class WindowsAttachTest(AttachFixture):
         finally:
             os.chdir(cwd)
 
+    def test_directory_close_preserves_primary_failure(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        keep = self.lib / "existing"
+        keep.write_bytes(b"keep")
+        cwd = os.getcwd()
+        try:
+            os.chdir(self.project)
+            for reason in ("input-denied", "output-denied"):
+                kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+                native = ctypes.WinDLL("ntdll")
+                close = kernel.CloseHandle
+                close.argtypes = [ctypes.c_void_p]
+                close.restype = ctypes.c_int
+                closed = []
+
+                def fail_directory_close(handle):
+                    self.assertTrue(close(handle))
+                    closed.append(handle)
+                    # On write denial the stage closes before the directory handles.
+                    return int(reason == "output-denied" and len(closed) == 1)
+
+                def deny_write(*args):
+                    ctypes.set_last_error(5)
+                    return 0
+
+                with self.subTest(reason=reason), patch.object(ctypes, "WinDLL", side_effect=[kernel, native]), \
+                        patch.object(kernel, "WriteFile", side_effect=deny_write), \
+                        patch.object(kernel, "CloseHandle", side_effect=fail_directory_close):
+                    with self.assertRaises(cli._AttachFailure) as result:
+                        with cli._windows_lib() as publish:
+                            if reason == "input-denied":
+                                raise cli._AttachFailure("RESTRICTED", reason)
+                            publish(self.approved)
+                    self.assertEqual((result.exception.status, result.exception.reason),
+                                     ("PARTIAL", reason + "-cleanup-incomplete"))
+                    self.assertEqual(list(self.lib.iterdir()), [keep])
+                    self.assertEqual(keep.read_bytes(), b"keep")
+        finally:
+            os.chdir(cwd)
+
     def test_open_lib_cannot_be_moved(self):
         from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
         cwd = os.getcwd()

@@ -7,6 +7,7 @@ on:
       - 'jjamtong/tools/build_inventory/sdk_artifact_receipt.py'
       - 'experiments/sdk_jar_attach/Consumer.java'
       - 'tests/test_sdk_jar_attach.py'
+      - 'docs/wiki/Home.md'
 permissions:
   contents: read
 jobs:
