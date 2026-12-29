@@ -282,6 +282,14 @@ class WindowsAttachTest(AttachFixture):
         self.assertEqual((result.exception.status, result.exception.reason), ("RESTRICTED", "input-denied"))
         self.assertEqual(list(self.lib.iterdir()), [])
 
+    def test_write_only_input_is_denied(self):
+        keep = self.lib / "existing"
+        keep.write_bytes(b"keep")
+        with (self.project / "write-only.jar").open("wb") as source:
+            self.assert_failure(self.attach(stdin=source), "RESTRICTED", "input-denied")
+        self.assertEqual(list(self.lib.iterdir()), [keep])
+        self.assertEqual(keep.read_bytes(), b"keep")
+
     def test_denied_file_creation_preserves_existing_data(self):
         keep = self.lib / "existing"
         keep.write_bytes(b"keep")
@@ -383,6 +391,24 @@ class LinuxAttachTest(AttachFixture):
                         with cli._private_stage(directory):
                             self.fail("clobbered existing stage")
                 self.assertEqual(stage.read_bytes(), b"replacement")
+
+    def test_named_stage_reports_both_write_and_cleanup_failure(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        cwd = os.getcwd()
+        try:
+            os.chdir(self.project)
+            with cli._open_lib() as dirs, patch.object(os, "O_TMPFILE", 0):
+                with patch.object(os, "write", side_effect=OSError(errno.EIO, "write")), \
+                        patch.object(os, "unlink", side_effect=OSError(errno.EROFS, "cleanup")):
+                    with self.assertRaises(cli._AttachFailure) as result:
+                        cli._PrivatePublication().publish(*dirs, self.approved)
+            self.assertEqual((result.exception.status, result.exception.reason),
+                             ("PARTIAL", "output-incomplete-stage-unconfirmed"))
+            stage, = self.lib.iterdir()
+            self.assertRegex(stage.name, r"^\.sdk-[0-9a-f]{32}\.tmp$")
+            self.assertEqual(stage.read_bytes(), b"")
+        finally:
+            os.chdir(cwd)
 
     def test_named_stage_final_check_reports_possible_output(self):
         from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli

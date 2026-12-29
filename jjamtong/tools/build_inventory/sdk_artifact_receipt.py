@@ -1010,17 +1010,33 @@ def _private_stage(lib_fd: int) -> Iterator[tuple[int, Optional[str]]]:
     name = ".sdk-" + os.urandom(16).hex() + ".tmp"
     flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
     with _owned_fd(os.open(name, flags, 0o600, dir_fd=lib_fd)) as fd:
-        try:
-            yield fd, name
-        finally:
+        def remove_stage() -> None:
             try:
                 entry = os.stat(name, dir_fd=lib_fd, follow_symlinks=False)
             except FileNotFoundError:
-                pass
-            else:
-                if not os.path.samestat(entry, os.fstat(fd)):
-                    raise _AttachFailure("PARTIAL", "stage-replaced")
-                os.unlink(name, dir_fd=lib_fd)
+                return
+            if not os.path.samestat(entry, os.fstat(fd)):
+                raise _AttachFailure("PARTIAL", "stage-replaced")
+            os.unlink(name, dir_fd=lib_fd)
+
+        try:
+            yield fd, name
+        except BaseException as primary:
+            try:
+                remove_stage()
+            except (_AttachFailure, OSError, KeyboardInterrupt):
+                if isinstance(primary, _AttachFailure):
+                    reason = primary.reason
+                elif isinstance(primary, OSError):
+                    reason = _output_error(primary).reason
+                elif isinstance(primary, KeyboardInterrupt):
+                    reason = "interrupted"
+                else:
+                    raise primary
+                raise _AttachFailure("PARTIAL", reason + "-stage-unconfirmed") from None
+            raise
+        else:
+            remove_stage()
 
 
 class _PrivatePublication:
