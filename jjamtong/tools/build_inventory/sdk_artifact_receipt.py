@@ -1178,6 +1178,11 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
             return _AttachFailure("PARTIAL", "interrupted")
         return _AttachFailure("PARTIAL", "output-incomplete")
 
+    def release(handle):
+        # A close error cannot establish that pending deletion completed.
+        if not close(handle):
+            raise _AttachFailure("PARTIAL", "output-cleanup-incomplete")
+
     def check(result):
         if not result:
             raise failure(ctypes.get_last_error())
@@ -1217,7 +1222,7 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
                         if set_info(handle, byref(IoStatus()), byref(delete), sizeof(delete), 13) != 0:
                             raise _AttachFailure("PARTIAL", "output-cleanup-incomplete")
                 finally:
-                    check(close(handle))
+                    release(handle)
 
     def publish(data: bytes) -> None:
         nonlocal may_exist
@@ -1277,7 +1282,7 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
                                None, 3, 0x02200000, None)
             if root == Handle(-1).value:
                 raise failure(ctypes.get_last_error())
-            pinned.callback(lambda: check(close(root)))
+            pinned.callback(release, root)
             guid = ctypes.create_unicode_buffer(64)
             length = volume_name(root, guid, len(guid), 9)  # VOLUME_NAME_GUID | FILE_NAME_OPENED
             # A SUBST drive rooted inside another directory would bypass the ancestor checks.

@@ -326,6 +326,37 @@ class WindowsAttachTest(AttachFixture):
         finally:
             acl("/remove:d", "*S-1-1-0")
 
+    def test_failed_stage_deletion_and_close_remain_partial(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        native = ctypes.WinDLL("ntdll")
+        real_close = kernel.CloseHandle
+        real_close.argtypes = [ctypes.c_void_p]
+        real_close.restype = ctypes.c_int
+
+        def close_with_error(handle):
+            self.assertTrue(real_close(handle))
+            ctypes.set_last_error(5)
+            return 0
+
+        cwd = os.getcwd()
+        try:
+            os.chdir(self.project)
+            with patch.object(ctypes, "WinDLL", side_effect=[kernel, native]), \
+                    patch.object(kernel, "WriteFile", return_value=0), \
+                    patch.object(native, "NtSetInformationFile", return_value=-1) as deletion, \
+                    patch.object(kernel, "CloseHandle", side_effect=close_with_error):
+                with self.assertRaises(cli._AttachFailure) as result:
+                    with cli._windows_lib() as publish:
+                        publish(self.approved)
+            self.assertEqual(deletion.call_args.args[-1], 13)
+            self.assertEqual((result.exception.status, result.exception.reason),
+                             ("PARTIAL", "output-cleanup-incomplete"))
+            stage, = self.lib.iterdir()
+            self.assertRegex(stage.name, r"^\.sdk-[0-9a-f]{32}\.tmp$")
+        finally:
+            os.chdir(cwd)
+
     def test_open_lib_cannot_be_moved(self):
         from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
         cwd = os.getcwd()
