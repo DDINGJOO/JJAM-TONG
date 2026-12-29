@@ -37,7 +37,7 @@ def documented_commands():
     return [block.split("```", 1)[0] for block in section.split("```sh\n")[1:]]
 
 
-class SdkJarAttachTest(unittest.TestCase):
+class AttachFixture(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.java_home = Path(os.environ["JDK21_HOME"]).resolve(strict=True)
@@ -97,26 +97,15 @@ class SdkJarAttachTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.project = Path(temporary.name)
         self.lib = self.project / "lib"
-        self.lib.mkdir()
-        (self.lib / ".keep").touch()
-        self.addCleanup(self.clear_test_guards)
-        self.protect(self.lib)
-
-    def protect(self, lib):
-        os.chflags(lib, lib.stat().st_flags | stat.UF_APPEND)
-
-    def clear_test_guards(self):
-        for path in (self.project, *self.project.rglob("*")):
-            info = path.lstat()
-            flags = info.st_flags & ~(stat.UF_APPEND | stat.UF_IMMUTABLE)
-            if flags != info.st_flags:
-                os.chflags(path, flags)
+        self.lib.mkdir(mode=0o700)
 
     def attach_command(self, *, lib="lib", release=RELEASE, approved_release=RELEASE, pin=...,
                        max_bytes=None, protect=True, extra=()):
         command = [sys.executable, "-B", str(self.cli), "attach",
                    "--lib-dir", str(lib), "--release-id", release]
-        if protect:
+        if self.private:
+            command.append("--private-lib")
+        elif protect:
             command.append("--keep-lib-protected")
         if approved_release is not None:
             command.extend(("--approved-release-id", approved_release))
@@ -163,7 +152,7 @@ class SdkJarAttachTest(unittest.TestCase):
             self.assertEqual(completed.stderr, "")
         return completed
 
-    def test_real_sdk_loads_from_single_source_and_separate_consumer_module(self):
+    def check_consumers(self):
         expected = (
             "sdkStatus=UNRESOLVED\nloadedJar=lib/evidence-contract.jar\n"
             f"loadedSha256={self.approval}\n"
@@ -175,32 +164,36 @@ class SdkJarAttachTest(unittest.TestCase):
             with self.subTest(layout=layout):
                 project = self.project / layout
                 lib = project / "lib"
-                lib.mkdir(parents=True)
+                project.mkdir(mode=0o700, parents=True)
+                lib.mkdir(mode=0o700)
                 anchor = "retained-module" if separate_module else None
                 if anchor:
                     (lib / anchor).touch()
                 root_stat, lib_stat = project.stat(), lib.stat()
-                self.assertFalse((root_stat.st_flags | lib_stat.st_flags) & stat.UF_APPEND)
+                if not self.private:
+                    self.assertFalse((root_stat.st_flags | lib_stat.st_flags) & stat.UF_APPEND)
                 options = {"cwd": project, "release": release, "approved_release": release}
                 self.assertEqual(self.attach(self.approved, max_bytes=len(self.approved), **options),
                                  (0, {"status": "ATTACHED", "path": ATTACHED.as_posix(),
                                       "releaseId": release, "sha256": self.approval}))
                 self.assertTrue(os.path.samestat(project.stat(), root_stat))
                 self.assertEqual(project.stat().st_ctime_ns, root_stat.st_ctime_ns)
-                self.assertEqual(project.stat().st_flags, root_stat.st_flags)
-                self.assertEqual(lib.stat().st_flags, lib_stat.st_flags | stat.UF_APPEND)
+                if not self.private:
+                    self.assertEqual(project.stat().st_flags, root_stat.st_flags)
+                    self.assertEqual(lib.stat().st_flags, lib_stat.st_flags | stat.UF_APPEND)
                 self.assertEqual(lib.stat().st_mode, lib_stat.st_mode)
                 self.assertEqual(lib.stat().st_uid, lib_stat.st_uid)
                 attached = project / ATTACHED
                 receipt = self.receipt(lib)
                 candidate = self.candidate(lib)
-                files = (receipt, candidate, attached)
+                files = (attached,) if self.private else (receipt, candidate, attached)
                 self.assertEqual(len({file.stat().st_ino for file in files}), len(files))
                 for file in files:
                     info = file.stat()
                     self.assertEqual(stat.S_IMODE(info.st_mode), 0o600)
                     self.assertEqual(info.st_nlink, 1)
-                    self.assertTrue(info.st_flags & stat.UF_IMMUTABLE)
+                    if not self.private:
+                        self.assertTrue(info.st_flags & stat.UF_IMMUTABLE)
                     self.assertEqual(file.read_bytes(), self.approved)
                 self.assert_directory(lib, *files, anchor=anchor)
                 shutil.copyfile(self.consumer, project / "Consumer.java")
@@ -246,11 +239,13 @@ class SdkJarAttachTest(unittest.TestCase):
                 self.assertEqual(denied.stdout, "status=UNKNOWN reason=unexpected-code-source\n")
                 self.assertEqual(denied.stderr, "")
 
-                with self.assertRaises(PermissionError):
-                    attached.write_bytes(self.alternate)
-                os.chflags(attached, 0)  # Simulate an owner breaking the publication guard.
+                if not self.private:
+                    with self.assertRaises(PermissionError):
+                        attached.write_bytes(self.alternate)
+                    os.chflags(attached, 0)  # Simulate an owner breaking the publication guard.
                 attached.write_bytes(self.alternate)
-                self.assertEqual(receipt.read_bytes(), self.approved)
+                if not self.private:
+                    self.assertEqual(receipt.read_bytes(), self.approved)
                 denied = self.java(run, cwd=project, exit_code=1)
                 self.assertEqual(denied.stdout, "status=UNKNOWN reason=sha256-mismatch\n")
                 self.assertEqual(denied.stderr, "")
@@ -259,6 +254,238 @@ class SdkJarAttachTest(unittest.TestCase):
                 denied = self.java(run, cwd=project, exit_code=1)
                 self.assertEqual(denied.stdout, "status=UNKNOWN reason=jar-unreadable\n")
                 self.assertEqual(denied.stderr, "")
+
+
+@unittest.skipUnless(sys.platform == "linux", "Linux unnamed-file publication")
+class LinuxAttachTest(AttachFixture):
+    private = True
+
+    def test_private_lib_consumers(self):
+        self.check_consumers()
+
+    def test_linux_guide(self):
+        source = self.project / "input SDK.jar"
+        source.write_bytes(self.approved)
+        command, _ = documented_commands()
+        env = dict(self.env, SDK_RECEIPT_TOOL=str(self.cli), SDK_RECEIPT_PYTHON=sys.executable,
+                   SDK_JAR=str(source), SELECTED_RELEASE_ID=RELEASE, APPROVED_RELEASE_ID=RELEASE,
+                   APPROVED_SHA256=self.approval, SDK_PUBLICATION="private")
+        result = subprocess.run(["/bin/sh", "-c", command], cwd=self.project, env=env,
+                                capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["status"], "ATTACHED")
+        self.assertEqual((self.project / ATTACHED).read_bytes(), self.approved)
+
+    def test_never_downgrade_protected_mode(self):
+        result = subprocess.run([arg for arg in self.attach_command() if arg != "--private-lib"]
+                                + ["--keep-lib-protected"], cwd=self.project, env=self.env,
+                                input=self.approved, capture_output=True, timeout=15)
+        self.assert_failure(self.parse_result(result.returncode, result.stdout, result.stderr),
+                            "UNSUPPORTED", "output-filesystem")
+        self.assertEqual(list(self.lib.iterdir()), [])
+
+    def test_permissions_links_and_approval(self):
+        self.assert_failure(self.attach(self.approved, pin=None), "UNKNOWN", "approval-missing")
+        self.assert_failure(self.attach(self.approved, max_bytes=1), "PARTIAL", "byte-limit")
+        self.lib.chmod(0o777)
+        self.assert_failure(self.attach(self.approved), "RESTRICTED", "output-directory-permissions")
+        self.lib.chmod(0o700)
+        outside = self.project / "unrelated"
+        outside.write_bytes(b"existing")
+        (self.project / ATTACHED).symlink_to(outside)
+        self.assert_failure(self.attach(self.approved), "RESTRICTED", "output-symlink")
+        (self.project / ATTACHED).unlink()
+        self.lib.rename(self.project / "other")
+        self.lib.symlink_to("other")
+        self.assertEqual(self.attach(self.approved)[1]["status"], "RESTRICTED")
+        self.assertEqual(outside.read_bytes(), b"existing")
+        self.assertEqual(list(self.lib.iterdir()), [])
+
+    def test_denied_input_directory_and_acl_preserve_existing_data(self):
+        keep = self.lib / "existing"
+        keep.write_bytes(b"keep")
+        with (self.project / "write-only").open("wb") as source:
+            self.assert_failure(self.attach(stdin=source), "RESTRICTED", "input-denied")
+        self.lib.chmod(0o500)
+        self.assert_failure(self.attach(self.approved), "RESTRICTED", "output-denied")
+        self.lib.chmod(0o700)
+        # Linux POSIX default ACL with owner rwx and no group/other rights.
+        acl = struct.pack("<I", 2) + b"".join(struct.pack("<HHI", tag, perm, 0xffffffff)
+                                               for tag, perm in ((1, 7), (4, 0), (32, 0)))
+        os.setxattr(self.lib, "system.posix_acl_default", acl)
+        self.assert_failure(self.attach(self.approved), "RESTRICTED", "output-acl")
+        self.assertEqual(list(self.lib.iterdir()), [keep])
+        self.assertEqual(keep.read_bytes(), b"keep")
+
+    def test_ordinary_directory_cannot_supply_descriptor_links(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        real_open = os.open
+
+        def substitute(path, flags, *args, **kwargs):
+            if path == "/proc/self/fd":
+                path = self.project
+            return real_open(path, flags, *args, **kwargs)
+
+        with tempfile.TemporaryFile(dir=self.project) as file:
+            (self.project / str(file.fileno())).write_bytes(b"wrong")
+            with patch.object(os, "open", substitute):
+                with self.assertRaises(cli._AttachFailure) as result:
+                    with cli._proc_source(file.fileno()):
+                        self.fail("accepted a substitute directory")
+            self.assertEqual(result.exception.status, "UNSUPPORTED")
+
+    def test_procfs_failure_precedes_publication(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        cwd = os.getcwd()
+        try:
+            os.chdir(self.project)
+            for error, status, reason in ((errno.EACCES, "RESTRICTED", "output-denied"),
+                                          (errno.EIO, "PARTIAL", "output-incomplete")):
+                with self.subTest(error=error), cli._open_lib() as dirs, patch.object(ctypes, "CDLL") as libc:
+                    libc.return_value.fstatfs.return_value = -1
+                    with patch.object(ctypes, "get_errno", return_value=error):
+                        with self.assertRaises(cli._AttachFailure) as result:
+                            cli._PrivatePublication().publish(*dirs, self.approved)
+                    self.assertEqual((result.exception.status, result.exception.reason), (status, reason))
+                    self.assertEqual(list(self.lib.iterdir()), [])
+        finally:
+            os.chdir(cwd)
+
+    def test_directory_close_after_publication_is_unconfirmed(self):
+        from argparse import Namespace
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+
+        args = Namespace(approved_release_id=RELEASE, approved_sha256=self.approval, release_id=RELEASE,
+                         lib_dir="lib", private_lib=True, max_bytes=len(self.approved))
+        cwd, close = os.getcwd(), os.close
+        def close_with_error(fd):
+            close(fd)
+            raise OSError(errno.EIO, "cleanup")
+
+        for owner, method, error, expected in (
+            (cli._PrivatePublication, "publish", KeyboardInterrupt(), ("PARTIAL", "interrupted")),
+            (cli, "_lock_lib", KeyboardInterrupt(), ("PARTIAL", "interrupted")),
+            (cli, "_lock_lib", PermissionError(errno.EACCES, "lock"), ("RESTRICTED", "output-denied")),
+        ):
+            with self.subTest(method=method, expected=expected):
+                try:
+                    os.chdir(self.project)
+                    with patch.object(cli, "_read_jar", return_value=self.approved), patch.object(
+                            owner, method, side_effect=error), patch.object(os, "close", close_with_error):
+                        with self.assertRaises(cli._AttachFailure) as result:
+                            cli._attach(args)
+                finally:
+                    os.chdir(cwd)
+                self.assertEqual((result.exception.status, result.exception.reason), expected)
+                self.assertEqual(list(self.lib.iterdir()), [])
+
+        for target in (".", "lib"):
+            for error in (KeyboardInterrupt(), OSError(errno.EIO, "io"), PermissionError(errno.EACCES, "deny")):
+                with self.subTest(target=target, error=error), tempfile.TemporaryDirectory(dir=self.work) as tmp:
+                    project = Path(tmp)
+                    (project / "lib").mkdir(mode=0o700)
+                    directory = (project / target).stat()
+
+                    def fail_close(fd):
+                        match = os.path.samestat(os.fstat(fd), directory)
+                        close(fd)
+                        if match:
+                            raise error
+
+                    try:
+                        os.chdir(project)
+                        with patch.object(cli, "_read_jar", return_value=self.approved), patch.object(
+                                os, "close", fail_close), self.assertRaises(cli._AttachFailure) as result:
+                            cli._attach(args)
+                    finally:
+                        os.chdir(cwd)
+                    self.assertEqual((result.exception.status, result.exception.reason),
+                                     ("PARTIAL", "output-unconfirmed"))
+                    self.assertEqual((project / ATTACHED).read_bytes(), self.approved)
+
+    def test_publication_boundary(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        link, close = os.link, os.close
+        for case in ("close", "race", "move", "denied", "interrupted", "missing", "removed"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory(dir=self.work) as tmp:
+                project = Path(tmp)
+                lib = project / "lib"
+                lib.mkdir(mode=0o700)
+                final = project / ATTACHED
+
+                proc_fd = None
+
+                def interrupt_cleanup(fd):
+                    close(fd)
+                    if case == "close" and fd == proc_fd:
+                        raise KeyboardInterrupt
+
+                def publish(*args, **kwargs):
+                    nonlocal proc_fd
+                    proc_fd = kwargs["src_dir_fd"]
+                    if case == "denied":
+                        raise PermissionError(errno.EACCES, "denied")
+                    if case == "missing":
+                        raise FileNotFoundError(errno.ENOENT, "proc unavailable")
+                    if case == "removed":
+                        lib.rmdir()
+                    if case == "race":
+                        final.write_bytes(b"keep")
+                    if case == "move":
+                        lib.rename(project / "original")
+                        lib.mkdir()
+                    link(*args, **kwargs)
+                    if case == "interrupted":
+                        raise KeyboardInterrupt
+
+                cwd = os.getcwd()
+                try:
+                    os.chdir(project)
+                    with cli._open_lib() as dirs, patch.object(os, "link", publish), patch.object(
+                            os, "close", interrupt_cleanup):
+                        with self.assertRaises(cli._AttachFailure) as result:
+                            cli._PrivatePublication().publish(*dirs, self.approved)
+                finally:
+                    os.chdir(cwd)
+                expected = {"denied": "RESTRICTED", "race": "RESTRICTED", "missing": "UNSUPPORTED",
+                            "removed": "RESTRICTED"}
+                self.assertEqual(result.exception.status, expected.get(case, "PARTIAL"))
+                if case == "move":
+                    self.assertEqual((project / "original" / ATTACHED.name).read_bytes(), self.approved)
+                    self.assertEqual(result.exception.reason, "published-path-unconfirmed")
+                if case == "removed":
+                    self.assertEqual(result.exception.reason, "output-directory-changed")
+                    self.assertFalse(lib.exists())
+                elif case in ("race", "interrupted", "close"):
+                    if case != "race":
+                        self.assertEqual(result.exception.reason, "output-unconfirmed")
+                    self.assertEqual(final.read_bytes(), b"keep" if case == "race" else self.approved)
+                else:
+                    self.assertEqual(list(lib.iterdir()), [])
+
+
+@unittest.skipUnless(sys.platform == "darwin", "Darwin protected publication")
+class SdkJarAttachTest(AttachFixture):
+    private = False
+
+    def setUp(self):
+        super().setUp()
+        (self.lib / ".keep").touch()
+        self.addCleanup(self.clear_test_guards)
+        self.protect(self.lib)
+
+    def protect(self, lib):
+        os.chflags(lib, lib.stat().st_flags | stat.UF_APPEND)
+
+    def clear_test_guards(self):
+        for path in (self.project, *self.project.rglob("*")):
+            info = path.lstat()
+            flags = info.st_flags & ~(stat.UF_APPEND | stat.UF_IMMUTABLE)
+            if flags != info.st_flags:
+                os.chflags(path, flags)
+
+    def test_real_sdk_loads_from_single_source_and_separate_consumer_module(self):
+        self.check_consumers()
 
     def test_sdk_path_changed_during_class_definition_is_unconfirmed(self):
         self.assertEqual(self.attach(self.approved),

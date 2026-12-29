@@ -2,7 +2,7 @@
 
 import argparse
 from bisect import bisect_left
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import ctypes
 import errno
 from hashlib import sha256
@@ -170,6 +170,10 @@ def _check_local_apfs(fd: int) -> None:
 
 
 def _require_no_acl(fd: int) -> None:
+    if sys.platform == "linux":
+        if {"system.posix_acl_access", "system.posix_acl_default"}.intersection(os.listxattr(fd)):
+            raise _AttachFailure("RESTRICTED", "output-acl")
+        return
     # A new file and its clone can both inherit an ACL from lib. A mode of
     # 0600 alone does not exclude another principal with inherited rights.
     libc = ctypes.CDLL(None, use_errno=True)
@@ -225,20 +229,28 @@ def _confirm_directories(
 
 
 @contextmanager
-def _open_lib() -> Iterator[tuple[str, int, int]]:
-    flags = os.O_SEARCH | os.O_DIRECTORY | os.O_NOFOLLOW
-    project_path = os.getcwd()
-    project_fd = os.open(".", flags)
+def _owned_fd(fd: int) -> Iterator[int]:
+    """Report close errors on success, preserving the original failure otherwise."""
     try:
-        lib_fd = os.open("lib", flags, dir_fd=project_fd)
-        try:
-            _check_local_apfs(lib_fd)
+        yield fd
+    except BaseException:
+        with suppress(OSError, KeyboardInterrupt):
+            os.close(fd)
+        raise
+    else:
+        os.close(fd)
+
+
+@contextmanager
+def _open_lib() -> Iterator[tuple[str, int, int]]:
+    flags = (os.O_RDONLY if sys.platform == "linux" else os.O_SEARCH) | os.O_DIRECTORY | os.O_NOFOLLOW
+    project_path = os.getcwd()
+    with _owned_fd(os.open(".", flags)) as project_fd:
+        with _owned_fd(os.open("lib", flags, dir_fd=project_fd)) as lib_fd:
+            if sys.platform == "darwin":
+                _check_local_apfs(lib_fd)
             _confirm_directories(project_path, project_fd, lib_fd)
             yield project_path, project_fd, lib_fd
-        finally:
-            os.close(lib_fd)
-    finally:
-        os.close(project_fd)
 
 
 def _read_jar(limit: int) -> bytes:
@@ -725,7 +737,7 @@ def _require_output_absent(lib_fd: int) -> None:
 
 
 def _lock_lib(lib_fd: int) -> None:
-    import fcntl  # Only the Darwin attach path needs this POSIX module.
+    import fcntl  # Load only on POSIX publication paths.
 
     try:
         # Keep the lock until _open_lib closes the descriptor.
@@ -758,22 +770,26 @@ def _stage_receipt(lib_fd: int, name: str, data: bytes) -> os.stat_result:
         raise _AttachFailure("RESTRICTED", "output-directory-changed") from None
 
     try:
-        _require_no_acl(fd)
-        remaining = memoryview(data)
-        while remaining:
-            written = os.write(fd, remaining)
-            if written == 0:
-                raise _AttachFailure("PARTIAL", "output-incomplete")
-            remaining = remaining[written:]
-        os.fsync(fd)
-        return os.fstat(fd)
+        return _write_receipt(fd, data)
     finally:
         os.close(fd)
 
 
+def _write_receipt(fd: int, data: bytes) -> os.stat_result:
+    _require_no_acl(fd)
+    remaining = memoryview(data)
+    while remaining:
+        written = os.write(fd, remaining)
+        if written == 0:
+            raise _AttachFailure("PARTIAL", "output-incomplete")
+        remaining = remaining[written:]
+    os.fsync(fd)
+    return os.fstat(fd)
+
+
 def _file_metadata(info: os.stat_result) -> tuple[int, ...]:
     return (info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_gid,
-            info.st_nlink, info.st_size, info.st_flags, info.st_mtime_ns, info.st_ctime_ns)
+            info.st_nlink, info.st_size, getattr(info, "st_flags", 0), info.st_mtime_ns, info.st_ctime_ns)
 
 
 def _confirm_entry(lib_fd: int, name: str, opened: os.stat_result, failure: _AttachFailure) -> None:
@@ -940,6 +956,95 @@ def _publish_jar(
             _restore_lib_flags(lib_fd)
 
 
+@contextmanager
+def _proc_source(fd: int) -> Iterator[tuple[int, str]]:
+    """Pin the process descriptor directory and verify its entry before linking."""
+    unsupported = _AttachFailure("UNSUPPORTED", "output-filesystem")
+    try:
+        directory = os.open("/proc/self/fd", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except (FileNotFoundError, NotADirectoryError):
+        raise unsupported from None
+    with _owned_fd(directory):
+        # Linux struct statfs starts with a native word (f_type). Reserve
+        # more than the full structure, including the kernel's spare fields.
+        info = (ctypes.c_long * 64)()
+        try:
+            statfs = ctypes.CDLL(None, use_errno=True).fstatfs
+        except AttributeError:
+            raise unsupported from None
+        statfs.argtypes = (ctypes.c_int, ctypes.c_void_p)
+        statfs.restype = ctypes.c_int
+        if statfs(directory, info) != 0:
+            raise _output_error(OSError(ctypes.get_errno(), "procfs check"))
+        if info[0] != 0x9FA0:  # PROC_SUPER_MAGIC
+            raise unsupported
+        name = str(fd)
+        try:
+            source = os.stat(name, dir_fd=directory)
+        except FileNotFoundError:
+            raise unsupported from None
+        if not os.path.samestat(source, os.fstat(fd)):
+            raise unsupported
+        yield directory, name
+
+
+class _PrivatePublication:
+    # Retain the link outcome through closure of both directory descriptors.
+    may_exist = False
+
+    def publish(self, project_path: str, project_fd: int, lib_fd: int, data: bytes) -> None:
+        """Publish a verified unnamed inode in a caller-controlled Linux workspace."""
+        _lock_lib(lib_fd)
+        _require_output_absent(lib_fd)
+        unsupported = _AttachFailure("UNSUPPORTED", "output-filesystem")
+        try:
+            fd = os.open(".", os.O_TMPFILE | os.O_RDWR, 0o600, dir_fd=lib_fd)
+        except OSError as exc:
+            if exc.errno in (errno.EINVAL, errno.EISDIR, errno.ENOENT):
+                raise unsupported from None
+            raise
+        uncertain = _AttachFailure("PARTIAL", "output-unconfirmed")
+        try:
+            with _owned_fd(fd):
+                staged = _write_receipt(fd, data)
+                if staged.st_nlink != 0:
+                    raise uncertain
+                _verify_bytes(fd, data, staged, uncertain)
+                with _proc_source(fd) as (directory, name):
+                    _confirm_directories(project_path, project_fd, lib_fd)
+                    try:
+                        self.may_exist = True
+                        os.link(name, _JAR_NAME, src_dir_fd=directory, dst_dir_fd=lib_fd, follow_symlinks=True)
+                    except FileExistsError:
+                        self.may_exist = False
+                        raise _AttachFailure("RESTRICTED", "output-exists") from None
+                    except FileNotFoundError:
+                        self.may_exist = False
+                        _confirm_directories(project_path, project_fd, lib_fd)
+                        raise unsupported from None
+                    except OSError as exc:
+                        self.may_exist = False
+                        raise _output_error(exc) from None
+                try:
+                    os.fsync(fd)
+                    os.fsync(lib_fd)
+                    published = os.fstat(fd)
+                    if published.st_nlink != 1:
+                        raise uncertain
+                    _verify_bytes(fd, data, published, uncertain)
+                    _confirm_entry(lib_fd, _JAR_NAME, published, uncertain)
+                except (_AttachFailure, OSError, KeyboardInterrupt):
+                    raise uncertain from None
+                try:
+                    _confirm_directories(project_path, project_fd, lib_fd)
+                except (_AttachFailure, OSError, KeyboardInterrupt):
+                    raise _AttachFailure("PARTIAL", "published-path-unconfirmed") from None
+        except (KeyboardInterrupt, OSError):
+            if self.may_exist:
+                raise uncertain from None
+            raise
+
+
 def _attach(args: argparse.Namespace) -> dict:
     if args.approved_release_id is None or args.approved_sha256 is None:
         raise _AttachFailure("UNKNOWN", "approval-missing")
@@ -947,12 +1052,19 @@ def _attach(args: argparse.Namespace) -> dict:
         raise _AttachFailure("INVALID", "invalid-byte-limit")
     if args.lib_dir != "lib":
         raise _AttachFailure("RESTRICTED", "unsafe-output-directory")
-    if (sys.platform != "darwin"
-            or not all(hasattr(os, flag) for flag in ("O_SEARCH", "O_DIRECTORY", "O_NOFOLLOW"))
+    if args.private_lib:
+        supported = (sys.platform == "linux" and hasattr(os, "O_TMPFILE")
+                     and hasattr(os, "listxattr") and os.link in os.supports_dir_fd
+                     and os.link in os.supports_follow_symlinks)
+    else:
+        supported = sys.platform == "darwin" and hasattr(os, "O_SEARCH")
+    if (not supported
+            or not all(hasattr(os, flag) for flag in ("O_DIRECTORY", "O_NOFOLLOW"))
             or not {os.open, os.stat} <= os.supports_dir_fd
             or os.stat not in os.supports_follow_symlinks):
         raise _AttachFailure("UNSUPPORTED", "output-filesystem")
 
+    publication = _PrivatePublication() if args.private_lib else None
     try:
         with _open_lib() as (project_path, project_fd, lib_fd):
             data = _read_jar(args.max_bytes)
@@ -966,9 +1078,17 @@ def _attach(args: argparse.Namespace) -> dict:
                 raise _AttachFailure(status, reason)
             digest = receipt["sha256"]
             assert digest is not None  # A matched in-memory receipt always has a fingerprint.
-            _publish_jar(project_path, project_fd, lib_fd, data, digest,
-                         keep_protected=args.keep_lib_protected)
-    except OSError as exc:
+            if publication is not None:
+                publication.publish(project_path, project_fd, lib_fd, data)
+            else:
+                _publish_jar(project_path, project_fd, lib_fd, data, digest,
+                             keep_protected=args.keep_lib_protected)
+    except (OSError, KeyboardInterrupt) as exc:
+        # Directory cleanup runs after publication and can itself fail.
+        if publication is not None and publication.may_exist:
+            raise _AttachFailure("PARTIAL", "output-unconfirmed") from None
+        if isinstance(exc, KeyboardInterrupt):
+            raise _AttachFailure("PARTIAL", "interrupted") from None
         if exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
             raise _AttachFailure("RESTRICTED", "unsafe-output-directory") from None
         raise _output_error(exc) from None
@@ -989,12 +1109,15 @@ def main() -> int:
     attach = commands.add_parser("attach", help="Attach an approved JAR from standard input.",
                                  allow_abbrev=False)
     attach.add_argument("--lib-dir", required=True,
-                        help="The existing lib opened at startup in the current project on local APFS. "
-                             "The project and lib must be owned by you, with no shared write "
-                             "access or extended ACLs. lib must be append-only during publication.")
-    attach.add_argument("--keep-lib-protected", action="store_true",
-                        help="Allow setting lib append-only and keeping it protected once the final "
-                             "JAR may exist.")
+                        help="Existing lib opened at startup. Own both project and lib, without "
+                             "shared writes or extended ACLs.")
+    policy = attach.add_mutually_exclusive_group()
+    policy.add_argument("--private-lib", action="store_true",
+                        help="Linux private workspace with trusted owner, procfs and O_TMPFILE. "
+                             "Atomic no-replace publication only. No lasting write protection.")
+    policy.add_argument("--keep-lib-protected", action="store_true",
+                        help="Local APFS. Allow setting lib append-only and keeping it protected "
+                             "once the final JAR may exist.")
     attach.add_argument("--release-id", required=True, help="Selected release ID.")
     attach.add_argument("--approved-release-id", help="Independently approved release ID.")
     attach.add_argument("--approved-sha256", help="Independently approved SHA-256.")
