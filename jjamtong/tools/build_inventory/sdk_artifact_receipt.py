@@ -1094,6 +1094,10 @@ class _PrivatePublication:
                         raise uncertain
                 _confirm_directories(project_path, project_fd, lib_fd)
         except _AttachFailure as exc:
+            if self.may_exist and exc.reason.endswith("-stage-unconfirmed"):
+                if exc.reason != "published-path-unconfirmed-stage-unconfirmed":
+                    raise _AttachFailure("PARTIAL", "output-unconfirmed-stage-unconfirmed") from None
+                raise
             if self.may_exist and exc.reason != "published-path-unconfirmed":
                 raise uncertain from None
             raise
@@ -1119,6 +1123,7 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
     share_read_write = 3  # Deliberately omit FILE_SHARE_DELETE.
     reparse_point = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT
     may_exist = False
+    pending_cleanup = None
 
     class UnicodeString(ctypes.Structure):
         _fields_ = [("length", ctypes.c_uint16), ("maximum_length", ctypes.c_uint16),
@@ -1194,6 +1199,7 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
 
     @contextmanager
     def child(parent, name, access, share, options, *, create=False, absent_ok=False):
+        nonlocal pending_cleanup
         encoded = name.encode("utf-16-le", "surrogatepass")
         buffer = ctypes.create_string_buffer(encoded, len(encoded) + 2)
         path = UnicodeString(len(encoded), sizeof(buffer), ctypes.addressof(buffer))
@@ -1213,6 +1219,15 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
                 if not (absent_ok and error == 2):
                     raise failure(error)
             yield handle.value
+        except (_AttachFailure, OSError, KeyboardInterrupt) as exc:
+            if create and handle.value and not may_exist:
+                if isinstance(exc, _AttachFailure):
+                    pending_cleanup = exc.reason
+                elif isinstance(exc, OSError):
+                    pending_cleanup = failure(getattr(exc, "winerror", None)).reason
+                else:
+                    pending_cleanup = "interrupted"
+            raise
         finally:
             if handle.value:
                 try:
@@ -1223,6 +1238,8 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
                             raise _AttachFailure("PARTIAL", "output-cleanup-incomplete")
                 finally:
                     release(handle)
+                if create:
+                    pending_cleanup = None
 
     def publish(data: bytes) -> None:
         nonlocal may_exist
@@ -1309,6 +1326,8 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
     except (OSError, KeyboardInterrupt, _AttachFailure) as exc:
         if may_exist:
             raise uncertain from None
+        if pending_cleanup is not None:
+            raise _AttachFailure("PARTIAL", pending_cleanup + "-stage-unconfirmed") from None
         if isinstance(exc, KeyboardInterrupt):
             raise _AttachFailure("PARTIAL", "interrupted") from None
         if isinstance(exc, OSError):

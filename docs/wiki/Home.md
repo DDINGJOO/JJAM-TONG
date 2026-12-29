@@ -56,7 +56,7 @@ Linux, Windows 또는 macOS에서 앱의 프로젝트 루트로 이동한다. �
 
 Linux와 Windows에서는 설치 이후 소유자의 파일 변경이나 삭제를 막지 않는다. 실행 계정을 공유하거나 이 계정으로 신뢰할 수 없는 프로세스가 동작하는 환경에서는 이 방식을 사용하지 않는다. 실행할 때마다 아래 Java 예제처럼 승인 지문을 다시 대조한다. 자바가 파일 식별자(`fileKey`)를 제공하지 않으면 예제는 실행 후 JAR을 다시 읽어 실행에 사용한 바이트와 비교한다. 같은 내용의 다른 파일로 바뀌었는지는 구분할 수 없다.
 
-Linux나 Windows에서 `PARTIAL`과 `output-unconfirmed`가 표시돼도 최종 JAR이 남아 있을 수 있다. 파일 위치와 지문을 다시 확인할 때까지 사용을 보류한다.
+Linux나 Windows에서 `PARTIAL`과 `output-unconfirmed`가 표시돼도 최종 JAR이 남아 있을 수 있다. Linux에서 `published-path-unconfirmed-stage-unconfirmed`가 표시되면 경로 확인과 임시 파일 정리가 모두 실패해 최종 JAR과 임시 파일이 함께 남을 수 있다. 파일 위치와 지문을 다시 확인할 때까지 사용을 보류한다.
 
 Linux와 macOS에서 여러 연결 명령이 잠금을 두고 경쟁하면 `output-busy`를 표시한다. 로컬 APFS의 원자적 복제를 사용할 수 없으면 `UNSUPPORTED`를 표시한다.
 
@@ -152,7 +152,7 @@ Windows에서는 명령 프롬프트(`cmd.exe`)에서 아래처럼 바이너리 
 python -I -B sdk_artifact_receipt.py attach --private-lib --lib-dir lib --release-id sdk-v1 --approved-release-id sdk-v1 --approved-sha256 "%APPROVED_SHA256%" < input.jar
 ```
 
-도구는 표준 입력에서 받은 일반 SDK JAR을 승인값과 대조한다. 입력 상한은 16 MiB이며 압축을 푼 내용의 상한은 64 MiB다. Linux와 macOS용 셸 예제는 승인 환경 변수가 빠지면 원본을 열지 않는다. 명령을 직접 실행할 때 승인 옵션을 생략하면 Python 도구가 표준 입력을 읽기 전에 `UNKNOWN`과 `approval-missing`을 표시한다. 릴리스 ID나 지문이 다르면 `MISMATCH`, 입력이 중단되거나 상한을 넘으면 `PARTIAL`과 사유를 표시한다. 바깥 JAR의 종료 레코드를 끝까지 읽고 중앙 디렉터리의 위치나 크기가 잘못됐음을 확인하면 `UNSUPPORTED`(`jar-format`)를 표시한다. 내부 리소스의 종료 레코드만 읽었거나 손상 때문에 바깥 JAR의 끝을 확인할 수 없으면 `PARTIAL`(`read-incomplete`)로 처리한다. 기존 최종 파일이나 심볼릭 링크가 있으면 `RESTRICTED`를 표시하고 그대로 보존한다.
+도구는 표준 입력에서 받은 일반 SDK JAR을 승인값과 대조한다. 입력 상한은 16 MiB이며 압축을 푼 내용의 상한은 64 MiB다. Linux와 macOS용 셸 예제는 승인 환경 변수가 빠지면 원본을 열지 않는다. Windows 예제에서 지문을 빈 문자열로 전달하면 정상 JAR을 읽은 뒤 `INVALID`와 `invalid-approved-sha256`을 표시한다. 명령을 직접 실행할 때 승인 옵션을 생략하면 Python 도구가 표준 입력을 읽기 전에 `UNKNOWN`과 `approval-missing`을 표시한다. 릴리스 ID나 지문이 다르면 `MISMATCH`, 입력이 중단되거나 상한을 넘으면 `PARTIAL`과 사유를 표시한다. 바깥 JAR의 종료 레코드를 끝까지 읽고 중앙 디렉터리의 위치나 크기가 잘못됐음을 확인하면 `UNSUPPORTED`(`jar-format`)를 표시한다. 내부 리소스의 종료 레코드만 읽었거나 손상 때문에 바깥 JAR의 끝을 확인할 수 없으면 `PARTIAL`(`read-incomplete`)로 처리한다. 기존 최종 파일이나 심볼릭 링크가 있으면 `RESTRICTED`를 표시하고 그대로 보존한다.
 
 Windows에서는 명령 프롬프트가 먼저 입력 파일을 연다. 파일을 열 수 없으면 Python이 시작되지 않으므로 도구의 JSON 응답도 없다. 명령을 직접 실행할 때는 종료 코드와 응답을 함께 확인한다.
 
@@ -168,7 +168,7 @@ Linux와 macOS에서 도구는 시작할 때 프로젝트의 실제 경로를 �
 
 두 운영체제에서 마지막 확인과 발행 사이에 `lib` 자체나 프로젝트 또는 그 상위 폴더가 이동하면 처음 연 `lib`에 최종 파일이 생길 수 있다. 도구는 원래 경로에 새로 들어온 디렉터리에 쓰지 않는다. 처음 연 `lib`에서 최종 파일의 바이트를 검증하고 파일과 디렉터리의 동기화를 확인했지만 경로나 보호 상태를 다시 확인하지 못하면 `PARTIAL`과 `published-path-unconfirmed`를 표시한다. `ATTACHED`를 확인하기 전에 명령이 중단된 경우에도 파일 위치와 지문을 다시 확인할 때까지 사용을 보류한다. 확인 시점 이후에도 경로가 유지된다는 보장은 없다.
 
-Windows에서는 드라이브 루트부터 기존 `lib`까지 디렉터리 핸들을 열어 둔다. 이 핸들을 유지하는 동안 디렉터리 이동을 제한하고, 검증한 임시 파일의 이름을 변경해 기존 파일을 덮어쓰지 않고 발행한다. 임시 파일 삭제나 핸들 닫기를 확인하지 못하면 `PARTIAL`과 `output-cleanup-incomplete`를 표시한다. 남은 `.sdk-*.tmp` 파일은 소유자와 내용을 확인한 뒤 정리한다. 이름 변경이 성공했을 수 있지만 결과를 확인하지 못하면 `PARTIAL`과 `output-unconfirmed`를 표시한다.
+Windows에서는 드라이브 루트부터 기존 `lib`까지 디렉터리 핸들을 열어 둔다. 이 핸들을 유지하는 동안 디렉터리 이동을 제한하고, 검증한 임시 파일의 이름을 변경해 기존 파일을 덮어쓰지 않고 발행한다. 오류가 발생한 뒤 임시 파일을 정리하지 못하면 `PARTIAL`을 표시하고 최초 사유 뒤에 `-stage-unconfirmed`를 붙인다. 그 밖에 핸들 닫기를 확인하지 못하면 `PARTIAL`과 `output-cleanup-incomplete`를 표시한다. 남은 `.sdk-*.tmp` 파일은 소유자와 내용을 확인한 뒤 정리한다. 이름 변경이 성공했을 수 있지만 결과를 확인하지 못하면 `PARTIAL`과 `output-unconfirmed`를 표시한다.
 
 파일과 경로가 모두 확인되면 `ATTACHED`와 상대 경로, 선택한 릴리스 ID, 지문을 표시한다. 이때만 [Java 예제](../../experiments/sdk_jar_attach/Consumer.java)를 프로젝트 루트에 두고 JDK 21로 컴파일하고 실행한다.
 

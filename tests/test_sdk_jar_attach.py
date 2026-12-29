@@ -334,6 +334,13 @@ class WindowsAttachTest(AttachFixture):
         real_close.argtypes = [ctypes.c_void_p]
         real_close.restype = ctypes.c_int
 
+        def deny_write(*args):
+            ctypes.set_last_error(5)
+            return 0
+
+        keep = self.lib / "existing"
+        keep.write_bytes(b"keep")
+
         def close_with_error(handle):
             self.assertTrue(real_close(handle))
             ctypes.set_last_error(5)
@@ -343,7 +350,7 @@ class WindowsAttachTest(AttachFixture):
         try:
             os.chdir(self.project)
             with patch.object(ctypes, "WinDLL", side_effect=[kernel, native]), \
-                    patch.object(kernel, "WriteFile", return_value=0), \
+                    patch.object(kernel, "WriteFile", side_effect=deny_write), \
                     patch.object(native, "NtSetInformationFile", return_value=-1) as deletion, \
                     patch.object(kernel, "CloseHandle", side_effect=close_with_error):
                 with self.assertRaises(cli._AttachFailure) as result:
@@ -351,8 +358,9 @@ class WindowsAttachTest(AttachFixture):
                         publish(self.approved)
             self.assertEqual(deletion.call_args.args[-1], 13)
             self.assertEqual((result.exception.status, result.exception.reason),
-                             ("PARTIAL", "output-cleanup-incomplete"))
-            stage, = self.lib.iterdir()
+                             ("PARTIAL", "output-denied-stage-unconfirmed"))
+            self.assertEqual(keep.read_bytes(), b"keep")
+            stage, = set(self.lib.iterdir()) - {keep}
             self.assertRegex(stage.name, r"^\.sdk-[0-9a-f]{32}\.tmp$")
         finally:
             os.chdir(cwd)
@@ -376,6 +384,7 @@ class WindowsAttachTest(AttachFixture):
         self.check_consumers()
 
     def test_missing_approval_mismatch_truncation_and_protected_mode(self):
+        self.assert_failure(self.attach(self.approved, pin=""), "INVALID", "invalid-approved-sha256")
         self.assert_failure(self.attach(self.approved, pin=None), "UNKNOWN", "approval-missing")
         self.assert_failure(self.attach(self.alternate), "MISMATCH", "sha256-mismatch")
         self.assert_failure(self.attach(self.approved, max_bytes=1), "PARTIAL", "byte-limit")
@@ -459,6 +468,31 @@ class LinuxAttachTest(AttachFixture):
             self.assertRegex(stage.name, r"^\.sdk-[0-9a-f]{32}\.tmp$")
             self.assertEqual(stage.read_bytes(), b"")
         finally:
+            os.chdir(cwd)
+
+    def test_path_check_and_cleanup_both_fail_after_link(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        cwd, link = os.getcwd(), os.link
+
+        def change_permissions(*args, **kwargs):
+            link(*args, **kwargs)
+            self.lib.chmod(0o777)
+
+        try:
+            os.chdir(self.project)
+            with cli._open_lib() as dirs, patch.object(os, "O_TMPFILE", 0):
+                with patch.object(os, "link", change_permissions), \
+                        patch.object(os, "unlink", side_effect=OSError(errno.EROFS, "cleanup")):
+                    with self.assertRaises(cli._AttachFailure) as result:
+                        cli._PrivatePublication().publish(*dirs, self.approved)
+            self.assertEqual((result.exception.status, result.exception.reason),
+                             ("PARTIAL", "published-path-unconfirmed-stage-unconfirmed"))
+            final = self.project / ATTACHED
+            stage, = set(self.lib.iterdir()) - {final}
+            self.assertTrue(stage.samefile(final))
+            self.assertEqual(final.read_bytes(), self.approved)
+        finally:
+            self.lib.chmod(0o700)
             os.chdir(cwd)
 
     def test_named_stage_final_check_reports_possible_output(self):
