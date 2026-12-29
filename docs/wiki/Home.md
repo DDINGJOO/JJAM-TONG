@@ -42,6 +42,8 @@ Playground 검증 브랜치에서 실제 GitHub Actions가 생성한 두 커밋�
 
 Java 앱 개발자는 [기동 시 빌드 확인](../contracts/LOCAL-JAVA-STARTUP-BUILD.md)에서 승인 명세와 실행 파일을 대조하고 계측 코드에 빌드 식별 정보를 전달하는 방법을 확인할 수 있다.
 
+기존 OpenTelemetry 앱 개발자는 JDK 21과 별도 승인 목록으로 어댑터·버전 근거 계약 및 OpenTelemetry 1.66.0 JAR을 대조한다. Linux와 macOS에서 쓰기를 승인한 프로젝트 루트와 그 바로 아래 만들 새 이름을 지정한다. 설치기는 검증한 JAR을 한꺼번에 공개하며 기존 항목을 덮어쓰지 않는다. 프로젝트 내 위치를 게시까지 보장할 수 없는 별도 하위 폴더에는 설치하지 않는다. 실행 예제는 검증한 JAR의 비공개 사본으로 컴파일하고 실행해 전파 문맥 상태, 어댑터 릴리스와 승인 지문을 표시한다. 승인된 릴리스와 JAR의 릴리스가 다르면 `MISMATCH`를 반환한다. 요청 수집과 자바 가상 머신(JVM) 세션 결속은 별도 범위다. [오프라인 클래스 경로 설치](../../jjamtong/sdk/java/otel-context/README.md#오프라인-클래스-경로-설치) · [버전 근거 스토리 #6](https://github.com/DDINGJOO/JJAM-TONG/issues/6) · [승인 지문 대조 #345](https://github.com/DDINGJOO/JJAM-TONG/issues/345)
+
 ## 승인한 Java SDK JAR 연결
 
 Linux 또는 macOS에서 앱의 프로젝트 루트로 이동한다. 프로젝트 루트와 같은 볼륨에 기존 `lib` 디렉터리가 있어야 하며, 실행 계정에 이 디렉터리의 쓰기·탐색 권한이 필요하다. 비어 있어도 된다. 실행 계정은 프로젝트 루트와 `lib`를 모두 소유해야 한다. 그룹이나 다른 계정에 쓰기 권한을 주었거나 확장 접근 제어 목록(ACL)을 설정한 디렉터리에서는 발행을 거부한다.
