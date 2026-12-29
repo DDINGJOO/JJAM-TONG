@@ -14,7 +14,7 @@ import signal
 import stat
 from struct import Struct, error as StructError
 import sys
-from typing import Iterator, Optional, TypedDict
+from typing import Callable, Iterator, Optional, TypedDict
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo, is_zipfile
 from zlib import crc32, decompressobj, error as ZlibError
 
@@ -256,6 +256,9 @@ def _open_lib() -> Iterator[tuple[str, int, int]]:
 def _read_jar(limit: int) -> bytes:
     data = bytearray()
     try:
+        if sys.platform == "win32":
+            import msvcrt
+            msvcrt.setmode(0, os.O_BINARY)
         # Use the stdin descriptor so would-block and EOF remain distinct.
         while len(data) <= limit:
             chunk = os.read(0, min(64 * 1024, limit - len(data) + 1))
@@ -988,30 +991,75 @@ def _proc_source(fd: int) -> Iterator[tuple[int, str]]:
         yield directory, name
 
 
+@contextmanager
+def _private_stage(lib_fd: int) -> Iterator[tuple[int, Optional[str]]]:
+    """Use a named file only when unnamed temporary files are unavailable."""
+    if hasattr(os, "O_TMPFILE"):
+        try:
+            fd = os.open(".", os.O_TMPFILE | os.O_RDWR, 0o600, dir_fd=lib_fd)
+        except OSError as exc:
+            if exc.errno not in (errno.EINVAL, errno.EISDIR, errno.EOPNOTSUPP, errno.ENOSYS):
+                raise
+        else:
+            with _owned_fd(fd):
+                yield fd, None
+            return
+
+    # The caller grants a private workspace. A random, exclusive name is
+    # never used as the source for publication. Only the verified fd is.
+    name = ".sdk-" + os.urandom(16).hex() + ".tmp"
+    flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    with _owned_fd(os.open(name, flags, 0o600, dir_fd=lib_fd)) as fd:
+        def remove_stage() -> None:
+            try:
+                entry = os.stat(name, dir_fd=lib_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                return
+            if not os.path.samestat(entry, os.fstat(fd)):
+                raise _AttachFailure("PARTIAL", "stage-replaced")
+            os.unlink(name, dir_fd=lib_fd)
+
+        try:
+            yield fd, name
+        except BaseException as primary:
+            try:
+                remove_stage()
+            except (_AttachFailure, OSError, KeyboardInterrupt):
+                if isinstance(primary, _AttachFailure):
+                    reason = primary.reason
+                elif isinstance(primary, OSError):
+                    reason = _output_error(primary).reason
+                elif isinstance(primary, KeyboardInterrupt):
+                    reason = "interrupted"
+                else:
+                    raise primary
+                raise _AttachFailure("PARTIAL", reason + "-stage-unconfirmed") from None
+            raise
+        else:
+            remove_stage()
+
+
 class _PrivatePublication:
     # Retain the link outcome through closure of both directory descriptors.
     may_exist = False
 
     def publish(self, project_path: str, project_fd: int, lib_fd: int, data: bytes) -> None:
-        """Publish a verified unnamed inode in a caller-controlled Linux workspace."""
+        """Publish a verified inode in a caller-controlled Linux workspace."""
         _lock_lib(lib_fd)
         _require_output_absent(lib_fd)
         unsupported = _AttachFailure("UNSUPPORTED", "output-filesystem")
-        try:
-            fd = os.open(".", os.O_TMPFILE | os.O_RDWR, 0o600, dir_fd=lib_fd)
-        except OSError as exc:
-            if exc.errno in (errno.EINVAL, errno.EISDIR, errno.ENOENT):
-                raise unsupported from None
-            raise
         uncertain = _AttachFailure("PARTIAL", "output-unconfirmed")
         try:
-            with _owned_fd(fd):
+            with _private_stage(lib_fd) as (fd, stage):
                 staged = _write_receipt(fd, data)
-                if staged.st_nlink != 0:
+                links = 0 if stage is None else 1
+                if staged.st_nlink != links:
                     raise uncertain
                 _verify_bytes(fd, data, staged, uncertain)
                 with _proc_source(fd) as (directory, name):
                     _confirm_directories(project_path, project_fd, lib_fd)
+                    if stage is not None:
+                        _confirm_entry(lib_fd, stage, staged, _AttachFailure("PARTIAL", "stage-replaced"))
                     try:
                         self.may_exist = True
                         os.link(name, _JAR_NAME, src_dir_fd=directory, dst_dir_fd=lib_fd, follow_symlinks=True)
@@ -1029,7 +1077,7 @@ class _PrivatePublication:
                     os.fsync(fd)
                     os.fsync(lib_fd)
                     published = os.fstat(fd)
-                    if published.st_nlink != 1:
+                    if published.st_nlink != links + 1:
                         raise uncertain
                     _verify_bytes(fd, data, published, uncertain)
                     _confirm_entry(lib_fd, _JAR_NAME, published, uncertain)
@@ -1039,10 +1087,273 @@ class _PrivatePublication:
                     _confirm_directories(project_path, project_fd, lib_fd)
                 except (_AttachFailure, OSError, KeyboardInterrupt):
                     raise _AttachFailure("PARTIAL", "published-path-unconfirmed") from None
+            if stage is not None:
+                os.fsync(lib_fd)
+                with _verified_file(lib_fd, _JAR_NAME, data) as (_, final):
+                    if not os.path.samestat(final, published):
+                        raise uncertain
+                _confirm_directories(project_path, project_fd, lib_fd)
+        except _AttachFailure as exc:
+            if self.may_exist and exc.reason.endswith("-stage-unconfirmed"):
+                if exc.reason != "published-path-unconfirmed-stage-unconfirmed":
+                    raise _AttachFailure("PARTIAL", "output-unconfirmed-stage-unconfirmed") from None
+                raise
+            if self.may_exist and exc.reason != "published-path-unconfirmed":
+                raise uncertain from None
+            raise
         except (KeyboardInterrupt, OSError):
             if self.may_exist:
                 raise uncertain from None
             raise
+
+
+@contextmanager
+def _windows_lib() -> Iterator[Callable[[bytes], None]]:
+    """Pin a private local NTFS workspace and publish relative to its lib handle."""
+    from contextlib import ExitStack
+    from ctypes import byref, sizeof, wintypes
+    from uuid import uuid4
+
+    unsupported = _AttachFailure("UNSUPPORTED", "output-filesystem")
+    unsafe = _AttachFailure("RESTRICTED", "unsafe-output-directory")
+    uncertain = _AttachFailure("PARTIAL", "output-unconfirmed")
+    Dword, Handle, Pointer = ctypes.c_uint32, wintypes.HANDLE, ctypes.c_void_p
+    synchronize, read_attributes = 0x00100000, 0x80
+    traverse, add_file = 0x20, 0x02
+    share_read_write = 3  # Deliberately omit FILE_SHARE_DELETE.
+    reparse_point = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT
+    may_exist = False
+    cleanup_error = None
+
+    class UnicodeString(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_uint16), ("maximum_length", ctypes.c_uint16),
+                    ("buffer", Pointer)]
+
+    class ObjectAttributes(ctypes.Structure):
+        _fields_ = [("length", Dword), ("root_directory", Handle), ("name", Pointer),
+                    ("attributes", Dword), ("security_descriptor", Pointer), ("qos", Pointer)]
+
+    class IoStatus(ctypes.Structure):
+        _fields_ = [("status_or_pointer", Pointer), ("information", ctypes.c_size_t)]
+
+    class RenameInfo(ctypes.Structure):
+        _fields_ = [("replace_if_exists", ctypes.c_ubyte), ("root_directory", Handle),
+                    ("name_length", Dword), ("name", ctypes.c_uint16 * len(_JAR_NAME))]
+
+    def bind(dll, name, result, *arguments):
+        function = getattr(dll, name)
+        function.argtypes = arguments
+        function.restype = result
+        return function
+
+    try:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        native = ctypes.WinDLL("ntdll")
+        drive_type = bind(kernel, "GetDriveTypeW", Dword, wintypes.LPCWSTR)
+        create_root = bind(kernel, "CreateFileW", Handle, wintypes.LPCWSTR, Dword, Dword,
+                           Pointer, Dword, Dword, Handle)
+        volume_name = bind(kernel, "GetFinalPathNameByHandleW", Dword, Handle, Pointer, Dword, Dword)
+        volume_info = bind(kernel, "GetVolumeInformationByHandleW", wintypes.BOOL, Handle,
+                           Pointer, Dword, Pointer, Pointer, Pointer, Pointer, Dword)
+        file_info = bind(kernel, "GetFileInformationByHandleEx", wintypes.BOOL, Handle,
+                         ctypes.c_int, Pointer, Dword)
+        close = bind(kernel, "CloseHandle", wintypes.BOOL, Handle)
+        flush = bind(kernel, "FlushFileBuffers", wintypes.BOOL, Handle)
+        write = bind(kernel, "WriteFile", wintypes.BOOL, Handle, ctypes.c_char_p, Dword, Pointer, Pointer)
+        read = bind(kernel, "ReadFile", wintypes.BOOL, Handle, Pointer, Dword, Pointer, Pointer)
+        seek = bind(kernel, "SetFilePointerEx", wintypes.BOOL, Handle, ctypes.c_int64, Pointer, Dword)
+        to_winerror = bind(native, "RtlNtStatusToDosError", Dword, ctypes.c_int32)
+        open_relative = bind(native, "NtCreateFile", ctypes.c_int32, Pointer, Dword, Pointer, Pointer,
+                             Pointer, Dword, Dword, Dword, Dword, Pointer, Dword)
+        set_info = bind(native, "NtSetInformationFile", ctypes.c_int32, Handle, Pointer, Pointer,
+                        Dword, ctypes.c_int)
+    except (AttributeError, OSError):
+        raise unsupported from None
+
+    def failure(error: Optional[int]) -> _AttachFailure:
+        if error in (80, 183):  # ERROR_FILE_EXISTS, ERROR_ALREADY_EXISTS
+            return _AttachFailure("RESTRICTED", "output-exists")
+        if error in (5, 19, 32, 33, 303, 1314):  # Access, write protection, sharing, delete pending.
+            return _AttachFailure("RESTRICTED", "output-denied")
+        if error in (2, 3, 123, 267, 1920, 1921, 4395):  # Missing, invalid, or reparsed path.
+            return unsafe
+        if error in (1, 17, 50, 87, 120):  # Unsupported operation, volume, or native option.
+            return unsupported
+        if error in (995, 1235):  # Aborted operation or request.
+            return _AttachFailure("PARTIAL", "interrupted")
+        return _AttachFailure("PARTIAL", "output-incomplete")
+
+    def release(handle, *, deleting=False):
+        # Finish unwinding every handle without masking a pending input or write error.
+        nonlocal cleanup_error
+        try:
+            if close(handle):
+                return
+        except (OSError, KeyboardInterrupt):
+            pass
+        if deleting:
+            cleanup_error = "stage-unconfirmed"
+        elif cleanup_error is None:
+            cleanup_error = "cleanup-incomplete"
+
+    def check(result):
+        if not result:
+            raise failure(ctypes.get_last_error())
+
+    def attributes(handle) -> int:
+        tag = (Dword * 2)()  # FILE_ATTRIBUTE_TAG_INFO
+        check(file_info(handle, 9, byref(tag), sizeof(tag)))
+        return tag[0]
+
+    @contextmanager
+    def child(parent, name, access, share, options, *, create=False, absent_ok=False):
+        nonlocal cleanup_error
+        encoded = name.encode("utf-16-le", "surrogatepass")
+        buffer = ctypes.create_string_buffer(encoded, len(encoded) + 2)
+        path = UnicodeString(len(encoded), sizeof(buffer), ctypes.addressof(buffer))
+        # OBJ_CASE_INSENSITIVE | OBJ_DONT_REPARSE. Each name is a single component.
+        object_attrs = ObjectAttributes(sizeof(ObjectAttributes), parent, ctypes.addressof(path),
+                                        0x1040, None, None)
+        handle = Handle()
+        try:
+            # FILE_CREATE / FILE_OPEN, FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT.
+            status = open_relative(byref(handle), access | synchronize, byref(object_attrs),
+                                   byref(IoStatus()), None, 0x80 if create else 0, share,
+                                   2 if create else 1, options | 0x00200020, None, 0)
+            if status != 0:
+                error = to_winerror(status)
+                if absent_ok and error in (1920, 1921, 4395):
+                    raise _AttachFailure("RESTRICTED", "output-symlink")
+                if not (absent_ok and error == 2):
+                    raise failure(error)
+            yield handle.value
+        finally:
+            if handle.value:
+                deleting = create and not may_exist
+                try:
+                    if deleting:
+                        # FileDispositionInformation deletes only this exclusively created handle.
+                        delete = ctypes.c_ubyte(1)
+                        if set_info(handle, byref(IoStatus()), byref(delete), sizeof(delete), 13) != 0:
+                            cleanup_error = "stage-unconfirmed"
+                except (OSError, KeyboardInterrupt):
+                    cleanup_error = "stage-unconfirmed"
+                finally:
+                    release(handle, deleting=deleting)
+
+    def publish(data: bytes) -> None:
+        nonlocal may_exist
+        if attributes(lib) & reparse_point:
+            raise unsafe
+        with child(lib, _JAR_NAME, read_attributes, 7, 0, absent_ok=True) as existing:
+            if existing is not None:
+                reason = "output-symlink" if attributes(existing) & reparse_point else "output-exists"
+                raise _AttachFailure("RESTRICTED", reason)
+        # GENERIC_READ | GENERIC_WRITE | DELETE, no sharing, FILE_NON_DIRECTORY_FILE.
+        with child(lib, f".sdk-{uuid4().hex}.tmp", 0xC0010000, 0, 0x40, create=True) as staged:
+            count = Dword()
+            check(write(staged, data, len(data), byref(count), None))
+            if count.value != len(data):
+                raise _AttachFailure("PARTIAL", "output-incomplete")
+            check(flush(staged))
+            check(seek(staged, 0, None, 0))  # FILE_BEGIN
+            buffer = ctypes.create_string_buffer(64 * 1024)
+            mismatch = _AttachFailure("MISMATCH", "output-bytes-mismatch")
+            for offset in range(0, len(data), sizeof(buffer)):
+                expected = data[offset:offset + sizeof(buffer)]
+                check(read(staged, buffer, len(expected), byref(count), None))
+                if count.value != len(expected) or buffer[:count.value] != expected:
+                    raise mismatch
+            check(read(staged, buffer, 1, byref(count), None))
+            if count.value:
+                raise mismatch
+            if attributes(lib) & reparse_point:
+                raise unsafe
+
+            target = RenameInfo(0, lib, len(_JAR_NAME) * 2, tuple(map(ord, _JAR_NAME)))
+            # An interruption across the native return leaves the rename outcome unknown.
+            may_exist = True
+            status = set_info(staged, byref(IoStatus()), byref(target), sizeof(target), 10)
+            if status < 0:
+                may_exist = False
+                raise failure(to_winerror(status))
+            if status != 0:
+                raise uncertain
+            check(flush(staged))
+
+    try:
+        project = os.getcwd()
+        if project.startswith("\\\\?\\"):
+            project = project[4:]
+        if re.match(r"[A-Za-z]:\\", project) is None:
+            raise unsupported
+        drive = project[:3]
+        parts = project[3:].split("\\") if project[3:] else []
+        if any(not part or part in (".", "..") or re.search(r"[:/\0]", part) for part in parts):
+            raise unsafe
+        if drive_type(drive) != 3:  # DRIVE_FIXED
+            raise unsupported
+        with ExitStack() as pinned:
+            # OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT.
+            root = create_root(drive, read_attributes | traverse, share_read_write,
+                               None, 3, 0x02200000, None)
+            if root == Handle(-1).value:
+                raise failure(ctypes.get_last_error())
+            pinned.callback(release, root)
+            guid = ctypes.create_unicode_buffer(64)
+            length = volume_name(root, guid, len(guid), 9)  # VOLUME_NAME_GUID | FILE_NAME_OPENED
+            # A SUBST drive rooted inside another directory would bypass the ancestor checks.
+            guid_root = r"\\\\\?\\Volume\{[0-9a-fA-F-]{36}\}\\"
+            if not 0 < length < len(guid) or not re.fullmatch(guid_root, guid.value):
+                raise unsupported
+            fs = ctypes.create_unicode_buffer(16)
+            check(volume_info(root, None, 0, None, None, None, fs, len(fs)))
+            if fs.value != "NTFS":
+                raise unsupported
+            directory = root
+            for component in parts:
+                if attributes(directory) & reparse_point:
+                    raise unsafe
+                directory = pinned.enter_context(child(directory, component, read_attributes | traverse,
+                                                       share_read_write, 1))  # FILE_DIRECTORY_FILE
+            if attributes(directory) & reparse_point:
+                raise unsafe
+            lib = pinned.enter_context(child(directory, "lib", read_attributes | traverse | add_file,
+                                             share_read_write, 1))
+            if attributes(lib) & reparse_point:
+                raise unsafe
+            yield publish
+    except (OSError, KeyboardInterrupt, _AttachFailure) as exc:
+        if may_exist:
+            raise uncertain from None
+        if isinstance(exc, KeyboardInterrupt):
+            primary = _AttachFailure("PARTIAL", "interrupted")
+        elif isinstance(exc, OSError):
+            primary = failure(getattr(exc, "winerror", None))
+        else:
+            primary = exc
+        if cleanup_error:
+            raise _AttachFailure("PARTIAL", primary.reason + "-" + cleanup_error) from None
+        raise primary from None
+    if cleanup_error:
+        if may_exist:
+            raise uncertain
+        raise _AttachFailure("PARTIAL", "output-" + cleanup_error)
+
+
+def _approved_jar(args: argparse.Namespace) -> tuple[bytes, str]:
+    data = _read_jar(args.max_bytes)
+    _check_jar(data)
+    receipt = verify_sdk_artifact_receipt(
+        args.approved_release_id, args.approved_sha256, args.release_id, data,
+    )
+    if not receipt["matched"]:
+        reason = receipt["status"]
+        status = "MISMATCH" if reason.endswith("-mismatch") else "INVALID"
+        raise _AttachFailure(status, reason)
+    digest = receipt["sha256"]
+    assert digest is not None  # A matched in-memory receipt always has a fingerprint.
+    return data, digest
 
 
 def _attach(args: argparse.Namespace) -> dict:
@@ -1052,8 +1363,17 @@ def _attach(args: argparse.Namespace) -> dict:
         raise _AttachFailure("INVALID", "invalid-byte-limit")
     if args.lib_dir != "lib":
         raise _AttachFailure("RESTRICTED", "unsafe-output-directory")
+    if args.private_lib and sys.platform == "win32":
+        try:
+            with _windows_lib() as publish:
+                data, digest = _approved_jar(args)
+                publish(data)
+        except OSError as exc:
+            raise _output_error(exc) from None
+        return {"status": "ATTACHED", "path": f"lib/{_JAR_NAME}", "releaseId": args.release_id,
+                "sha256": digest}
     if args.private_lib:
-        supported = (sys.platform == "linux" and hasattr(os, "O_TMPFILE")
+        supported = (sys.platform == "linux" and os.unlink in os.supports_dir_fd
                      and hasattr(os, "listxattr") and os.link in os.supports_dir_fd
                      and os.link in os.supports_follow_symlinks)
     else:
@@ -1067,17 +1387,7 @@ def _attach(args: argparse.Namespace) -> dict:
     publication = _PrivatePublication() if args.private_lib else None
     try:
         with _open_lib() as (project_path, project_fd, lib_fd):
-            data = _read_jar(args.max_bytes)
-            _check_jar(data)
-            receipt = verify_sdk_artifact_receipt(
-                args.approved_release_id, args.approved_sha256, args.release_id, data,
-            )
-            if not receipt["matched"]:
-                reason = receipt["status"]
-                status = "MISMATCH" if reason.endswith("-mismatch") else "INVALID"
-                raise _AttachFailure(status, reason)
-            digest = receipt["sha256"]
-            assert digest is not None  # A matched in-memory receipt always has a fingerprint.
+            data, digest = _approved_jar(args)
             if publication is not None:
                 publication.publish(project_path, project_fd, lib_fd, data)
             else:
@@ -1113,7 +1423,7 @@ def main() -> int:
                              "shared writes or extended ACLs.")
     policy = attach.add_mutually_exclusive_group()
     policy.add_argument("--private-lib", action="store_true",
-                        help="Linux private workspace with trusted owner, procfs and O_TMPFILE. "
+                        help="Private workspace with a trusted owner on Linux (procfs) or Windows (NTFS). "
                              "Atomic no-replace publication only. No lasting write protection.")
     policy.add_argument("--keep-lib-protected", action="store_true",
                         help="Local APFS. Allow setting lib append-only and keeping it protected "

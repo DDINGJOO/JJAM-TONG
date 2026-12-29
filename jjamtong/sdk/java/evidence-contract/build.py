@@ -19,6 +19,8 @@ def main():
     build.mkdir(exist_ok=True)
 
     def tool(name):
+        if os.name == "nt":
+            name += ".exe"
         path = str(Path(args.java_home) / 'bin' / name) if args.java_home else shutil.which(name)
         if not path or not Path(path).is_file():
             parser.error(f'{name} unavailable; pass --java-home pointing to a JDK 17+')

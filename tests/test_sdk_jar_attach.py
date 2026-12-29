@@ -2,7 +2,6 @@
 
 import ctypes
 import errno
-import fcntl
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -15,12 +14,16 @@ import struct
 import subprocess
 import sys
 import tempfile
-import termios
 import time
 import unittest
 from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 from zlib import crc32
+
+
+if sys.platform != "win32":
+    import fcntl
+    import termios
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +56,9 @@ class AttachFixture(unittest.TestCase):
             "PATH": "/usr/bin:/bin",
             "TMPDIR": str(cls.work / "tmp"),
         }
+        if sys.platform == "win32":
+            cls.env.update(SystemRoot=os.environ["SystemRoot"], TEMP=cls.env["TMPDIR"],
+                           TMP=cls.env["TMPDIR"], PATH=str(Path(os.environ["SystemRoot"]) / "System32"))
         cls.approved = cls.build_sdk("producer")
         cls.alternate = cls.build_sdk("other-producer", variant=True)
         cls.approval = sha256(cls.approved).hexdigest()
@@ -147,7 +153,7 @@ class AttachFixture(unittest.TestCase):
             [str(self.java_home / "bin" / tool), *map(str, args)],
             cwd=cwd or self.project, env=self.env, capture_output=True, text=True, timeout=30,
         )
-        self.assertEqual(completed.returncode, exit_code, completed.stderr)
+        self.assertEqual(completed.returncode, exit_code, completed.stderr or completed.stdout)
         if exit_code == 0:
             self.assertEqual(completed.stderr, "")
         return completed
@@ -190,7 +196,10 @@ class AttachFixture(unittest.TestCase):
                 self.assertEqual(len({file.stat().st_ino for file in files}), len(files))
                 for file in files:
                     info = file.stat()
-                    self.assertEqual(stat.S_IMODE(info.st_mode), 0o600)
+                    if sys.platform == "win32":
+                        self.assertFalse(info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+                    else:
+                        self.assertEqual(stat.S_IMODE(info.st_mode), 0o600)
                     self.assertEqual(info.st_nlink, 1)
                     if not self.private:
                         self.assertTrue(info.st_flags & stat.UF_IMMUTABLE)
@@ -250,18 +259,301 @@ class AttachFixture(unittest.TestCase):
                 self.assertEqual(denied.stdout, "status=UNKNOWN reason=sha256-mismatch\n")
                 self.assertEqual(denied.stderr, "")
 
-                attached.chmod(0)
+                if sys.platform == "win32":
+                    attached.unlink()
+                    reason = "jar-unavailable"
+                else:
+                    attached.chmod(0)
+                    reason = "jar-unreadable"
                 denied = self.java(run, cwd=project, exit_code=1)
-                self.assertEqual(denied.stdout, "status=UNKNOWN reason=jar-unreadable\n")
+                self.assertEqual(denied.stdout, f"status=UNKNOWN reason={reason}\n")
                 self.assertEqual(denied.stderr, "")
 
 
-@unittest.skipUnless(sys.platform == "linux", "Linux unnamed-file publication")
+@unittest.skipUnless(sys.platform == "win32", "Windows private publication")
+class WindowsAttachTest(AttachFixture):
+    private = True
+
+    def test_windows_guide(self):
+        section = GUIDE.read_text(encoding="utf-8").split("## 승인한 Java SDK JAR 연결\n", 1)[1]
+        attach, consume = [block.split("```", 1)[0].strip() for block in section.split("```bat\n")[1:]]
+        shutil.copyfile(self.cli, self.project / self.cli.name)
+        shutil.copyfile(self.consumer, self.project / self.consumer.name)
+        (self.project / "input.jar").write_bytes(self.approved)
+        path = os.pathsep.join((str(Path(sys.executable).parent), str(self.java_home / "bin"), self.env["PATH"]))
+        env = dict(self.env, PATH=path, APPROVED_SHA256=self.approval)
+
+        def run(command):
+            result = subprocess.run("cmd.exe /d /c " + command, cwd=self.project, env=env,
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+            return result.stdout
+
+        self.assertEqual(json.loads(run(attach)), {
+            "status": "ATTACHED", "releaseId": "sdk-v1", "path": ATTACHED.as_posix(), "sha256": self.approval,
+        })
+        self.assertIn("loadedSha256=" + self.approval, run(consume).splitlines())
+
+    def test_binary_input_mode_failure_is_an_input_error(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        with patch("msvcrt.setmode", side_effect=OSError(errno.EBADF, "closed")):
+            with self.assertRaises(cli._AttachFailure) as result:
+                cli._read_jar(1024)
+        self.assertEqual((result.exception.status, result.exception.reason), ("RESTRICTED", "input-denied"))
+        self.assertEqual(list(self.lib.iterdir()), [])
+
+    def test_write_only_input_is_denied(self):
+        keep = self.lib / "existing"
+        keep.write_bytes(b"keep")
+        with (self.project / "write-only.jar").open("wb") as source:
+            self.assert_failure(self.attach(stdin=source), "RESTRICTED", "input-denied")
+        self.assertEqual(list(self.lib.iterdir()), [keep])
+        self.assertEqual(keep.read_bytes(), b"keep")
+
+    def test_denied_file_creation_preserves_existing_data(self):
+        keep = self.lib / "existing"
+        keep.write_bytes(b"keep")
+        # Deny FILE_ADD_FILE only on this disposable test directory.
+        def acl(*args):
+            subprocess.run(["icacls.exe", str(self.lib), *args], check=True,
+                           capture_output=True, timeout=10)
+
+        acl("/deny", "*S-1-1-0:(WD)")
+        try:
+            self.assert_failure(self.attach(self.approved), "RESTRICTED", "output-denied")
+            self.assertEqual(list(self.lib.iterdir()), [keep])
+            self.assertEqual(keep.read_bytes(), b"keep")
+        finally:
+            acl("/remove:d", "*S-1-1-0")
+
+    def test_failed_stage_deletion_and_close_remain_partial(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        native = ctypes.WinDLL("ntdll")
+        real_close = kernel.CloseHandle
+        real_close.argtypes = [ctypes.c_void_p]
+        real_close.restype = ctypes.c_int
+
+        def deny_write(*args):
+            ctypes.set_last_error(5)
+            return 0
+
+        keep = self.lib / "existing"
+        keep.write_bytes(b"keep")
+
+        def close_with_error(handle):
+            self.assertTrue(real_close(handle))
+            ctypes.set_last_error(5)
+            return 0
+
+        cwd = os.getcwd()
+        try:
+            os.chdir(self.project)
+            with patch.object(ctypes, "WinDLL", side_effect=[kernel, native]), \
+                    patch.object(kernel, "WriteFile", side_effect=deny_write), \
+                    patch.object(native, "NtSetInformationFile", return_value=-1) as deletion, \
+                    patch.object(kernel, "CloseHandle", side_effect=close_with_error):
+                with self.assertRaises(cli._AttachFailure) as result:
+                    with cli._windows_lib() as publish:
+                        publish(self.approved)
+            self.assertEqual(deletion.call_args.args[-1], 13)
+            self.assertEqual((result.exception.status, result.exception.reason),
+                             ("PARTIAL", "output-denied-stage-unconfirmed"))
+            self.assertEqual(keep.read_bytes(), b"keep")
+            stage, = set(self.lib.iterdir()) - {keep}
+            self.assertRegex(stage.name, r"^\.sdk-[0-9a-f]{32}\.tmp$")
+        finally:
+            os.chdir(cwd)
+
+    def test_directory_close_preserves_primary_failure(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        keep = self.lib / "existing"
+        keep.write_bytes(b"keep")
+        cwd = os.getcwd()
+        try:
+            os.chdir(self.project)
+            for reason in ("input-denied", "output-denied"):
+                kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+                native = ctypes.WinDLL("ntdll")
+                close = kernel.CloseHandle
+                close.argtypes = [ctypes.c_void_p]
+                close.restype = ctypes.c_int
+                closed = []
+
+                def fail_directory_close(handle):
+                    self.assertTrue(close(handle))
+                    closed.append(handle)
+                    # On write denial the stage closes before the directory handles.
+                    return int(reason == "output-denied" and len(closed) == 1)
+
+                def deny_write(*args):
+                    ctypes.set_last_error(5)
+                    return 0
+
+                with self.subTest(reason=reason), patch.object(ctypes, "WinDLL", side_effect=[kernel, native]), \
+                        patch.object(kernel, "WriteFile", side_effect=deny_write), \
+                        patch.object(kernel, "CloseHandle", side_effect=fail_directory_close):
+                    with self.assertRaises(cli._AttachFailure) as result:
+                        with cli._windows_lib() as publish:
+                            if reason == "input-denied":
+                                raise cli._AttachFailure("RESTRICTED", reason)
+                            publish(self.approved)
+                    self.assertEqual((result.exception.status, result.exception.reason),
+                                     ("PARTIAL", reason + "-cleanup-incomplete"))
+                    self.assertEqual(list(self.lib.iterdir()), [keep])
+                    self.assertEqual(keep.read_bytes(), b"keep")
+        finally:
+            os.chdir(cwd)
+
+    def test_open_lib_cannot_be_moved(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        cwd = os.getcwd()
+        moved = self.project / "moved"
+        try:
+            os.chdir(self.project)
+            with cli._windows_lib() as publish:
+                with self.assertRaises(PermissionError):
+                    self.lib.rename(moved)
+                publish(self.approved)
+            self.lib.rename(moved)
+            self.assertEqual((moved / ATTACHED.name).read_bytes(), self.approved)
+        finally:
+            os.chdir(cwd)
+
+    def test_private_lib_consumers(self):
+        self.check_consumers()
+
+    def test_missing_approval_mismatch_truncation_and_protected_mode(self):
+        self.assert_failure(self.attach(self.approved, pin=""), "INVALID", "invalid-approved-sha256")
+        self.assert_failure(self.attach(self.approved, pin=None), "UNKNOWN", "approval-missing")
+        self.assert_failure(self.attach(self.alternate), "MISMATCH", "sha256-mismatch")
+        self.assert_failure(self.attach(self.approved, max_bytes=1), "PARTIAL", "byte-limit")
+        self.assert_failure(self.attach(self.approved, lib=".."), "RESTRICTED", "unsafe-output-directory")
+        self.private = False
+        self.assert_failure(self.attach(self.approved), "UNSUPPORTED", "output-filesystem")
+        self.assertEqual(list(self.lib.iterdir()), [])
+
+    def test_junction_cannot_redirect_install(self):
+        outside = self.project / "outside"
+        self.lib.rename(outside)
+        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", "lib", "outside"],
+                       cwd=self.project, check=True, capture_output=True)
+        try:
+            self.assertEqual(self.attach(self.approved)[1]["status"], "RESTRICTED")
+            self.assertEqual(list(outside.iterdir()), [])
+        finally:
+            self.lib.rmdir()
+
+    def test_existing_directory_preserved(self):
+        target = self.project / ATTACHED
+        target.mkdir()
+        (target / "keep").write_bytes(b"previous")
+        self.assertEqual(self.attach(self.approved)[1]["status"], "RESTRICTED")
+        self.assertEqual((target / "keep").read_bytes(), b"previous")
+
+    def test_exclusive_publication(self):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(self.attach, [self.approved, self.approved]))
+        self.assertCountEqual([item["status"] for _, item in results], ["ATTACHED", "RESTRICTED"])
+        self.assertEqual((self.project / ATTACHED).read_bytes(), self.approved)
+        self.assert_directory(self.lib, self.project / ATTACHED, anchor=None)
+
+
+@unittest.skipUnless(sys.platform == "linux", "Linux private publication")
 class LinuxAttachTest(AttachFixture):
     private = True
 
     def test_private_lib_consumers(self):
         self.check_consumers()
+
+    def test_named_stage_is_exclusive_and_bound_to_open_descriptor(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        original = os.open
+
+        def fallback(path, flags, *args, **kwargs):
+            if path == "." and flags & os.O_TMPFILE == os.O_TMPFILE:
+                raise OSError(errno.EOPNOTSUPP, "unsupported")
+            return original(path, flags, *args, **kwargs)
+
+        with cli._owned_fd(original(self.lib, os.O_RDONLY | os.O_DIRECTORY)) as directory:
+            with patch.object(os, "open", fallback):
+                with self.assertRaises(cli._AttachFailure) as result:
+                    with cli._private_stage(directory) as (fd, name):
+                        stage = self.lib / name
+                        self.assertEqual(stat.S_IMODE(stage.stat().st_mode), 0o600)
+                        stage.rename(self.lib / "old")
+                        stage.write_bytes(b"replacement")
+                self.assertEqual(result.exception.reason, "stage-replaced")
+                self.assertEqual(stage.read_bytes(), b"replacement")
+                with patch.object(os, "urandom", return_value=bytes.fromhex(name[5:-4])):
+                    with self.assertRaises(FileExistsError):
+                        with cli._private_stage(directory):
+                            self.fail("clobbered existing stage")
+                self.assertEqual(stage.read_bytes(), b"replacement")
+
+    def test_named_stage_reports_both_write_and_cleanup_failure(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        cwd = os.getcwd()
+        try:
+            os.chdir(self.project)
+            with cli._open_lib() as dirs, patch.object(os, "O_TMPFILE", 0):
+                with patch.object(os, "write", side_effect=OSError(errno.EIO, "write")), \
+                        patch.object(os, "unlink", side_effect=OSError(errno.EROFS, "cleanup")):
+                    with self.assertRaises(cli._AttachFailure) as result:
+                        cli._PrivatePublication().publish(*dirs, self.approved)
+            self.assertEqual((result.exception.status, result.exception.reason),
+                             ("PARTIAL", "output-incomplete-stage-unconfirmed"))
+            stage, = self.lib.iterdir()
+            self.assertRegex(stage.name, r"^\.sdk-[0-9a-f]{32}\.tmp$")
+            self.assertEqual(stage.read_bytes(), b"")
+        finally:
+            os.chdir(cwd)
+
+    def test_path_check_and_cleanup_both_fail_after_link(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        cwd, link = os.getcwd(), os.link
+
+        def change_permissions(*args, **kwargs):
+            link(*args, **kwargs)
+            self.lib.chmod(0o777)
+
+        try:
+            os.chdir(self.project)
+            with cli._open_lib() as dirs, patch.object(os, "O_TMPFILE", 0):
+                with patch.object(os, "link", change_permissions), \
+                        patch.object(os, "unlink", side_effect=OSError(errno.EROFS, "cleanup")):
+                    with self.assertRaises(cli._AttachFailure) as result:
+                        cli._PrivatePublication().publish(*dirs, self.approved)
+            self.assertEqual((result.exception.status, result.exception.reason),
+                             ("PARTIAL", "published-path-unconfirmed-stage-unconfirmed"))
+            final = self.project / ATTACHED
+            stage, = set(self.lib.iterdir()) - {final}
+            self.assertTrue(stage.samefile(final))
+            self.assertEqual(final.read_bytes(), self.approved)
+        finally:
+            self.lib.chmod(0o700)
+            os.chdir(cwd)
+
+    def test_named_stage_final_check_reports_possible_output(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        cwd, unlink = os.getcwd(), os.unlink
+
+        def change_permissions(name, **kwargs):
+            unlink(name, **kwargs)
+            self.lib.chmod(0o777)
+
+        try:
+            os.chdir(self.project)
+            with cli._open_lib() as dirs, patch.object(os, "unlink", change_permissions):
+                with patch.object(os, "O_TMPFILE", 0), self.assertRaises(cli._AttachFailure) as result:
+                    cli._PrivatePublication().publish(*dirs, self.approved)
+            self.assertEqual((result.exception.status, result.exception.reason),
+                             ("PARTIAL", "output-unconfirmed"))
+            self.assertEqual((self.project / ATTACHED).read_bytes(), self.approved)
+        finally:
+            self.lib.chmod(0o700)
+            os.chdir(cwd)
 
     def test_linux_guide(self):
         source = self.project / "input SDK.jar"
@@ -428,6 +720,8 @@ class LinuxAttachTest(AttachFixture):
                     if case == "missing":
                         raise FileNotFoundError(errno.ENOENT, "proc unavailable")
                     if case == "removed":
+                        for staged in lib.glob(".sdk-*.tmp"):
+                            staged.unlink()
                         lib.rmdir()
                     if case == "race":
                         final.write_bytes(b"keep")
