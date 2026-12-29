@@ -153,7 +153,7 @@ class AttachFixture(unittest.TestCase):
             [str(self.java_home / "bin" / tool), *map(str, args)],
             cwd=cwd or self.project, env=self.env, capture_output=True, text=True, timeout=30,
         )
-        self.assertEqual(completed.returncode, exit_code, completed.stderr)
+        self.assertEqual(completed.returncode, exit_code, completed.stderr or completed.stdout)
         if exit_code == 0:
             self.assertEqual(completed.stderr, "")
         return completed
@@ -273,6 +273,21 @@ class AttachFixture(unittest.TestCase):
 @unittest.skipUnless(sys.platform == "win32", "Windows private publication")
 class WindowsAttachTest(AttachFixture):
     private = True
+
+    def test_open_lib_cannot_be_moved(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        cwd = os.getcwd()
+        moved = self.project / "moved"
+        try:
+            os.chdir(self.project)
+            with cli._windows_lib() as publish:
+                with self.assertRaises(PermissionError):
+                    self.lib.rename(moved)
+                publish(self.approved)
+            self.lib.rename(moved)
+            self.assertEqual((moved / ATTACHED.name).read_bytes(), self.approved)
+        finally:
+            os.chdir(cwd)
 
     def test_private_lib_consumers(self):
         self.check_consumers()
