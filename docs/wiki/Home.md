@@ -44,9 +44,18 @@ Java 앱 개발자는 [기동 시 빌드 확인](../contracts/LOCAL-JAVA-STARTUP
 
 ## 승인한 Java SDK JAR 연결
 
-macOS의 파일 시스템인 APFS를 사용하는 로컬 볼륨에서 앱의 프로젝트 루트로 이동한다. 같은 볼륨에 쓰고 탐색할 수 있는 기존 `lib` 디렉터리가 필요하다. 비어 있어도 된다. 실행 계정은 프로젝트 루트와 `lib`를 모두 소유해야 한다. 그룹이나 다른 계정에 쓰기 권한을 주었거나 확장 접근 제어 목록(ACL)을 설정한 디렉터리에서는 발행을 거부한다.
+Linux 또는 macOS에서 앱의 프로젝트 루트로 이동한다. 프로젝트 루트와 같은 볼륨에 기존 `lib` 디렉터리가 있어야 하며, 실행 계정에 이 디렉터리의 쓰기·탐색 권한이 필요하다. 비어 있어도 된다. 실행 계정은 프로젝트 루트와 `lib`를 모두 소유해야 한다. 그룹이나 다른 계정에 쓰기 권한을 주었거나 확장 접근 제어 목록(ACL)을 설정한 디렉터리에서는 발행을 거부한다.
 
-쓰기를 승인하는 대상은 실행을 시작할 때 현재 프로젝트에서 연 기존 `lib` 디렉터리다. 도구는 이 디렉터리를 열어 둔 채 그 안에만 파일을 만들고 상위 경로의 권한이나 보호 설정은 바꾸지 않는다. 출력 인수는 `lib`만 허용한다. `--keep-lib-protected`는 도구가 `lib`에 추가 전용 플래그(`uappnd`)를 설정하고, 최종 JAR이 생성됐거나 생성 여부가 불확실하면 명령이 끝난 뒤에도 유지하도록 승인한다. 이 플래그는 파일이 들어 있는 `lib`의 이동과 교체를 막는다. 이미 추가 전용으로 설정된 `lib`에서는 이 옵션을 생략할 수 있다. 여러 연결 명령이 경쟁하면 `output-busy`를 표시한다. 로컬 APFS의 원자적 복제를 사용할 수 없으면 `UNSUPPORTED`를 표시한다.
+쓰기를 승인하는 대상은 실행을 시작할 때 현재 프로젝트에서 연 기존 `lib` 디렉터리다. 도구는 이 디렉터리를 열어 둔 채 그 안에만 파일을 만들고 상위 경로의 권한이나 보호 설정은 바꾸지 않는다. 출력 인수는 `lib`만 허용한다. 기존 파일을 덮어쓰지 않으며, 다음 두 방식 중 지정한 방식으로만 발행한다.
+
+- **Linux에서 신뢰하는 소유자가 관리하는 개인 작업 공간**에서는 `--private-lib`를 사용한다. 아래 명령에서는 먼저 `export SDK_PUBLICATION=private`를 실행한다. 프로젝트와 `lib`에 읽기 권한도 필요하다. 출력 파일 시스템은 이름 없는 임시 파일(`O_TMPFILE`)을 지원해야 하며, 프로세스 정보를 제공하는 가상 파일 시스템(procfs)의 `/proc/self/fd`에도 접근할 수 있어야 한다. 도구는 임시 파일에 쓰고 승인한 바이트를 다시 대조한다. 이어서 커널이 제공하는 `/proc/self/fd`를 통해 그 파일에 최종 이름을 한 번에 붙인다. 기존 항목을 교체하지 않는다. 이 기능이 없는 파일 시스템에서는 발행할 수 없다. Ubuntu의 ext4와 메모리 파일 시스템인 tmpfs에서 확인했다. tmpfs의 내용은 재부팅 후 유지되지 않는다.
+- **macOS 로컬 APFS**에서는 `SDK_PUBLICATION`을 설정하지 않거나 `protected`로 지정한다. `--keep-lib-protected`는 도구가 `lib`에 추가 전용 플래그(`uappnd`)를 설정하고, 최종 JAR이 생성됐거나 생성 여부가 불확실하면 명령이 끝난 뒤에도 유지하도록 승인한다. 이 플래그는 파일이 들어 있는 `lib`의 이동과 교체를 막는다. 이미 추가 전용으로 설정된 `lib`에서는 이 옵션을 생략할 수 있다.
+
+Linux에서는 설치 이후 소유자의 파일 변경이나 삭제를 막지 않는다. 실행 계정을 공유하거나 이 계정으로 신뢰할 수 없는 프로세스가 동작하는 환경에서는 이 방식을 사용하지 않는다. 실행할 때마다 아래 Java 예제처럼 승인 지문을 다시 대조한다.
+
+Linux에서 `PARTIAL`과 `output-unconfirmed`가 표시돼도 최종 JAR이 남아 있을 수 있다. 파일 위치와 지문을 다시 확인할 때까지 사용을 보류한다.
+
+여러 연결 명령이 경쟁하면 `output-busy`를 표시한다. 로컬 APFS의 원자적 복제를 사용할 수 없으면 `UNSUPPORTED`를 표시한다.
 
 `SDK_RECEIPT_TOOL`에 [연결 스크립트](../../jjamtong/tools/build_inventory/sdk_artifact_receipt.py)의 위치를, `SDK_JAR`에 받은 자바 아카이브(JAR)의 위치를 지정한다. `SELECTED_RELEASE_ID`는 선택한 릴리스 ID다. `APPROVED_RELEASE_ID`와 `APPROVED_SHA256`에는 별도로 받은 승인 릴리스 ID와 SHA-256 지문을 넣는다. 특정 Python 실행 파일을 쓰려면 `SDK_RECEIPT_PYTHON`에 지정한다. 지정한 변수는 `export`로 셸 환경에 전달한다. 프로젝트 루트에서 다음을 실행한다. macOS의 기본 셸인 zsh에서도 같은 명령을 사용할 수 있다.
 
@@ -101,8 +110,12 @@ def main():
     pin = os.environ.get("APPROVED_SHA256")
     if not tool:
         raise ValueError("missing CLI")
+    policy = os.environ.get("SDK_PUBLICATION", "protected")
+    if policy not in ("private", "protected"):
+        raise ValueError("unknown publication policy")
+    option = "--private-lib" if policy == "private" else "--keep-lib-protected"
     command = [sys.executable, "-B", "--", tool, "attach", "--lib-dir", "lib",
-               "--keep-lib-protected", "--release-id=" + selected]
+               option, "--release-id=" + selected]
     if approved is None or pin is None:
         return run_cli(command, subprocess.DEVNULL, selected, approved, pin)
     command += ["--approved-release-id=" + approved, "--approved-sha256=" + pin]
@@ -138,11 +151,11 @@ raise SystemExit(code)
 
 암호화한 JAR과 `META-INF` 바로 아래에 `JarFile`이 서명 정보로 읽는 `.SF`, `.RSA`, `.DSA`, `.EC` 파일이 있는 JAR은 `UNSUPPORTED`로 처리한다. `BOOT-INF` 또는 `WEB-INF` 아래의 일반 리소스는 허용한다. 런타임이 의존성을 찾는 `BOOT-INF/lib`, `WEB-INF/lib`, `WEB-INF/lib-provided`에 실제 아카이브가 `.jar`로 들어 있으면 실행용 중첩 JAR로 판정해 거부한다.
 
-파일 생성 권한 마스크(`umask`)는 소유자의 읽기와 쓰기를 허용해야 한다. 도구는 입력을 `lib/.sdk-<지문>.verified`에 쓰고 다시 읽어 승인값과 대조한다. 이 파일에 불변 플래그를 설정한 뒤 숨겨진 발행 후보 `lib/.sdk-<지문>.candidate`로 복제한다. 후보는 생성될 때부터 불변 플래그가 설정된다. 도구는 후보를 새로 열어 권한이 `0600`이고 하드 링크가 하나인 일반 파일인지 확인하고, 승인한 바이트와 같은지 대조한다. 이 확인을 마친 후보만 `lib/evidence-contract.jar`로 원자적으로 복제한다. 다른 프로세스가 최종 이름을 먼저 만들었으면 그 항목을 보존한다.
+파일 생성 권한 마스크(`umask`)는 소유자의 읽기와 쓰기를 허용해야 한다. APFS에서 도구는 입력을 `lib/.sdk-<지문>.verified`에 쓰고 다시 읽어 승인값과 대조한다. 이 파일에 불변 플래그를 설정한 뒤 숨겨진 발행 후보 `lib/.sdk-<지문>.candidate`로 복제한다. 후보는 생성될 때부터 불변 플래그가 설정된다. 도구는 후보를 새로 열어 권한이 `0600`이고 하드 링크가 하나인 일반 파일인지 확인하고, 승인한 바이트와 같은지 대조한다. 이 확인을 마친 후보만 `lib/evidence-contract.jar`로 원자적으로 복제한다. 다른 프로세스가 최종 이름을 먼저 만들었으면 그 항목을 보존한다.
 
-도구는 입력을 읽기 전에 프로젝트의 실제 경로를 기록한다. 쓰기 시작 전과 최종 복제 직전에 프로젝트와 `lib`가 처음 연 디렉터리와 같은지 확인한다. 이때 이동이나 교체를 발견하면 `output-directory-changed`를 표시하고 최종 JAR을 만들지 않는다.
+도구는 시작할 때 프로젝트의 실제 경로를 기록한다. 입력을 읽기 전과 최종 발행 직전에 프로젝트와 `lib`가 처음 연 디렉터리와 같은지 확인한다. 이때 이동이나 교체를 발견하면 `output-directory-changed`를 표시하고 최종 JAR을 만들지 않는다.
 
-마지막 확인과 복제 사이에 프로젝트나 상위 폴더가 이동하면 처음 연 `lib`에 최종 파일이 생길 수 있다. 도구는 원래 경로에 새로 들어온 디렉터리에 쓰지 않는다. 처음 연 `lib`에서 최종 파일의 바이트를 검증하고 디스크에 동기화했지만 경로나 보호 상태를 다시 확인하지 못하면 `PARTIAL`과 `published-path-unconfirmed`를 표시한다. 이 경우 사용을 보류하고 이동한 프로젝트의 위치와 파일 지문을 다시 확인한다. 확인 시점 이후에도 경로가 유지된다는 보장은 없다.
+마지막 확인과 발행 사이에 `lib` 자체나 프로젝트 또는 그 상위 폴더가 이동하면 처음 연 `lib`에 최종 파일이 생길 수 있다. 도구는 원래 경로에 새로 들어온 디렉터리에 쓰지 않는다. 처음 연 `lib`에서 최종 파일의 바이트를 검증하고 파일과 디렉터리의 동기화를 확인했지만 경로나 보호 상태를 다시 확인하지 못하면 `PARTIAL`과 `published-path-unconfirmed`를 표시한다. `ATTACHED`를 확인하기 전에 명령이 중단된 경우에도 파일 위치와 지문을 다시 확인할 때까지 사용을 보류한다. 확인 시점 이후에도 경로가 유지된다는 보장은 없다.
 
 파일과 경로가 모두 확인되면 `ATTACHED`와 상대 경로, 선택한 릴리스 ID, 지문을 표시한다. 이때만 [Java 예제](../../experiments/sdk_jar_attach/Consumer.java)를 프로젝트 루트에 두고 JDK 21로 컴파일하고 실행한다.
 
@@ -163,6 +176,6 @@ JDK 21의 `javac`가 쓰는 ZIP 파일 시스템은 경로 앞뒤의 `/`를 정�
 
 연결 시점에는 `Class-Path`가 가리키는 파일을 열거나 존재 여부를 확인하지 않는다. 개별 클래스의 바이트코드 유효성도 검사하지 않는다. Java 예제의 별도 클래스 로더는 JDK와 JAR의 기본 클래스만 사용한다. 여러 Java 버전용 클래스를 담은 JAR의 버전 선택, 애플리케이션의 다른 SDK 호출, 자바 가상 머신(JVM) 에이전트가 변경한 바이트코드는 이 지문의 검증 범위 밖이다. 연결과 Java 실행 중에는 `lib`와 JAR의 위치, 보호 플래그, 권한도 그대로 유지한다.
 
-쓰기나 발행 전 검증이 중단되면 숨김 파일이 남을 수 있다. 각 파일의 논리 크기는 최대 16 MiB이며 클래스 경로에서 제외한다. 같은 이름이 이미 있으면 `receipt-exists` 또는 `candidate-exists`로 중단한다. 최종 JAR을 만들기 전에 실패하면 이번 실행이 추가한 보호 플래그를 원래대로 돌린다. 복원에 실패하면 `lib-protection-restore-failed`를 표시한다. 최종 복제 결과를 확인할 수 없으면 `PARTIAL`과 `output-unconfirmed-after-clone`을 표시한다. 이때와 프로세스가 강제 종료됐을 때는 최종 JAR이나 보호 플래그가 남을 수 있다. `ATTACHED`를 확인하기 전에는 최종 JAR의 사용을 보류한다.
+APFS에서 쓰기나 발행 전 검증이 중단되면 숨김 파일이 남을 수 있다. 각 파일의 논리 크기는 최대 16 MiB이며 클래스 경로에서 제외한다. 같은 이름이 이미 있으면 `receipt-exists` 또는 `candidate-exists`로 중단한다. 최종 JAR을 만들기 전에 실패하면 이번 실행이 추가한 보호 플래그를 원래대로 돌린다. 복원에 실패하면 `lib-protection-restore-failed`를 표시한다. 최종 복제 결과를 확인할 수 없으면 `PARTIAL`과 `output-unconfirmed-after-clone`을 표시한다. 이때와 프로세스가 강제 종료됐을 때는 최종 JAR이나 보호 플래그가 남을 수 있다. `ATTACHED`를 확인하기 전에는 최종 JAR의 사용을 보류한다.
 
-보호를 해제하려면 연결과 Java 실행을 모두 멈춘 뒤 `ls -ldO lib`로 디렉터리 상태를 확인한다. 이번 작업에서 추가한 `uappnd`는 소유자가 `chflags nouappnd lib`로 해제할 수 있다. 남은 파일을 정리할 때는 삭제할 파일을 확인하고 해당 파일의 불변 플래그를 `chflags nouchg`로 해제한다.
+APFS에서 보호를 해제하려면 연결과 Java 실행을 모두 멈춘 뒤 `ls -ldO lib`로 디렉터리 상태를 확인한다. 이번 작업에서 추가한 `uappnd`는 소유자가 `chflags nouappnd lib`로 해제할 수 있다. 남은 파일을 정리할 때는 삭제할 파일을 확인하고 해당 파일의 불변 플래그를 `chflags nouchg`로 해제한다.
