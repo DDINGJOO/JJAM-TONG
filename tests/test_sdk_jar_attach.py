@@ -282,6 +282,22 @@ class WindowsAttachTest(AttachFixture):
         self.assertEqual((result.exception.status, result.exception.reason), ("RESTRICTED", "input-denied"))
         self.assertEqual(list(self.lib.iterdir()), [])
 
+    def test_denied_file_creation_preserves_existing_data(self):
+        keep = self.lib / "existing"
+        keep.write_bytes(b"keep")
+        # Deny FILE_ADD_FILE only on this disposable test directory.
+        def acl(*args):
+            subprocess.run(["icacls.exe", str(self.lib), *args], check=True,
+                           capture_output=True, timeout=10)
+
+        acl("/deny", "*S-1-1-0:(WD)")
+        try:
+            self.assert_failure(self.attach(self.approved), "RESTRICTED", "output-denied")
+            self.assertEqual(list(self.lib.iterdir()), [keep])
+            self.assertEqual(keep.read_bytes(), b"keep")
+        finally:
+            acl("/remove:d", "*S-1-1-0")
+
     def test_open_lib_cannot_be_moved(self):
         from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
         cwd = os.getcwd()
