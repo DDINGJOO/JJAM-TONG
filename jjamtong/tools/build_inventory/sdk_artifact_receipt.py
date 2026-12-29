@@ -1142,7 +1142,7 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
     except (AttributeError, OSError):
         raise unsupported from None
 
-    def failure(error: int) -> _AttachFailure:
+    def failure(error: Optional[int]) -> _AttachFailure:
         if error in (80, 183):  # ERROR_FILE_EXISTS, ERROR_ALREADY_EXISTS
             return _AttachFailure("RESTRICTED", "output-exists")
         if error in (5, 19, 32, 33, 303, 1314):  # Access, write protection, sharing, delete pending.
@@ -1174,12 +1174,14 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
                                         0x1040, None, None)
         handle = Handle()
         try:
+            # FILE_CREATE / FILE_OPEN, FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT.
             status = open_relative(byref(handle), access | synchronize, byref(object_attrs),
                                    byref(IoStatus()), None, 0x80 if create else 0, share,
                                    2 if create else 1, options | 0x00200020, None, 0)
-            # FILE_CREATE / FILE_OPEN, FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT.
             if status != 0:
                 error = to_winerror(status)
+                if absent_ok and error in (1920, 1921, 4395):
+                    raise _AttachFailure("RESTRICTED", "output-symlink")
                 if not (absent_ok and error == 2):
                     raise failure(error)
             yield handle.value
@@ -1196,6 +1198,8 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
 
     def publish(data: bytes) -> None:
         nonlocal may_exist
+        if attributes(lib) & reparse_point:
+            raise unsafe
         with child(lib, _JAR_NAME, read_attributes, 7, 0, absent_ok=True) as existing:
             if existing is not None:
                 reason = "output-symlink" if attributes(existing) & reparse_point else "output-exists"
@@ -1242,7 +1246,7 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
         parts = project[3:].split("\\") if project[3:] else []
         if any(not part or part in (".", "..") or re.search(r"[:/\0]", part) for part in parts):
             raise unsafe
-        if drive_type(drive) != 3:  # DRIVE_FIXED, including neither UNC nor mapped shares.
+        if drive_type(drive) != 3:  # DRIVE_FIXED
             raise unsupported
         with ExitStack() as pinned:
             # OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT.
@@ -1254,19 +1258,23 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
             guid = ctypes.create_unicode_buffer(64)
             length = volume_name(root, guid, len(guid), 9)  # VOLUME_NAME_GUID | FILE_NAME_OPENED
             # A SUBST drive rooted inside another directory would bypass the ancestor checks.
-            if not 0 < length < len(guid) or not re.fullmatch(r"\\\\\?\\Volume\{[0-9a-fA-F-]{36}\}\\", guid.value):
+            guid_root = r"\\\\\?\\Volume\{[0-9a-fA-F-]{36}\}\\"
+            if not 0 < length < len(guid) or not re.fullmatch(guid_root, guid.value):
                 raise unsupported
             fs = ctypes.create_unicode_buffer(16)
             check(volume_info(root, None, 0, None, None, None, fs, len(fs)))
             if fs.value != "NTFS":
                 raise unsupported
             directory = root
-            for component in (*parts, "lib"):
+            for component in parts:
                 if attributes(directory) & reparse_point:
                     raise unsafe
                 directory = pinned.enter_context(child(directory, component, read_attributes | traverse,
                                                        share_read_write, 1))  # FILE_DIRECTORY_FILE
-            lib = directory
+            if attributes(directory) & reparse_point:
+                raise unsafe
+            lib = pinned.enter_context(child(directory, "lib", read_attributes | traverse | add_file,
+                                             share_read_write, 1))
             if attributes(lib) & reparse_point:
                 raise unsafe
             yield publish
@@ -1278,21 +1286,6 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
         if isinstance(exc, OSError):
             raise failure(getattr(exc, "winerror", None)) from None
         raise
-
-
-def _approved_jar(args: argparse.Namespace) -> tuple[bytes, str]:
-    data = _read_jar(args.max_bytes)
-    _check_jar(data)
-    receipt = verify_sdk_artifact_receipt(
-        args.approved_release_id, args.approved_sha256, args.release_id, data,
-    )
-    if not receipt["matched"]:
-        reason = receipt["status"]
-        status = "MISMATCH" if reason.endswith("-mismatch") else "INVALID"
-        raise _AttachFailure(status, reason)
-    digest = receipt["sha256"]
-    assert digest is not None  # A matched in-memory receipt always has a fingerprint.
-    return data, digest
 
 
 def _attach(args: argparse.Namespace) -> dict:

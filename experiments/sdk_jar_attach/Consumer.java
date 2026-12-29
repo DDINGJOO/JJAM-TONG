@@ -42,7 +42,7 @@ public final class Consumer {
                 return unconfirmed("jar-unavailable");
             }
             var before = attributes(approvedJar);
-            if (!before.isRegularFile() || before.fileKey() == null) {
+            if (!before.isRegularFile()) {
                 return unconfirmed("jar-unavailable");
             }
             byte[] archive;
@@ -72,10 +72,18 @@ public final class Consumer {
 
             String status = new SnapshotLoader(archive).callSdk();
             var after = attributes(approvedJar);
-            if (!after.isRegularFile() || !before.fileKey().equals(after.fileKey())
+            if (!after.isRegularFile() || !java.util.Objects.equals(before.fileKey(), after.fileKey())
                     || before.size() != after.size()
                     || !before.lastModifiedTime().equals(after.lastModifiedTime())) {
                 return unconfirmed("jar-changed");
+            }
+            // Providers without a file key can attest content, not continuous file identity.
+            if (before.fileKey() == null) {
+                try (var input = Files.newInputStream(approvedJar, LinkOption.NOFOLLOW_LINKS)) {
+                    if (!java.util.Arrays.equals(archive, input.readNBytes(MAX_JAR_BYTES + 1))) {
+                        return unconfirmed("jar-changed");
+                    }
+                }
             }
             System.out.println("sdkStatus=" + status);
             System.out.println("loadedJar=" + ATTACHED_JAR.toString().replace(java.io.File.separatorChar, '/'));
