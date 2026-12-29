@@ -44,16 +44,17 @@ Java 앱 개발자는 [기동 시 빌드 확인](../contracts/LOCAL-JAVA-STARTUP
 
 ## 승인한 Java SDK JAR 연결
 
-Linux 또는 macOS에서 앱의 프로젝트 루트로 이동한다. 프로젝트 루트와 같은 볼륨에 기존 `lib` 디렉터리가 있어야 하며, 실행 계정에 이 디렉터리의 쓰기·탐색 권한이 필요하다. 비어 있어도 된다. 실행 계정은 프로젝트 루트와 `lib`를 모두 소유해야 한다. 그룹이나 다른 계정에 쓰기 권한을 주었거나 확장 접근 제어 목록(ACL)을 설정한 디렉터리에서는 발행을 거부한다.
+Linux, Windows 또는 macOS에서 앱의 프로젝트 루트로 이동한다. 프로젝트 루트와 같은 볼륨에 기존 `lib` 디렉터리가 있어야 하며, 실행 계정에 이 디렉터리의 쓰기·탐색 권한이 필요하다. 비어 있어도 된다. 실행 계정은 프로젝트 루트와 `lib`를 모두 소유해야 한다. Linux와 macOS에서는 그룹이나 다른 계정에 쓰기 권한을 주었거나 확장 접근 제어 목록(ACL)을 설정한 디렉터리에 발행하지 않는다.
 
-쓰기를 승인하는 대상은 실행을 시작할 때 현재 프로젝트에서 연 기존 `lib` 디렉터리다. 도구는 이 디렉터리를 열어 둔 채 그 안에만 파일을 만들고 상위 경로의 권한이나 보호 설정은 바꾸지 않는다. 출력 인수는 `lib`만 허용한다. 기존 파일을 덮어쓰지 않으며, 다음 두 방식 중 지정한 방식으로만 발행한다.
+쓰기를 승인하는 대상은 실행을 시작할 때 현재 프로젝트에서 연 기존 `lib` 디렉터리다. 도구는 이 디렉터리를 열어 둔 채 그 안에만 파일을 만들고 상위 경로의 권한이나 보호 설정은 바꾸지 않는다. 출력 인수는 `lib`만 허용한다. 기존 파일을 덮어쓰지 않으며, 운영체제별로 다음 조건을 확인한다.
 
-- **Linux에서 신뢰하는 소유자가 관리하는 개인 작업 공간**에서는 `--private-lib`를 사용한다. 아래 명령에서는 먼저 `export SDK_PUBLICATION=private`를 실행한다. 프로젝트와 `lib`에 읽기 권한도 필요하다. 출력 파일 시스템은 이름 없는 임시 파일(`O_TMPFILE`)을 지원해야 하며, 프로세스 정보를 제공하는 가상 파일 시스템(procfs)의 `/proc/self/fd`에도 접근할 수 있어야 한다. 도구는 임시 파일에 쓰고 승인한 바이트를 다시 대조한다. 이어서 커널이 제공하는 `/proc/self/fd`를 통해 그 파일에 최종 이름을 한 번에 붙인다. 기존 항목을 교체하지 않는다. 이 기능이 없는 파일 시스템에서는 발행할 수 없다. Ubuntu의 ext4와 메모리 파일 시스템인 tmpfs에서 확인했다. tmpfs의 내용은 재부팅 후 유지되지 않는다.
+- **Linux**의 개인 작업 공간에서는 `--private-lib`를 사용한다. 아래 셸 예제에서는 먼저 `export SDK_PUBLICATION=private`를 실행한다. 프로젝트와 `lib`를 읽을 수 있어야 한다. 도구는 이름 없는 임시 파일(`O_TMPFILE`)을 우선 사용한다. 이 기능이 없는 OverlayFS에서도 `lib` 안에 임의의 이름으로 소유자만 읽고 쓸 수 있는 임시 파일을 새로 만든다. 권한 거절은 다른 방식으로 재시도하지 않는다. 두 경우 모두 기록한 바이트를 다시 확인한 뒤 커널의 파일 참조(`/proc/self/fd`)를 통해 같은 파일에 최종 이름을 붙인다. 따라서 procfs 접근과 하드 링크 생성이 필요하다. 강제 종료 후 `.sdk-*.tmp`가 남았다면 실행을 멈추고 소유자와 내용을 확인한 뒤 정리한다. 이 파일은 클래스 경로에 넣지 않는다. Ubuntu의 ext4, tmpfs와 OverlayFS 쓰기 계층에서 시험했다. tmpfs의 내용은 재부팅 후 유지되지 않는다.
+- **Windows**의 개인 작업 공간에서는 로컬 NTFS 드라이브와 `--private-lib`를 사용한다. 디렉터리 연결점과 심볼릭 링크 등 경로를 다른 곳으로 연결하는 재분석 지점은 허용하지 않는다. 실행 계정만 변경할 수 있는 작업 공간인지 먼저 확인한다.
 - **macOS 로컬 APFS**에서는 `SDK_PUBLICATION`을 설정하지 않거나 `protected`로 지정한다. `--keep-lib-protected`는 도구가 `lib`에 추가 전용 플래그(`uappnd`)를 설정하고, 최종 JAR이 생성됐거나 생성 여부가 불확실하면 명령이 끝난 뒤에도 유지하도록 승인한다. 이 플래그는 파일이 들어 있는 `lib`의 이동과 교체를 막는다. 이미 추가 전용으로 설정된 `lib`에서는 이 옵션을 생략할 수 있다.
 
-Linux에서는 설치 이후 소유자의 파일 변경이나 삭제를 막지 않는다. 실행 계정을 공유하거나 이 계정으로 신뢰할 수 없는 프로세스가 동작하는 환경에서는 이 방식을 사용하지 않는다. 실행할 때마다 아래 Java 예제처럼 승인 지문을 다시 대조한다.
+Linux와 Windows에서는 설치 이후 소유자의 파일 변경이나 삭제를 막지 않는다. 실행 계정을 공유하거나 이 계정으로 신뢰할 수 없는 프로세스가 동작하는 환경에서는 이 방식을 사용하지 않는다. 실행할 때마다 아래 Java 예제처럼 승인 지문을 다시 대조한다.
 
-Linux에서 `PARTIAL`과 `output-unconfirmed`가 표시돼도 최종 JAR이 남아 있을 수 있다. 파일 위치와 지문을 다시 확인할 때까지 사용을 보류한다.
+Linux나 Windows에서 `PARTIAL`과 `output-unconfirmed`가 표시돼도 최종 JAR이 남아 있을 수 있다. 파일 위치와 지문을 다시 확인할 때까지 사용을 보류한다.
 
 여러 연결 명령이 경쟁하면 `output-busy`를 표시한다. 로컬 APFS의 원자적 복제를 사용할 수 없으면 `UNSUPPORTED`를 표시한다.
 
@@ -143,6 +144,12 @@ raise SystemExit(code)
 )
 ```
 
+Windows에서는 명령 프롬프트(`cmd.exe`)에서 아래처럼 바이너리 파일을 표준 입력으로 직접 넘긴다. 예시의 릴리스 ID 두 곳을 각각 선택한 값과 승인받은 값으로 바꾼다. `APPROVED_SHA256`에는 별도로 전달받은 승인 지문을 설정한다. 프로젝트 안의 `sdk_artifact_receipt.py`와 `input.jar`는 예시 파일 이름이다.
+
+```bat
+python -I -B sdk_artifact_receipt.py attach --private-lib --lib-dir lib --release-id sdk-v1 --approved-release-id sdk-v1 --approved-sha256 "%APPROVED_SHA256%" < input.jar
+```
+
 도구는 표준 입력에서 받은 일반 SDK JAR을 승인값과 대조한다. 입력 상한은 16 MiB이며 압축을 푼 내용의 상한은 64 MiB다. 승인값이 없으면 원본을 열기 전에 `UNKNOWN`을 표시한다. 릴리스 ID나 지문이 다르면 `MISMATCH`, 입력이 중단되거나 상한을 넘으면 `PARTIAL`과 사유를 표시한다. 바깥 JAR의 종료 레코드를 끝까지 읽고 중앙 디렉터리의 위치나 크기가 잘못됐음을 확인하면 `UNSUPPORTED`(`jar-format`)를 표시한다. 내부 리소스의 종료 레코드만 읽었거나 손상 때문에 바깥 JAR의 끝을 확인할 수 없으면 `PARTIAL`(`read-incomplete`)로 처리한다. 기존 최종 파일이나 심볼릭 링크가 있으면 `RESTRICTED`를 표시하고 그대로 보존한다.
 
 위 명령은 종료 코드와 JSON 응답 한 건이 일치할 때 그 결과를 표시한다. 입력을 기다릴 때 Ctrl-C를 누르면 도구의 종료를 기다린 뒤 `PARTIAL`과 `read-incomplete`를 표시한다. 도구가 응답을 준비하기 전에 인터럽트로 종료하면 `PARTIAL`과 `interrupted`를 표시한다. 종료 코드가 `0`이고 응답에 승인한 릴리스 ID와 지문, 예상한 상대 경로가 들어 있으면 `ATTACHED`를 표시한다. Python의 진단 출력은 화면에 표시하지 않는다. 셸에서 Python을 실행할 수 없으면 표준 오류에 `launcher-failed`를, 도구 실행이나 응답 확인에 실패하면 `cli-failed`를 표시한다.
@@ -162,6 +169,12 @@ raise SystemExit(code)
 ```sh
 javac -cp lib/evidence-contract.jar -d classes Consumer.java &&
   java -cp classes:lib/evidence-contract.jar sample.attach.Consumer "$APPROVED_SHA256"
+```
+
+Windows 명령 프롬프트에서는 클래스 경로 항목을 세미콜론으로 구분한다.
+
+```bat
+javac -cp lib/evidence-contract.jar -d classes Consumer.java && java -cp "classes;lib/evidence-contract.jar" sample.attach.Consumer "%APPROVED_SHA256%"
 ```
 
 예제는 실행 클래스 경로에서 SDK의 위치가 `lib/evidence-contract.jar`인지 확인한다. 별도 클래스 로더는 승인 지문을 확인한 JAR 바이트에서 SDK 클래스를 정의하고 예제의 SDK 호출을 실행한다. 같은 경로에서 먼저 로드된 클래스가 있어도 이 호출은 검증한 바이트에서 정의한 클래스를 사용한다. `sdkStatus`에는 호출 결과를, `loadedJar`와 `loadedSha256`에는 이 호출에 사용한 JAR의 상대 경로와 지문을 표시한다. 시작 코드와 SDK 호출 코드가 서로 다른 모듈에 있으면 실행 클래스 경로에 소비 모듈과 승인한 JAR을 모두 넣는다. 승인값이나 JAR이 없거나, SDK 클래스의 위치나 호출에 사용한 바이트를 확인할 수 없으면 `status=UNKNOWN`과 사유를 출력하고 종료 상태 `1`을 반환한다.

@@ -78,7 +78,7 @@ public final class Consumer {
                 return unconfirmed("jar-changed");
             }
             System.out.println("sdkStatus=" + status);
-            System.out.println("loadedJar=" + ATTACHED_JAR);
+            System.out.println("loadedJar=" + ATTACHED_JAR.toString().replace(java.io.File.separatorChar, '/'));
             System.out.println("loadedSha256=" + digest);
             return 0;
         } catch (NoSuchFileException unavailable) {

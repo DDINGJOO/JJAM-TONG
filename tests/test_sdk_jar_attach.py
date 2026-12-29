@@ -2,7 +2,6 @@
 
 import ctypes
 import errno
-import fcntl
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -15,12 +14,16 @@ import struct
 import subprocess
 import sys
 import tempfile
-import termios
 import time
 import unittest
 from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 from zlib import crc32
+
+
+if sys.platform != "win32":
+    import fcntl
+    import termios
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +56,9 @@ class AttachFixture(unittest.TestCase):
             "PATH": "/usr/bin:/bin",
             "TMPDIR": str(cls.work / "tmp"),
         }
+        if sys.platform == "win32":
+            cls.env.update(SystemRoot=os.environ["SystemRoot"], TEMP=cls.env["TMPDIR"],
+                           TMP=cls.env["TMPDIR"], PATH=str(Path(os.environ["SystemRoot"]) / "System32"))
         cls.approved = cls.build_sdk("producer")
         cls.alternate = cls.build_sdk("other-producer", variant=True)
         cls.approval = sha256(cls.approved).hexdigest()
@@ -190,7 +196,10 @@ class AttachFixture(unittest.TestCase):
                 self.assertEqual(len({file.stat().st_ino for file in files}), len(files))
                 for file in files:
                     info = file.stat()
-                    self.assertEqual(stat.S_IMODE(info.st_mode), 0o600)
+                    if sys.platform == "win32":
+                        self.assertFalse(info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+                    else:
+                        self.assertEqual(stat.S_IMODE(info.st_mode), 0o600)
                     self.assertEqual(info.st_nlink, 1)
                     if not self.private:
                         self.assertTrue(info.st_flags & stat.UF_IMMUTABLE)
@@ -250,18 +259,91 @@ class AttachFixture(unittest.TestCase):
                 self.assertEqual(denied.stdout, "status=UNKNOWN reason=sha256-mismatch\n")
                 self.assertEqual(denied.stderr, "")
 
-                attached.chmod(0)
+                if sys.platform == "win32":
+                    attached.unlink()
+                    reason = "jar-unavailable"
+                else:
+                    attached.chmod(0)
+                    reason = "jar-unreadable"
                 denied = self.java(run, cwd=project, exit_code=1)
-                self.assertEqual(denied.stdout, "status=UNKNOWN reason=jar-unreadable\n")
+                self.assertEqual(denied.stdout, f"status=UNKNOWN reason={reason}\n")
                 self.assertEqual(denied.stderr, "")
 
 
-@unittest.skipUnless(sys.platform == "linux", "Linux unnamed-file publication")
+@unittest.skipUnless(sys.platform == "win32", "Windows private publication")
+class WindowsAttachTest(AttachFixture):
+    private = True
+
+    def test_private_lib_consumers(self):
+        self.check_consumers()
+
+    def test_missing_approval_mismatch_truncation_and_protected_mode(self):
+        self.assert_failure(self.attach(self.approved, pin=None), "UNKNOWN", "approval-missing")
+        self.assert_failure(self.attach(self.alternate), "MISMATCH", "sha256-mismatch")
+        self.assert_failure(self.attach(self.approved, max_bytes=1), "PARTIAL", "byte-limit")
+        self.assert_failure(self.attach(self.approved, lib=".."), "RESTRICTED", "unsafe-output-directory")
+        self.private = False
+        self.assert_failure(self.attach(self.approved), "UNSUPPORTED", "output-filesystem")
+        self.assertEqual(list(self.lib.iterdir()), [])
+
+    def test_junction_cannot_redirect_install(self):
+        outside = self.project / "outside"
+        self.lib.rename(outside)
+        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", "lib", "outside"],
+                       cwd=self.project, check=True, capture_output=True)
+        try:
+            self.assertEqual(self.attach(self.approved)[1]["status"], "RESTRICTED")
+            self.assertEqual(list(outside.iterdir()), [])
+        finally:
+            self.lib.rmdir()
+
+    def test_existing_directory_preserved(self):
+        target = self.project / ATTACHED
+        target.mkdir()
+        (target / "keep").write_bytes(b"previous")
+        self.assertEqual(self.attach(self.approved)[1]["status"], "RESTRICTED")
+        self.assertEqual((target / "keep").read_bytes(), b"previous")
+
+    def test_exclusive_publication(self):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(self.attach, [self.approved, self.approved]))
+        self.assertCountEqual([item["status"] for _, item in results], ["ATTACHED", "RESTRICTED"])
+        self.assertEqual((self.project / ATTACHED).read_bytes(), self.approved)
+        self.assert_directory(self.lib, self.project / ATTACHED, anchor=None)
+
+
+@unittest.skipUnless(sys.platform == "linux", "Linux private publication")
 class LinuxAttachTest(AttachFixture):
     private = True
 
     def test_private_lib_consumers(self):
         self.check_consumers()
+
+    def test_named_stage_is_exclusive_and_bound_to_open_descriptor(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        original = os.open
+
+        def fallback(path, flags, *args, **kwargs):
+            if path == "." and flags & os.O_TMPFILE == os.O_TMPFILE:
+                raise OSError(errno.EOPNOTSUPP, "unsupported")
+            return original(path, flags, *args, **kwargs)
+
+        with cli._owned_fd(original(self.lib, os.O_RDONLY | os.O_DIRECTORY)) as directory:
+            with patch.object(os, "open", fallback):
+                with self.assertRaises(cli._AttachFailure) as result:
+                    with cli._private_stage(directory) as (fd, name):
+                        stage = self.lib / name
+                        self.assertEqual(stat.S_IMODE(stage.stat().st_mode), 0o600)
+                        stage.rename(self.lib / "old")
+                        stage.write_bytes(b"replacement")
+                self.assertEqual(result.exception.reason, "stage-replaced")
+                self.assertEqual(stage.read_bytes(), b"replacement")
+                with patch.object(os, "urandom", return_value=bytes.fromhex(name[5:-4])):
+                    with self.assertRaises(FileExistsError):
+                        with cli._private_stage(directory):
+                            self.fail("clobbered existing stage")
+                self.assertEqual(stage.read_bytes(), b"replacement")
 
     def test_linux_guide(self):
         source = self.project / "input SDK.jar"
@@ -428,6 +510,8 @@ class LinuxAttachTest(AttachFixture):
                     if case == "missing":
                         raise FileNotFoundError(errno.ENOENT, "proc unavailable")
                     if case == "removed":
+                        for staged in lib.glob(".sdk-*.tmp"):
+                            staged.unlink()
                         lib.rmdir()
                     if case == "race":
                         final.write_bytes(b"keep")

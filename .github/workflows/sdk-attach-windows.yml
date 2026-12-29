@@ -1,0 +1,34 @@
+name: SDK JAR on Windows
+on:
+  push:
+    paths:
+      - '.github/workflows/sdk-attach-windows.yml'
+      - 'jjamtong/sdk/java/evidence-contract/**'
+      - 'jjamtong/tools/build_inventory/sdk_artifact_receipt.py'
+      - 'experiments/sdk_jar_attach/Consumer.java'
+      - 'tests/test_sdk_jar_attach.py'
+permissions:
+  contents: read
+jobs:
+  windows-attach:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Check out the tested revision
+        shell: pwsh
+        run: |
+          git init -q
+          git config core.autocrlf false
+          git fetch --quiet --no-tags --depth=1 "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY.git" $env:GITHUB_SHA
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git checkout -q --detach FETCH_HEAD
+          if ($LASTEXITCODE -or (git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw "Unexpected revision" }
+      - name: Exercise real JDK 21 consumers and private publication
+        shell: pwsh
+        run: |
+          $env:TMPDIR = $env:RUNNER_TEMP
+          $env:JDK21_HOME = $env:JAVA_HOME_21_X64
+          if (-not $env:JDK21_HOME) { throw "JDK 21 unavailable" }
+          python -B -c "import sys; assert sys.platform == 'win32'; print(sys.version)"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest -v tests.test_sdk_jar_attach.WindowsAttachTest
