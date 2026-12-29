@@ -1074,6 +1074,10 @@ class _PrivatePublication:
                     if not os.path.samestat(final, published):
                         raise uncertain
                 _confirm_directories(project_path, project_fd, lib_fd)
+        except _AttachFailure as exc:
+            if self.may_exist and exc.reason != "published-path-unconfirmed":
+                raise uncertain from None
+            raise
         except (KeyboardInterrupt, OSError):
             if self.may_exist:
                 raise uncertain from None

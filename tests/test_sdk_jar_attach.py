@@ -360,6 +360,26 @@ class LinuxAttachTest(AttachFixture):
                             self.fail("clobbered existing stage")
                 self.assertEqual(stage.read_bytes(), b"replacement")
 
+    def test_named_stage_final_check_reports_possible_output(self):
+        from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
+        cwd, unlink = os.getcwd(), os.unlink
+
+        def change_permissions(name, **kwargs):
+            unlink(name, **kwargs)
+            self.lib.chmod(0o777)
+
+        try:
+            os.chdir(self.project)
+            with cli._open_lib() as dirs, patch.object(os, "unlink", change_permissions):
+                with patch.object(os, "O_TMPFILE", 0), self.assertRaises(cli._AttachFailure) as result:
+                    cli._PrivatePublication().publish(*dirs, self.approved)
+            self.assertEqual((result.exception.status, result.exception.reason),
+                             ("PARTIAL", "output-unconfirmed"))
+            self.assertEqual((self.project / ATTACHED).read_bytes(), self.approved)
+        finally:
+            self.lib.chmod(0o700)
+            os.chdir(cwd)
+
     def test_linux_guide(self):
         source = self.project / "input SDK.jar"
         source.write_bytes(self.approved)
