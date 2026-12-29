@@ -1288,6 +1288,21 @@ def _windows_lib() -> Iterator[Callable[[bytes], None]]:
         raise
 
 
+def _approved_jar(args: argparse.Namespace) -> tuple[bytes, str]:
+    data = _read_jar(args.max_bytes)
+    _check_jar(data)
+    receipt = verify_sdk_artifact_receipt(
+        args.approved_release_id, args.approved_sha256, args.release_id, data,
+    )
+    if not receipt["matched"]:
+        reason = receipt["status"]
+        status = "MISMATCH" if reason.endswith("-mismatch") else "INVALID"
+        raise _AttachFailure(status, reason)
+    digest = receipt["sha256"]
+    assert digest is not None  # A matched in-memory receipt always has a fingerprint.
+    return data, digest
+
+
 def _attach(args: argparse.Namespace) -> dict:
     if args.approved_release_id is None or args.approved_sha256 is None:
         raise _AttachFailure("UNKNOWN", "approval-missing")
