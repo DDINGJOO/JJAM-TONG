@@ -274,6 +274,26 @@ class AttachFixture(unittest.TestCase):
 class WindowsAttachTest(AttachFixture):
     private = True
 
+    def test_windows_guide(self):
+        section = GUIDE.read_text(encoding="utf-8").split("## 승인한 Java SDK JAR 연결\n", 1)[1]
+        attach, consume = [block.split("```", 1)[0].strip() for block in section.split("```bat\n")[1:]]
+        shutil.copyfile(self.cli, self.project / self.cli.name)
+        shutil.copyfile(self.consumer, self.project / self.consumer.name)
+        (self.project / "input.jar").write_bytes(self.approved)
+        path = os.pathsep.join((str(Path(sys.executable).parent), str(self.java_home / "bin"), self.env["PATH"]))
+        env = dict(self.env, PATH=path, APPROVED_SHA256=self.approval)
+
+        def run(command):
+            result = subprocess.run("cmd.exe /d /c " + command, cwd=self.project, env=env,
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+            return result.stdout
+
+        self.assertEqual(json.loads(run(attach)), {
+            "status": "ATTACHED", "releaseId": "sdk-v1", "path": ATTACHED.as_posix(), "sha256": self.approval,
+        })
+        self.assertIn("loadedSha256=" + self.approval, run(consume).splitlines())
+
     def test_binary_input_mode_failure_is_an_input_error(self):
         from jjamtong.tools.build_inventory import sdk_artifact_receipt as cli
         with patch("msvcrt.setmode", side_effect=OSError(errno.EBADF, "closed")):
