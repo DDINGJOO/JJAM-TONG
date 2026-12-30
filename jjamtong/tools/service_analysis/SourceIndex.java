@@ -103,7 +103,7 @@ public final class SourceIndex {
     String snapshotPolicy="root-relative deterministic framed bytes; source-set, dependency JAR hashes, and original Git identity rechecked";
     if(includeAllSelectedJava)snapshotPolicy+="; all directories within explicit roots";
     String repositoryRef=gitBefore.remote;
-    String repositoryFingerprint=repositoryRef.isBlank()?"":stableId(repositoryRef);
+    String repositoryFingerprint=repositoryRef.isEmpty()?"":stableId(repositoryRef);
     String collectionPolicyFingerprint=stableId("jjamtong.service-source.v1|JavaParser 3.28.2|"+typePolicy+"|"+parsePolicy+"|"+snapshotPolicy);
     Map<String,Object> provenance=obj("javaVersion",System.getProperty("java.version"),"parser","JavaParser 3.28.2","typePolicy",typePolicy,"parsePolicy",parsePolicy,"guardPolicy","lexical branch guards only; not execution proof","snapshotPolicy",snapshotPolicy,"repositoryFingerprintSha256",repositoryFingerprint,"collectionPolicyFingerprintSha256",collectionPolicyFingerprint);
     if(layout!=null)provenance.put("sourceLayout",layout);
@@ -869,7 +869,42 @@ public final class SourceIndex {
   static String sha256(Path path)throws Exception{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path)));}
   static String digest(List<Path> ps)throws Exception{MessageDigest md=MessageDigest.getInstance("SHA-256");for(Path p:ps){frame(md,relative(p).getBytes(StandardCharsets.UTF_8));frame(md,Files.readAllBytes(p));}return HexFormat.of().formatHex(md.digest());}static void frame(MessageDigest md,byte[] b){md.update(ByteBuffer.allocate(8).putLong(b.length).array());md.update(b);}static boolean samePaths(List<Path>a,List<Path>b){return a.stream().map(SourceIndex::relative).toList().equals(b.stream().map(SourceIndex::relative).toList());}
   record GitIdentity(String revision,boolean dirty,String remote){}
-  static GitIdentity gitIdentity(){Optional<String> inside=git("rev-parse","--is-inside-work-tree");if(inside.isEmpty()||!inside.get().equals("true"))return new GitIdentity("unknown",true,"");Optional<String> revision=git("rev-parse","HEAD"),status=git("status","--porcelain","--untracked-files=all");if(revision.isEmpty()||status.isEmpty())return new GitIdentity("unknown",true,"");return new GitIdentity(revision.get(),!status.get().isEmpty(),git("config","--get","remote.origin.url").orElse(""));}
-  static Optional<String> git(String...cmd){try{List<String> command=new ArrayList<>();command.add("git");command.add("-C");command.add(gitRoot.toString());command.addAll(Arrays.asList(cmd));Process p=new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();String value=new String(p.getInputStream().readAllBytes(),StandardCharsets.UTF_8).trim();return p.waitFor()==0?Optional.of(value):Optional.empty();}catch(Exception e){return Optional.empty();}}
+  static GitIdentity gitIdentity() {
+    GitIdentity unknown = new GitIdentity("unknown", true, "");
+    if (!git("rev-parse", "--is-inside-work-tree")
+        .map(bytes -> new String(bytes, StandardCharsets.US_ASCII).trim()).orElse("").equals("true")) return unknown;
+    Optional<byte[]> revision = git("rev-parse", "HEAD");
+    Optional<byte[]> status = git("status", "--porcelain", "--untracked-files=all");
+    if (revision.isEmpty() || status.isEmpty()) return unknown;
+    String remote = git("config", "--null", "--get", "remote.origin.url")
+        .map(SourceIndex::originValue).orElse("");
+    return new GitIdentity(new String(revision.get(), StandardCharsets.US_ASCII).trim(),
+        status.get().length != 0, remote);
+  }
+
+  static String originValue(byte[] bytes) {
+    // Remove Git's NUL delimiter only. A replacement character could match another origin.
+    if (bytes.length == 0 || bytes[bytes.length - 1] != 0) return "";
+    try {
+      return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes, 0, bytes.length - 1)).toString();
+    } catch (java.nio.charset.CharacterCodingException invalid) {
+      return "";
+    }
+  }
+
+  static Optional<byte[]> git(String...cmd) {
+    try {
+      List<String> command = new ArrayList<>(List.of("git", "-C", gitRoot.toString()));
+      command.addAll(Arrays.asList(cmd));
+      Process process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+      byte[] bytes = process.getInputStream().readAllBytes();
+      return process.waitFor() == 0 ? Optional.of(bytes) : Optional.empty();
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      return Optional.empty();
+    } catch (IOException error) {
+      return Optional.empty();
+    }
+  }
   static Map<String,String> arguments(String[] a){Map<String,String>m=new HashMap<>();for(int i=0;i<a.length;i+=2){if(i+1>=a.length||!a[i].startsWith("--"))throw new IllegalArgumentException("arguments are --name value pairs");m.put(a[i],a[i+1]);}return m;}static String req(Map<String,String>m,String k){if(!m.containsKey(k)||m.get(k).isBlank())throw new IllegalArgumentException("required "+k);return m.get(k);}static Map<String,Object> obj(Object...a){Map<String,Object>m=new LinkedHashMap<>();for(int i=0;i<a.length;i+=2)m.put((String)a[i],a[i+1]);return m;}record Unit(Path file,CompilationUnit cu,String module,String path){}
 }
