@@ -6,6 +6,8 @@
 
 [기능별 작업 배정과 검토](../engineering/AGENT-ORCHESTRATION.md#작업-배정과-책임) · [제품 코드 위치](../../jjamtong/README.md) · [실험 실행과 결과 보관](../../experiments/README.md) · [구조 변경 이슈 #326](https://github.com/DDINGJOO/JJAM-TONG/issues/326)
 
+[도입 프로젝트 버그 제보](https://github.com/DDINGJOO/JJAM-TONG/issues/new?template=adoption-bug.yml) · [제보 방법과 조사 절차](../engineering/BUG-REPORTS.md)
+
 ## 분야별 문서
 
 | 분야 | 이 페이지에서 찾을 것 |
