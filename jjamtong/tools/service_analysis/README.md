@@ -343,3 +343,69 @@ python3 -B -m jjamtong.tools.service_analysis.catalog_open \
 필수 목록 `privatePathSha256`에는 커밋에 포함된 파일과 그 밖의 보호 대상 경로의 지문을 빠짐없이 넣는다. 맨 앞의 슬래시를 뺀 POSIX 경로를 유니코드 NFKC 방식으로 정규화하고 `casefold()`를 적용한 뒤 UTF-8 바이트의 SHA-256 지문을 계산한다. 목록이 비면 조회가 거부된다. 호출자가 목록의 완전성을 책임진다.
 
 공개를 허용한 API 경로는 원문 그대로 UTF-8로 인코딩해 SHA-256 지문을 `displayRouteSha256`에 넣는다. 표시 승인이 없는 경로나 보호 대상과 충돌하는 경로는 숨기고 결과를 `PARTIAL`로 표시한다. 두 목록을 포함한 승인 입력은 최대 65,536바이트다.
+
+### 승인한 서비스 간 정적 호출 후보 조회
+
+운영자는 한 모노레포 리비전에서 선택한 서비스로 들어오거나 나가는 직접 호출 후보를 터미널에서 확인할 수 있다. `collect --module-layout`이 발행한 `jjamtong.service-source.v1`과 조회 시점에 신뢰하는 호출자가 제공하는 승인 문서를 사용한다.
+
+```sh
+python3 -B -m jjamtong.tools.service_analysis.service_dependency_graph \
+  --source "$SOURCE" --tenant-id "$TENANT_ID" --service-id "$SERVICE_ID" \
+  --limit 100 < "$APPROVAL"
+```
+
+승인 문서의 형식은 다음과 같다. 꺾쇠 괄호로 표시한 값은 독립적으로 승인한 실제 값으로 바꾼다.
+
+```json
+{
+  "schema": "jjamtong.service-dependency-approval.v1",
+  "tenantId": "local-example",
+  "sourceRef": "https://example.invalid/owner/project.git",
+  "revision": "<Git 커밋 ID>",
+  "snapshotSha256": "<발행 파일 전체 바이트의 SHA-256 지문>",
+  "revisionManifestSha256": "<승인한 Git 커밋에서 계산한 Java 입력 명세의 SHA-256 지문>",
+  "moduleServices": {"web-module": "shop", "shared-view": "shop", "stock-module": "inventory"},
+  "readScope": {
+    "sourceFile": "/absolute/approved/service-source.json",
+    "modules": ["web-module", "shared-view", "stock-module"]
+  }
+}
+```
+
+- 소유자는 테넌트, 저장소 참조, Git 커밋, 발행 파일 지문과 모듈별 서비스 연결을 별도로 승인한다. `sourceRef`에는 수집 당시의 Git `remote.origin.url`을 그대로 넣는다. 조회 도구는 최대 2,048바이트의 UTF-8 참조를 받아 공백을 포함한 바이트 그대로 해시하고 발행본의 저장소 지문과 대조한다. `revisionManifestSha256`을 계산할 때는 `git --literal-pathspecs ls-tree`로 승인 커밋에 저장된 명시 소스 루트의 Java 파일을 찾는다. 파일의 상대 경로·크기·내용 지문을 경로순으로 정렬해 `collect.SourceManifest.fingerprint()`로 지문을 구한다. 조회 도구는 수집본에서 읽은 입력 명세 지문을 이렇게 별도로 산정한 승인값과 대조한다.
+- 호출자는 매번 현재 읽기 범위를 확인한다. 발행본의 모든 명시 모듈을 읽을 수 있어야 한다. 해석이 전체 소스 배치를 사용하므로 모듈 하나의 승인을 회수해도 같은 바이트를 다시 조회할 때 전체 요청을 거절한다. `--source`에는 `readScope.sourceFile`과 같은 절대 경로를 전달한다. POSIX 로컬 일반 파일을 지원하며 파일명에 들어간 역슬래시는 문자 그대로 읽는다. 경로의 심볼릭 링크는 거부한다. macOS와 Linux에서 상위 디렉터리를 통과할 권한과 발행 파일을 읽을 권한이 있으면 조회할 수 있다. 이 로컬 명령은 승인 문서를 제공하는 호출자가 권한을 검증했음을 전제로 한다.
+- JSON의 `edges`에서 `sourceServiceId`는 호출하는 서비스, `targetServiceId`는 호출 대상 서비스다. 각 항목은 `STATIC_CANDIDATE`이며 양쪽 모듈과 메서드 식별자를 포함한다. 같은 메서드 쌍의 반복 호출은 한 번 표시하고 같은 서비스 안의 호출은 생략한다. 리비전과 수집 시각, 발행 지문, 분석기·수집 정책의 출처를 `provenance`에 표시한다. 런타임 상태는 `observation: NOT_COLLECTED`다.
+- `PARTIAL`의 사유에는 `SOURCE_COLLECTION` 또는 `QUERY_DISPLAY` 출처를 표시한다. 동명 타입, 미해결 호출, 람다 본문 호출 생략, 파싱 실패와 수집기 제한으로 공백이 남을 수 있다. 승인된 소스 범위 밖의 선언으로 해석된 호출은 서비스 간 후보에서 제외한다. 빈 `PARTIAL` 결과만으로는 호출의 부재를 확정할 수 없다. 표시 상한은 기본 100개, 최대 200개다. 조회 입력 상한은 발행 파일 64 MiB, 승인 문서 65,536바이트다.
+- 조회는 별칭을 합치기 전에 HTTP 경로 레코드 수를 전체 `metrics.routeCount`와 각 모듈의 `routes`에 대조한다. 건수가 누락되거나 정수가 아니거나 원본과 다르면 `PARTIAL`에 `ROUTE_EVIDENCE_INVALID`를 표시한다. 경로 레코드의 형식이 잘못되었거나 `resolution`이 `literal` 또는 `unresolved`가 아니거나, `handlerId`가 해당 모듈의 메서드를 가리키지 않아도 같은 사유를 표시한다. 집계나 일부 레코드에 오류가 있어도 유효한 경로 레코드에서 확인한 사유와 기존 호출 후보를 함께 반환한다. 워크스페이스 요약은 건수가 유효한 경우 동일한 별칭 레코드를 한 번만 센다. 건수 검증에 실패하면 발행본의 건수를 그대로 반환하고 `routeCountEvidence`에 `INVALID` 판정과 사유를 담는다.
+- 같은 모듈·컨트롤러·HTTP 메서드에서 하나의 리터럴 경로에 핸들러가 여럿이거나 같은 핸들러의 동일 경로에 서로 다른 근거가 있으면 `ROUTE_CONFLICT_UNRESOLVED`를 표시한다. 별칭을 합치기 전에 모든 경로 레코드를 확인하고, 표현식을 해석하지 못한 경로가 있으면 `UNRESOLVED_ROUTE`를 표시한다. 같은 경로로 정규화된 별칭에 리터럴과 해석되지 않은 표현식이 함께 있으면 레코드 순서와 관계없이 두 사유를 모두 표시한다. `ROUTE_CONDITIONS_UNSUPPORTED`는 발행본 전체에 적용되는 요청 조건 해석의 한계다. 이 경우에도 확인된 호출 후보를 `PARTIAL` 응답에서 볼 수 있다.
+- 메서드, 호출 또는 간선 목록이 배열이 아니거나 전체·모듈별 메서드 수가 실제 목록과 다르면 `UNKNOWN`과 `INVALID_SOURCE_EVIDENCE`로 조회를 거절한다. 호출 목록에서 계산한 전체·해석 사유별·미해결·외부 호출 수와 간선 수가 발행 집계와 다를 때도 같은 응답을 반환한다. 전체 집계가 맞아도 메서드별 호출 진단 목록이 없거나 코드별 건수가 호출 기록과 다르면 조회를 거절한다. 미해결 수에는 동명 선언으로 대상을 확정하지 못한 호출을 포함한다. 람다 본문에서 생략한 호출은 별도 해석 사유로 기록한다.
+- 각 호출의 식별자에서 호출 메서드와 줄·열을 확인하고 경로를 메서드의 선언 파일과 대조한다. v1에서는 객체 생성 호출 여러 건이 시작 위치와 표시용 표현식을 모두 공유할 수 있다. 이 경우에도 발행된 호출을 각각 세어 검증한다. 메서드 이름 토큰 위치가 중복된 메서드 호출이나 위치 근거가 빠진 호출은 `INVALID_SOURCE_EVIDENCE`로 거절한다. 해석된 호출마다 호출자·대상·줄 번호·분기 조건이 같은 간선 위치가 한 건씩 있어야 한다. 반복 호출도 각각 세어 메서드에 들어오고 나가는 발행 간선 수(`incoming`, `outgoing`)와 대조한다. 외부 호출, 미해결 호출과 람다 본문에서 생략한 호출은 메서드별 진단 건수와 대조한다. 누락이나 불일치가 있으면 같은 사유로 거절한다.
+- 연결 선언이나 근거가 없으면 `UNKNOWN`, 집계 Flow·다른 스키마·명시 모듈 배치가 없는 발행본은 `UNSUPPORTED`, 지문이나 리비전이 다르면 `MISMATCH`다. 현재 읽기 범위가 부족하거나 표준 입력에서 승인 문서를 읽을 수 없으면 `AUTHORIZATION_RESTRICTED`와 고정 사유 `CURRENT_SCOPE_REQUIRED`를 JSON으로 반환하고 표준 오류는 비워 둔다. 모든 실패 응답은 항목이나 건수를 공개하지 않으며, 정상 응답도 소스 본문·절대 경로·원문 진단을 출력하지 않는다. `AVAILABLE`과 `PARTIAL`의 종료 코드는 0, 나머지는 2다.
+
+같은 리비전의 Java 소스 직접 호출만 지원한다. 런타임 실행 대조, 서비스 선언 자동 탐색, 분석기 배포, 여러 저장소의 통합 조회는 별도 범위다. [상위 스토리 #6](https://github.com/DDINGJOO/JJAM-TONG/issues/6)
+
+#### 수집이 예산을 초과했을 때
+
+`collect`가 예산을 초과해 발행을 중단하면 호출자는 해당 시도의 종료 결과를 확인한다. 소유자가 확인한 실패를 조회하려면 승인 문서의 `snapshotSha256`을 빼고 `collectionFailure` 객체를 넣는다. `--source`와 `readScope.sourceFile`에는 해당 시도의 발행 예정 경로를 지정한다. 이 형태는 표준 입력의 승인된 실패 기록으로 응답하며 발행 예정 경로의 파일은 읽지 않는다. 실패 기록 없이 발행 파일을 열 수 없으면 `UNKNOWN`과 `SNAPSHOT_UNAVAILABLE`을 반환한다.
+
+| `collectionFailure` 필드 | 값 |
+| --- | --- |
+| `schema` | `jjamtong.service-source-collection-failure.v1` |
+| `code` | `SOURCE_FILE_COUNT_LIMIT`, `SOURCE_FILE_BYTES_LIMIT`, `SOURCE_TOTAL_BYTES_LIMIT`, `SERIALIZED_OUTPUT_BYTES_LIMIT` 중 실제 초과한 상한 |
+| `revision`, `revisionManifestSha256` | 시도에 사용한 Git 커밋과 승인한 Java 입력 명세의 지문 |
+| `repositoryFingerprintSha256` | 시도에 사용한 `remote.origin.url`의 UTF-8 바이트 지문 |
+| `sourceLayout`, `sourceLayoutFingerprintSha256` | 수집기의 정규화된 `jjamtong.source-layout.v1`과 `collect.provenance_sha256()`으로 계산한 지문 |
+| `launcherImplementationSha256` | 실행한 `collect.py` 파일의 전체 바이트 지문 |
+| `collectionBudgets` | 시도에 적용한 `maxSelectedSourceFiles`, `maxSelectedSourceFileBytes`, `maxSelectedSourceBytes`, `maxSerializedOutputBytes`의 양의 정수 값 |
+
+지문은 SHA-256을 사용한다. 실패 기록에도 같은 모듈별 연결과 현재 읽기 범위가 필요하다. 도구는 실패 기록의 저장소·리비전·입력 명세와 배치 지문을 검증한다. 기록이 유효하면 `PARTIAL`에 고정 사유, 수집 출처, 실패 기록 지문을 담고 후보 목록은 생략한다. 원문 진단은 입력이나 응답에 넣지 않는다. 합성 예제의 `record_budget_failure()`는 실제 수집 실패를 확인해 이 기록을 만드는 참고 구현이다.
+
+로컬에서 재현하려면 저장소 루트에서 다음 명령을 실행한다. JDK 21과 지문이 기록된 분석기 JAR 디렉터리의 실제 경로를 지정한다. `/tmp`에 쓸 수 없는 환경에서는 `TMPDIR`을 쓰기 가능한 디렉터리로 설정한다. 재현과 시험 모두 `TMPDIR` 아래에 임시 Git 체크아웃을 만들고 실제 수집기와 조회 명령을 실행한다.
+
+```sh
+export TMPDIR="${TMPDIR:-/tmp}"
+export JDK21_HOME=/path/to/jdk-21
+export JJAMTONG_ANALYZER_DEPENDENCIES=/path/to/pinned-jars
+python3 -B -m experiments.static_service_links.prepare
+python3 -B -m unittest -v tests.test_static_service_links
+```

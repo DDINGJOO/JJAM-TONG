@@ -1,13 +1,58 @@
 """Immutable source snapshots and conservative static comparison."""
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
+from functools import cached_property
+from heapq import nsmallest
 import json
 from pathlib import Path
 import re
 
+from .catalog import _constant, _pairs
 from .collect import provenance_sha256
 
 REASON_CODES = frozenset(("SOURCE_DECLARATION", "EXTERNAL_DECLARATION", "DEFERRED_LAMBDA", "AMBIGUOUS_SOURCE_DECLARATION", "SOURCE_DECLARATION_NOT_INDEXED", "UNRESOLVED_SYMBOL", "UNSUPPORTED_RESOLUTION", "ANALYZER_EXCEPTION"))
 COMPARISON_LIMITATIONS = {"MISSING_FINGERPRINT": "A required hash-only fingerprint is missing; unchanged is not proven.", "MISSING_PROVENANCE": "A required collection provenance identity is missing; unchanged is not proven.", "PARSE_FAILURE": "A source file did not parse completely; declarations and calls may be unknown.", "FIELD_OR_CONSTANT_CHANGE": "A field or constant changed outside a callable fingerprint; route impact is unknown.", "REPOSITORY_MISMATCH": "Snapshots have different repository provenance and are not comparable.", "POLICY_MISMATCH": "Snapshots have different collection policy provenance and are not comparable.", "CLASSPATH_MISMATCH": "Snapshots have different explicit classpath content identities and are not comparable."}
+CALL_RESOLUTIONS = {
+    "SOURCE_DECLARATION": "SOURCE_DECLARATION",
+    "EXTERNAL_DECLARATION": "EXTERNAL_DECLARATION",
+    "DEFERRED_LAMBDA": "DEFERRED_LAMBDA",
+    "AMBIGUOUS_SOURCE_DECLARATION": "AMBIGUOUS",
+}
+# SourceIndex records one diagnostic for each call without a source edge.
+CALL_DIAGNOSTIC_CODES = {
+    "EXTERNAL_DECLARATION": "EXTERNAL_BOUNDARY",
+    "DEFERRED_LAMBDA": "LAMBDA_CALL_OMITTED",
+    "AMBIGUOUS_SOURCE_DECLARATION": "AMBIGUOUS_SOURCE_DECLARATION",
+    "SOURCE_DECLARATION_NOT_INDEXED": "SOURCE_DECLARATION_NOT_INDEXED",
+    "UNRESOLVED_SYMBOL": "UNRESOLVED_CALL",
+    "UNSUPPORTED_RESOLUTION": "UNRESOLVED_CALL",
+    "ANALYZER_EXCEPTION": "UNRESOLVED_CALL",
+}
+CALLSITE_ID = re.compile(r"([a-f0-9]{64}):call:([1-9][0-9]*):[1-9][0-9]*")
+
+
+class UnsupportedSourceSchema(ValueError):
+    pass
+
+
+class RouteConflict(ValueError):
+    pass
+
+
+def _call_site(record):
+    """Read the location and ordered guard evidence shared by calls and edge sites."""
+    line, conditions = record["line"], record["conditions"]
+    if type(line) is not int or line <= 0 or not isinstance(conditions, list):
+        raise ValueError("Invalid callsite location")
+    guards = []
+    for guard in conditions:
+        if not isinstance(guard, dict) or guard.keys() != {"kind", "expression", "branch", "line"}:
+            raise ValueError("Invalid callsite guard")
+        kind, expression, branch, guard_line = (guard[key] for key in ("kind", "expression", "branch", "line"))
+        if (not isinstance(kind, str) or not kind or not isinstance(branch, str) or not branch
+                or not isinstance(expression, str) or type(guard_line) is not int or guard_line <= 0):
+            raise ValueError("Invalid callsite guard")
+        guards.append((kind, expression, branch, guard_line))
+    return line, tuple(guards)
 
 
 def _captured_source_policy(provenance):
@@ -39,40 +84,61 @@ class Snapshot:
         self._initialize(json.loads(path.read_text(encoding="utf-8")), version)
 
     @classmethod
-    def from_bytes(cls, payload, version):
+    def from_bytes(cls, payload, version, *, validate_routes=True):
         """Build a snapshot from a caller-captured, bounded immutable payload."""
         if type(payload) is not bytes or len(payload) > 256 * 1024 * 1024:
             raise ValueError("Source snapshot exceeds local input budget")
         snapshot = cls.__new__(cls)
-        snapshot._initialize(json.loads(payload), version)
+        snapshot._initialize(json.loads(payload, object_pairs_hook=_pairs, parse_constant=_constant), version,
+                             validate_routes=validate_routes)
         return snapshot
 
-    def _initialize(self, data, version):
+    def _initialize(self, data, version, *, validate_routes=True):
         self.data = data
-        if not isinstance(self.data, dict) or self.data.get("schema") != "jjamtong.service-source.v1": raise ValueError("Unsupported source snapshot schema")
-        self.version = version; self.index = {m["id"]: m for m in self.data["methods"]}
-        if len(self.index) != len(self.data["methods"]): raise ValueError("Duplicate source method identity")
+        if not isinstance(self.data, dict) or self.data.get("schema") != "jjamtong.service-source.v1": raise UnsupportedSourceSchema("Unsupported source snapshot schema")
+        methods, edges = data["methods"], data["edges"]
+        calls = data.get("calls", [])  # Older publications did not include callsites.
+        if not all(isinstance(records, list) for records in (methods, calls, edges)):
+            raise ValueError("Invalid source graph inventory")
+        self.version = version; self.index = {m["id"]: dict(m) for m in methods}
+        if len(self.index) != len(methods): raise ValueError("Duplicate source method identity")
         self.keys = {mid: self.method_key(m) for mid, m in self.index.items()}
         if len(set(self.keys.values())) != len(self.keys): raise ValueError("Duplicate semantic method identity")
         self.by_key = {key: mid for mid, key in self.keys.items()}; self.outgoing = defaultdict(list); self.incoming = defaultdict(set); self.calls = defaultdict(list)
         self.fields = {field.get("key"): field.get("fingerprintSha256") for field in self.data.get("fields", [])}
-        for call in self.data.get("calls", []):
+        for call in calls:
             if call["source"] not in self.index: raise ValueError("Dangling callsite source")
             self.calls[call["source"]].append(call)
-        for edge in self.data["edges"]:
+        incoming_occurrences = Counter()
+        for edge in edges:
             if edge["source"] not in self.index or edge["target"] not in self.index: raise ValueError("Dangling source edge")
             self.outgoing[edge["source"]].append(edge); self.incoming[edge["target"]].add(edge["source"])
-        self.handlers = {r["handlerId"] for r in self.data["endpoints"] if r.get("handlerId") in self.index}
-        for method in self.index.values():
-            mid = method["id"]; method["incoming"], method["outgoing"] = len(self.incoming[mid]), len(self.outgoing[mid])
+            incoming_occurrences[edge["target"]] += 1
+        endpoints = self.data.get("endpoints")
+        if not isinstance(endpoints, list):
+            endpoints = []
+        self.handlers = {route["handlerId"] for route in endpoints
+                         if isinstance(route, dict) and isinstance(route.get("handlerId"), str)
+                         and route["handlerId"] in self.index}
+        self.method_edge_counts_match = True
+        for mid, method in self.index.items():
+            # The collector counts every occurrence, including repeat calls from the same method.
+            incoming, outgoing = method.get("incoming"), method.get("outgoing")
+            outgoing_count = len(self.outgoing[mid])
+            if (type(incoming) is not int or incoming != incoming_occurrences[mid]
+                    or type(outgoing) is not int or outgoing != outgoing_count):
+                self.method_edge_counts_match = False
+            method["incoming"], method["outgoing"] = len(self.incoming[mid]), outgoing_count
             reasons = list(method.get("noiseReasons", []))
             if method["kind"] == "constructor" and "constructor" not in reasons: reasons.append("constructor")
             if not method["incoming"] and not method["outgoing"] and mid not in self.handlers: reasons.append("isolated-non-route")
             method["noiseReasons"] = reasons
         self.methods = sorted(self.index.values(), key=lambda m: (m["className"],m["name"],m["signature"],m["id"]))
-        self.routes = sorted(self.data["endpoints"], key=lambda r: (r["module"],r["path"],r["httpMethod"],r.get("controller", ""),r["id"]))
-        route_keys = [self.route_key(route) for route in self.routes]
-        if len(set(route_keys)) != len(route_keys): raise ValueError("Duplicate semantic route identity")
+        if validate_routes:
+            _ = self.routes  # Preserve eager validation for route workspace consumers.
+
+    @cached_property
+    def classes(self):
         # This inventory describes classes with collected methods, not every Java type.
         classes = {}
         for method in self.methods:
@@ -85,7 +151,86 @@ class Snapshot:
             key = (route["module"], route.get("controller", ""))
             if key in classes:
                 classes[key]["endpointCount"] += 1
-        self.classes = [classes[key] for key in sorted(classes)]
+        return [classes[key] for key in sorted(classes)]
+
+    def _group_routes(self, *, for_static_links=False):
+        endpoints = self.data.get("endpoints")
+        if not isinstance(endpoints, list):
+            if for_static_links:
+                return {}, {"ROUTE_EVIDENCE_INVALID"}
+            raise ValueError("Invalid source route inventory")
+        groups = defaultdict(dict)
+        gaps = set()
+        literal_handlers = {}
+        for route in endpoints:
+            if (not isinstance(route, dict)
+                    or not all(isinstance(route.get(field), str) and route[field]
+                               for field in ("id", "module", "path", "httpMethod"))
+                    or not isinstance(route.get("controller", ""), str)
+                    or (route.get("handlerId") is not None and not isinstance(route["handlerId"], str))):
+                if for_static_links:
+                    gaps.add("ROUTE_EVIDENCE_INVALID")
+                    continue
+                raise ValueError("Invalid source route identity")
+            handler_id = route.get("handlerId")
+            key = self.route_key(route)
+            if for_static_links:
+                handler = self.index.get(handler_id)
+                if (route.get("resolution") not in ("literal", "unresolved")
+                        or handler is None or handler.get("module") != route["module"]):
+                    gaps.add("ROUTE_EVIDENCE_INVALID")
+                    continue
+                if route["resolution"] == "unresolved":
+                    gaps.add("UNRESOLVED_ROUTE")
+                elif literal_handlers.setdefault(key, handler_id) != handler_id:
+                    gaps.add("ROUTE_CONFLICT_UNRESOLVED")
+            declarations = groups[key]
+            # Normalized aliases for one declaration can produce identical rows.
+            if declarations.setdefault(handler_id, route) != route:
+                gaps.add("ROUTE_CONFLICT_UNRESOLVED")
+        return groups, gaps
+
+    @cached_property
+    def routes(self):
+        groups, gaps = self._group_routes()
+        if gaps or any(len(declarations) > 1 for declarations in groups.values()):
+            raise RouteConflict("Duplicate semantic route identity")
+        return sorted((route for declarations in groups.values() for route in declarations.values()),
+                      key=lambda r: (r["module"], r["path"], r["httpMethod"], r.get("controller", ""), r["id"]))
+
+    @cached_property
+    def raw_route_counts_match(self):
+        """Compare producer counts with raw records, including normalized aliases."""
+        endpoints = self.data.get("endpoints")
+        metrics = self.data.get("metrics")
+        modules = self.data.get("modules")
+        if not isinstance(metrics, dict) or not isinstance(modules, list):
+            return False
+        published_count = metrics.get("routeCount")
+        if (not isinstance(endpoints, list) or type(published_count) is not int
+                or published_count != len(endpoints)):
+            return False
+        observed = Counter()
+        for route in endpoints:
+            if not isinstance(route, dict) or not isinstance(route.get("module"), str):
+                return False
+            observed[route["module"]] += 1
+        declared = set()
+        for row in modules:
+            if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+                return False
+            module, count = row["id"], row.get("routes")
+            if module in declared or type(count) is not int or count != observed[module]:
+                return False
+            declared.add(module)
+        return observed.keys() <= declared
+
+    def static_route_gaps(self):
+        _, gaps = self._group_routes(for_static_links=True)
+        if not self.raw_route_counts_match:
+            gaps.add("ROUTE_EVIDENCE_INVALID")
+        return gaps
+
     @staticmethod
     def method_key(m): return tuple(str(m.get(k,"")) for k in ("module","className","name","signature","path"))
     @staticmethod
@@ -99,20 +244,131 @@ class SourceWorkspace:
         self._initialize(Snapshot(filename,"current"), Snapshot(baseline,"baseline") if baseline else None)
 
     @classmethod
-    def from_bytes(cls, current_payload, baseline_payload=None):
+    def from_bytes(cls, current_payload, baseline_payload=None, *, validate_routes=True):
         """Initialize the normal workspace state from captured snapshot bytes only.
 
+        Method-graph callers can load the graph independently of route validation.
         Subclasses that use the base workspace state may call this constructor;
         subclasses with additional initialization must initialize that state themselves.
         """
         workspace = cls.__new__(cls)
-        workspace._initialize(Snapshot.from_bytes(current_payload,"current"),
-                              Snapshot.from_bytes(baseline_payload,"baseline") if baseline_payload is not None else None)
+        current = Snapshot.from_bytes(current_payload, "current", validate_routes=validate_routes)
+        baseline = None
+        if baseline_payload is not None:
+            baseline = Snapshot.from_bytes(baseline_payload, "baseline", validate_routes=validate_routes)
+        workspace._initialize(current, baseline)
         return workspace
 
     def _initialize(self, current, baseline):
         self.current, self.baseline = current, baseline
         self.data,self.index=self.current.data,self.current.index; self._comparison=self._build_comparison(); self._statuses=None
+
+    def _call_diagnostic_counts(self):
+        diagnostics = self.current.data.get("diagnostics")
+        if not isinstance(diagnostics, dict):
+            raise ValueError("Missing or invalid call diagnostics")
+        counts = {}
+        for method, entries in diagnostics.items():
+            if method not in self.current.index or not isinstance(entries, list):
+                raise ValueError("Invalid method call diagnostics")
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    raise ValueError("Invalid call diagnostic")
+                code, count = entry.get("code"), entry.get("count")
+                if (not isinstance(code, str) or type(count) is not int or count <= 0
+                        or (method, code) in counts):
+                    raise ValueError("Invalid call diagnostic count")
+                counts[method, code] = count
+        return counts
+
+    def static_service_links(self, service, module_services, module_roots, limit):
+        """Project direct, source-resolved method edges through an authorized module mapping."""
+        if not self.current.method_edge_counts_match:
+            raise ValueError("Published method counts disagree with source edges")
+        for method_id, method in self.current.index.items():
+            roots = module_roots[method["module"]]
+            path = method["path"]
+            if (not re.fullmatch(r"[a-f0-9]{64}", method_id)
+                    or "\\" in path or "\x00" in path or not path.endswith(".java")
+                    or any(part in ("", ".", "..", ".git") for part in path.split("/"))
+                    or not any(path.startswith(root + "/") for root in roots)):
+                raise ValueError("Method outside explicit source layout")
+
+        reasons = Counter()
+        site_balance = Counter()
+        expected_diagnostics = Counter()
+        method_call_ids = set()
+        unresolved = 0
+        for call in self.current.data["calls"]:
+            source = call["source"]
+            site = _call_site(call)
+            call_id, expression = call["id"], call["expression"]
+            position = CALLSITE_ID.fullmatch(call_id)
+            if (position is None or position.groups() != (source, str(site[0]))
+                    or call["path"] != self.current.index[source]["path"]
+                    or not isinstance(expression, str) or not expression):
+                raise ValueError("Invalid callsite identity")
+            # Method calls use the name token. Scoped creations can share both
+            # their start token and display text, so validate their counts below.
+            if not expression.startswith("new "):
+                if call_id in method_call_ids:
+                    raise ValueError("Duplicate method callsite identity")
+                method_call_ids.add(call_id)
+
+            reason = call["resolutionReason"]
+            resolution = CALL_RESOLUTIONS.get(reason, "UNRESOLVED")
+            if reason not in REASON_CODES or call["resolution"] != resolution:
+                raise ValueError("Invalid source resolution")
+            reasons[reason] += 1
+            # The collector includes ambiguity in this total and tracks deferred calls separately.
+            unresolved += resolution in ("UNRESOLVED", "AMBIGUOUS")
+            if reason == "SOURCE_DECLARATION":
+                site_balance[source, call["target"], site] += 1
+            else:
+                if "target" in call:
+                    raise ValueError("Unresolved call has a target")
+                expected_diagnostics[source, CALL_DIAGNOSTIC_CODES[reason]] += 1
+        metrics = self.current.data["metrics"]
+        counts = metrics["resolutionReasonCounts"]
+        expected_counts = {"callSiteCount": sum(reasons.values()), "unresolvedCallCount": unresolved,
+                           "externalCallCount": reasons["EXTERNAL_DECLARATION"]}
+        if (not isinstance(counts, dict) or any(type(count) is not int for count in counts.values())
+                or dict(reasons) != counts or any(type(metrics.get(key)) is not int or metrics[key] != expected
+                                                  for key, expected in expected_counts.items())):
+            raise ValueError("Inconsistent callsite coverage")
+        if self._call_diagnostic_counts() != expected_diagnostics:
+            raise ValueError("Method diagnostics disagree with callsites")
+
+        edges = set()
+        published_edges = self.current.data["edges"]
+        for edge in published_edges:
+            sites = edge["sites"]
+            if edge["kind"] != "source-resolved" or not isinstance(sites, list) or len(sites) != 1:
+                raise ValueError("Invalid source edge site")
+            source, target = edge["source"], edge["target"]
+            # Several calls can share a line and guard context, so counts must balance.
+            site_balance[source, target, _call_site(sites[0])] -= 1
+            edges.add((source, target))
+        if (any(site_balance.values()) or type(metrics["edgeCount"]) is not int
+                or metrics["edgeCount"] != len(published_edges)):
+            raise ValueError("Edges disagree with resolved callsites")
+
+        def candidates():
+            for source, target in edges:
+                source_module = self.current.index[source]["module"]
+                target_module = self.current.index[target]["module"]
+                source_service, target_service = module_services[source_module], module_services[target_module]
+                if source_service != target_service and service in (source_service, target_service):
+                    yield source_service, target_service, source_module, target_module, source, target
+
+        visible = nsmallest(limit + 1, candidates())
+        fields = ("sourceServiceId", "targetServiceId", "sourceModuleId", "targetModuleId",
+                  "sourceMethodId", "targetMethodId")
+        gaps = set(reasons) - {"SOURCE_DECLARATION", "EXTERNAL_DECLARATION"}
+        gaps.update(self.current.static_route_gaps())
+        return ([dict(zip(fields, row), kind="STATIC_CANDIDATE") for row in visible[:limit]],
+                gaps, len(visible) > limit)
+
     @staticmethod
     def _params(params, allowed):
         if set(params)-set(allowed): raise ValueError("Unsupported query field")
@@ -164,7 +420,27 @@ class SourceWorkspace:
         return {k:v for k,v in self._comparison.items() if k not in ("modified","seeds")}
     def comparison(self,params): self._params(params,()); return self._public_comparison()
     def summary(self,params):
-        self._params(params,()); result={k:self.data[k] for k in ("schema","service","metrics","modules","limitations")}; result["metrics"]={**result["metrics"], "methodBearingClassCount":len(self.current.classes)}; result["provenance"]=self.data.get("provenance",{}); result["fileDiagnostics"]=self.data.get("fileDiagnostics",[])[:100]; result["fileDiagnosticCount"]=len(self.data.get("fileDiagnostics",[])); result["resolutionReasonSummary"]=self._reason_summary(self.current,self.current.data.get("calls",[]),"WHOLE_ANALYSIS_CALLSITES"); result["comparison"]=self._public_comparison(); return result
+        self._params(params, ())
+        result = {key: self.data[key] for key in ("schema", "service", "limitations")}
+        raw_route_counts_match = self.current.raw_route_counts_match
+        metrics = dict(self.data["metrics"], methodBearingClassCount=len(self.current.classes))
+        modules = self.data["modules"]
+        if raw_route_counts_match:
+            metrics["routeCount"] = len(self.current.routes)
+            routes_by_module = Counter(route["module"] for route in self.current.routes)
+            modules = [dict(module, routes=routes_by_module[module["id"]]) for module in modules]
+        else:
+            result["routeCountEvidence"] = {"availability": "INVALID", "reason": "ROUTE_EVIDENCE_INVALID"}
+        result["metrics"] = metrics
+        result["modules"] = modules
+        result["provenance"] = self.data.get("provenance", {})
+        diagnostics = self.data.get("fileDiagnostics", [])
+        result["fileDiagnostics"] = diagnostics[:100]
+        result["fileDiagnosticCount"] = len(diagnostics)
+        result["resolutionReasonSummary"] = self._reason_summary(self.current, self.current.data.get("calls", []),
+                                                                 "WHOLE_ANALYSIS_CALLSITES")
+        result["comparison"] = self._public_comparison()
+        return result
     def _snapshot(self,params,allowed):
         self._params(params,set(allowed)|{"version"}); version=params.get("version","current")
         if version=="current": return self.current
