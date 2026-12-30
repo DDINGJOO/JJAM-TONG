@@ -47,6 +47,44 @@ class SourceCaptureIdentityTests(unittest.TestCase):
         )
         return run, json.loads(output.read_text(encoding="utf-8")) if output.is_file() else None
 
+    def test_origin_value_preserves_whitespace_and_utf8_in_both_collectors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "work"
+            self.git_repository(source, "local.git")
+            self.commit_source(source)
+            for origin in ("local.git ", " 경로/원본.git", "local.git\n", "local.git\u00a0"):
+                self.git(source, "config", "remote.origin.url", origin)
+                with self.subTest(origin=origin, reader="launcher"):
+                    self.assertEqual(origin, collector.git_identity(source).remote)
+                with self.subTest(origin=origin, reader="snapshot"):
+                    run, snapshot = self.collect(source, root / "output.json")
+                    self.assertEqual(0, run.returncode, run.stderr[-1000:])
+                    self.assertEqual(hashlib.sha256(origin.encode("utf-8")).hexdigest(),
+                                     snapshot["provenance"]["repositoryFingerprintSha256"])
+
+    def test_dirty_status_bytes_are_independent_of_origin_encoding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "work"
+            origin = "원본.git "
+            self.git_repository(source, origin)
+            revision = self.commit_source(source)
+            self.git(source, "config", "core.quotePath", "false")
+            blob = self.git(source, "rev-parse", "HEAD:module/src/main/java/sample/Api.java")
+            # An index-only entry avoids filesystem-specific filename conversions.
+            self.git(source, "update-index", "--add", "--cacheinfo", "100644", blob, b"bad-\xff")
+            status = subprocess.check_output(("git", "-C", str(source), "status", "--porcelain"))
+            self.assertIn(b"bad-\xff", status)
+            with self.subTest(reader="launcher"):
+                self.assertEqual(collector.GitIdentity(revision, True, origin), collector.git_identity(source))
+            run, snapshot = self.collect(source, root / "output.json")
+            self.assertEqual(0, run.returncode, run.stderr[-1000:])
+            self.assertTrue(snapshot["service"]["dirty"])
+            self.assertEqual(revision, snapshot["service"]["revision"])
+            self.assertEqual(hashlib.sha256(origin.encode()).hexdigest(),
+                             snapshot["provenance"]["repositoryFingerprintSha256"])
+
     def test_original_git_identity_is_independent_of_each_output_repository(self):
         with tempfile.TemporaryDirectory() as directory:
             temp = Path(directory)

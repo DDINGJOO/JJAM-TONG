@@ -75,25 +75,31 @@ class GitIdentity:
 
 def git_identity(source: Path) -> GitIdentity:
     """Read original-source Git metadata without treating command errors as provenance."""
-    def run(*arguments: str) -> Optional[str]:
+    def run(*arguments: str) -> Optional[bytes]:
         try:
             completed = subprocess.run(
-                ("git", "-C", str(source), *arguments), text=True, capture_output=True,
+                ("git", "-C", str(source), *arguments), capture_output=True,
                 timeout=3, check=False,
             )
         # Focused launcher tests replace Popen with a JVM-only fake; that fake
         # intentionally cannot execute this independent Git probe.
         except (OSError, subprocess.TimeoutExpired, TypeError, AttributeError):
             return None
-        return completed.stdout.strip() if completed.returncode == 0 else None
+        return completed.stdout if completed.returncode == 0 else None
 
-    if run("rev-parse", "--is-inside-work-tree") != "true":
+    if (run("rev-parse", "--is-inside-work-tree") or b"").strip() != b"true":
         return GitIdentity("unknown", True, "")
     revision = run("rev-parse", "HEAD")
     status = run("status", "--porcelain", "--untracked-files=all")
     if revision is None or status is None:
         return GitIdentity("unknown", True, "")
-    return GitIdentity(revision, bool(status), run("config", "--get", "remote.origin.url") or "")
+    # Only the origin is UTF-8. A dirty tree can contain arbitrary filename bytes.
+    raw = run("config", "--null", "--get", "remote.origin.url")
+    try:
+        origin = raw[:-1].decode("utf-8") if raw and raw.endswith(b"\0") else ""
+    except UnicodeDecodeError:
+        origin = ""
+    return GitIdentity(revision.strip().decode("ascii"), bool(status), origin)
 
 
 def positive_int(value: str) -> int:
