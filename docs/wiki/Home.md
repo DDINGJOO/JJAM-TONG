@@ -30,6 +30,8 @@ SRE 분석 초안의 합성 예제는 요청 지연을 실행 당시 빌드의 �
 
 Gradle 평가에서 확인한 Java 소스로 특정 커밋의 API와 정적 호출 후보를 조회하는 절차를 로컬에서 재현할 수 있다. [명세 생성과 조회 방법](../../jjamtong/tools/build_inventory/README.md#소유자-gradle-실행에서-java-소스-명세-생성-208) · [#208](https://github.com/DDINGJOO/JJAM-TONG/issues/208)
 
+운영자는 승인한 모노레포 리비전에서 서비스 간 Java 직접 호출 후보와 호출 방향, 분석 출처를 터미널에서 확인할 수 있다. 조회하려면 발행본에 포함된 모든 모듈에 대한 현재 읽기 승인이 필요하다. 발행된 간선 기록이 메서드별 집계와 다르면 조회를 거절한다. 실행 중 실제로 일어난 호출은 미수집으로 표시한다. [실행 방법과 지원 범위](../../jjamtong/tools/service_analysis/README.md#승인한-서비스-간-정적-호출-후보-조회) · [상위 스토리 #6](https://github.com/DDINGJOO/JJAM-TONG/issues/6)
+
 Playground 검증 브랜치에서 실제 GitHub Actions가 생성한 두 커밋의 Gradle 소스 명세를 가져와 API 변경과 버전별 호출 그래프를 확인했다. [정확한 실행의 수집 계약](../../jjamtong/collectors/github_evidence_sync/README.md#특정-actions-실행의-gradle-java-소스를-가져온다) · [#209](https://github.com/DDINGJOO/JJAM-TONG/issues/209)
 
 `watch-gradle`은 지정 브랜치의 새 커밋과 Actions 실행을 발견한다. 검증된 자료를 게시하면 열려 있는 서비스 분석 화면이 갱신된다. Playground에 커밋을 추가로 푸시해 수집기가 실행 ID 입력 없이 발견했고, Actions 실행 중에는 이전 버전을 유지했다. 새 API의 추가와 이전 API의 삭제는 새로고침 없이 표시됐다. [상시 수집 실행 방법](../../jjamtong/collectors/github_evidence_sync/README.md#github-브랜치의-gradle-소스-명세를-계속-수집한다) · [#211](https://github.com/DDINGJOO/JJAM-TONG/issues/211)
