@@ -6,6 +6,8 @@
 
 이 저장소는 **BDD 요구사항·OSS 비교 실험과 첫 라이브러리·연동 도구 구현**을 진행한다. [버전 근거 계약 Java 라이브러리](jjamtong/sdk/java/evidence-contract/README.md)는 빌드 정보의 일치·불일치·누락을 비교한다. [정적 호출 후보·자동 메서드 계측의 로컬 구현](docs/experiments/METHOD-OBSERVABILITY-RESULTS.md)도 검증했으며, 정확한 overload 실행 식별·부분 재분석과 통합 플랫폼 구현은 남아 있다.
 
+[회사 시범 도입 전 확인할 항목과 Java SDK 반입 절차](docs/wiki/Company-Pilot.md)
+
 [도입 프로젝트 버그 제보](https://github.com/DDINGJOO/JJAM-TONG/issues/new?template=adoption-bug.yml) · [제보 방법과 조사 절차](docs/engineering/BUG-REPORTS.md)
 
 ## 코드를 찾는 방법
