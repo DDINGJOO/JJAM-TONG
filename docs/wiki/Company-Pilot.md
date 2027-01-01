@@ -52,6 +52,8 @@ python3 -B -m unittest discover -v -s tests -p test_sdk_release_manifest.py
 
 [Cargo 워크스페이스 발견](../requirements/BUILD-INVENTORY.md#rust-코어와-실행-프로그램-구분하기)으로 코어 라이브러리를 참조하는 패키지와 실행 프로그램 후보를 확인한다. 한 패키지에 두 종류가 함께 있을 수 있다. [#406](https://github.com/DDINGJOO/JJAM-TONG/issues/406)에서 확인하는 범위는 선언 관계까지다.
 
+[승인한 Rust 빌드에서 호출 후보 찾기](Rust-Calls.md)에서는 로컬 컴파일러의 산출물에서 시작 함수를 골라 같은 크레이트 안의 직접 호출 후보와 미해결 호출을 구분한다.
+
 - Java와 같은 프로세스에서 코어를 사용한다면 실제로 로드한 네이티브 라이브러리의 지문과 언어 간 호출 경계를 따로 확인해야 한다.
 - 별도 프로세스로 운영한다면 실행 파일과 배포를 식별하고, 양쪽에서 관측한 같은 요청을 대조해야 한다.
 
