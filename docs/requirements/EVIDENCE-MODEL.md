@@ -155,3 +155,9 @@ flowchart LR
 [BDD-MDL-001~013](../../specs/features/13-evidence-model.feature)은 식별·다대다·시간·근거 종류·충돌·조회 범위·기존 분석 연결을 명세한다. 대응하는 작은 실행 실험의 판정과 기존 합성 PostgreSQL 분석의 읽기 검증은 [결과](../experiments/EVIDENCE-MODEL-RESULTS.md)에 기록한다. Gherkin 파일 자체를 실행하는 수락 테스트와 구분한다.
 
 자동 빌드·모듈 발견과 변경 영향은 #65, HTTP·이벤트의 정적/관측 관계는 [#66](https://github.com/DDINGJOO/JJAM-TONG/issues/66)으로 이어간다. 배포·자산·보안 수집은 [#21](https://github.com/DDINGJOO/JJAM-TONG/issues/21)·[#25](https://github.com/DDINGJOO/JJAM-TONG/issues/25)·[#28](https://github.com/DDINGJOO/JJAM-TONG/issues/28)·[#31](https://github.com/DDINGJOO/JJAM-TONG/issues/31)의 전체 구현 범위에 포함된다. 영구 ID 발급·실제 공급원 정정 정책·인증·보존·저장소 이관·지속 수용량은 실제 연동과 함께 검증한다.
+
+## 배포 리비전으로 Pod와 등록 자산 대조하기
+
+[#343](https://github.com/DDINGJOO/JJAM-TONG/issues/343)의 [로컬 조회 실험](../wiki/Deployment-Assets.md)은 조직·환경·서비스·불변 배포 리비전이 같은 두 자료를 대조한다. 배치 관측은 워크로드와 빌드, Pod의 고유 식별자(UID), 노드를 연결한다. 구성 관리 데이터베이스(CMDB)의 등록 선언은 노드와 자산을 연결한다. 클러스터 식별자와 노드의 원본 식별자, 생성 세대가 모두 일치해야 같은 노드다. 표현상의 이름으로 대체하지 않는다.
+
+조사 시각이 유효 구간에 속하고 인지 기준 시각까지 수집한 근거만 사용한다. 현재 읽기 권한은 두 시각과 별도로 확인한다. 이 실험은 호출자가 승인한 배포별 자료만 읽으며, 실제 클러스터의 수집 방식이나 운영 인가 체계를 결정하지 않는다.
