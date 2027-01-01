@@ -1,6 +1,6 @@
 # 빌드 발견과 기준선 비교 도구
 
-Maven·Gradle의 모듈 후보를 읽고, 소유자가 제공한 공통 명세의 파일을 검사하며, 정확히 선택한 두 기록을 비교한다. 파이썬 표준 라이브러리를 사용한다. 발견 과정에서 빌드 스크립트를 실행하지 않는다.
+Maven·Gradle 모듈과 [Cargo 워크스페이스의 Rust 대상](../../../docs/requirements/BUILD-INVENTORY.md#rust-코어와-실행-프로그램-구분하기)을 발견하고, 소유자가 제공한 공통 명세의 파일을 검사하며, 정확히 선택한 두 기록을 비교한다. 파이썬 표준 라이브러리를 사용한다. 발견 과정에서 빌드 스크립트를 실행하지 않는다.
 
 명세와 제한은 [빌드 명세 계약](../../../docs/requirements/BUILD-INVENTORY.md), 선택 이유는 [ADR 0013](../../../docs/decisions/0013-build-inventory-baselines.md)에 있다. 아래 절차로 Gradle의 Java 소스 명세를 생성하고 로컬 분석 화면에 연결할 수 있다. Maven 명세 생산과 분석 작업 자동 예약은 후속 범위다.
 

@@ -11,6 +11,11 @@ from .inventory import SafeReader, _json_no_duplicates, link_analysis, load_mani
 MAX_JSON = 10 * 1024 * 1024
 
 
+class _DiscoveryParser(argparse.ArgumentParser):
+    def error(self, _message):
+        self.exit(2, "Invalid arguments. Use discover --help.\n")
+
+
 class _PublishParser(argparse.ArgumentParser):
     def error(self, _message):
         self.exit(2, "Invalid arguments. Use publish-gradle-service --help.\n")
@@ -39,12 +44,15 @@ def main(argv=None):
     # Invalid arguments may precede the subcommand and still reach the root parser.
     publisher_requested = "publish-gradle-service" in argv
     parser_type = _PublishParser if publisher_requested else argparse.ArgumentParser
+    if "discover" in argv and not publisher_requested:
+        parser_type = _DiscoveryParser
     parser = parser_type(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
     find = commands.add_parser("discover", help="Read descriptors without running a build")
     find.add_argument("--root", required=True)
-    find.add_argument("--adapter", choices=("maven", "gradle"))
+    find.add_argument("--adapter", choices=("maven", "gradle", "cargo"))
     find.add_argument("--entry")
+    find.add_argument("--metadata-sha256", help="Approved digest of the Cargo metadata file selected by --entry")
     find.add_argument("--output")
     capture = commands.add_parser("capture", help="Verify an explicitly supplied portable manifest")
     capture.add_argument("--root", required=True)
@@ -84,7 +92,15 @@ def main(argv=None):
         return 0 if result["status"]["state"] == "AVAILABLE" else 1
     try:
         if args.command == "discover":
-            result = discover(args.root, adapter=args.adapter, entry=args.entry)
+            result = discover(args.root, adapter=args.adapter, entry=args.entry,
+                              metadata_sha256=args.metadata_sha256)
+            if args.adapter == "cargo":
+                try:
+                    _emit(result, args.output if result["status"] == "OK" else None)
+                except (OSError, ValueError):
+                    _emit({"status": "ERROR", "reason": "output-unavailable"})
+                    return 2
+                return 0 if result["status"] == "OK" else 1
         elif args.command == "capture":
             snapshot = load_manifest(args.manifest, args.root, args.tenant)
             save_snapshot(snapshot, args.output)
