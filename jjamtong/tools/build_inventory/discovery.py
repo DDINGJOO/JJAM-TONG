@@ -1,4 +1,4 @@
-"""Bounded, read-only discovery of declared Maven and Gradle build candidates."""
+"""Bounded, read-only discovery of declared Maven, Gradle and Cargo build candidates."""
 
 from __future__ import annotations
 
@@ -449,8 +449,14 @@ def discover_gradle(root: str, entry: str | None = None) -> dict[str, Any]:
         return _result("gradle", "INVALID", candidates=[], gaps=[{"path": entry or "settings.gradle", "reason": str(error)}], limitations=limitations)
 
 
-def discover(root: str, adapter: str | None = None, entry: str | None = None) -> dict[str, Any]:
+def discover(root: str, adapter: str | None = None, entry: str | None = None, *,
+             metadata_sha256: str | None = None) -> dict[str, Any]:
     """Select an explicit adapter or report an ambiguous dual build declaration."""
+    if adapter == "cargo":
+        from .cargo import discover_cargo
+        return discover_cargo(root, entry, metadata_sha256)
+    if metadata_sha256 is not None:
+        raise ValueError("metadata pin requires the cargo adapter")
     if adapter == "maven":
         return discover_maven(root, entry or "pom.xml")
     if adapter == "gradle":

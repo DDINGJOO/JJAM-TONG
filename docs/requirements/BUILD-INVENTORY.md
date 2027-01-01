@@ -88,3 +88,32 @@ Gradle의 논리 프로젝트 경로(`:`는 루트)와 물리 위치인 `project
 출력 레이아웃에는 모듈 식별자와 경로만 담는다. 호출자는 원래 선언의 출처와 상태, 저장소·커밋·빌드의 대응 관계를 별도 근거로 보존한다. [사용 방법](../../jjamtong/tools/build_inventory/README.md#explicit-evaluated-source-root-bridge-151)
 
 [#208](https://github.com/DDINGJOO/JJAM-TONG/issues/208)에서는 Java 소스 명세를 소유자 Gradle 실행으로 생성한다. 로컬 수집기는 선택한 파일의 바이트와 Git 리비전을 확인한 뒤 해당 버전의 API와 정적 호출 후보를 조회할 수 있게 한다. 빌드 출처 증명과 영구 보관은 후속 작업이다. [실행 방법](../../jjamtong/tools/build_inventory/README.md#소유자-gradle-실행에서-java-소스-명세-생성-208)
+
+## Rust 코어와 실행 프로그램 구분하기
+
+백엔드 담당자는 [Cargo가 내보낸 프로젝트 정보](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html)를 사용해 같은 작업 공간의 어떤 패키지가 코어를 참조하는지 확인한다. Cargo는 Rust의 패키지 관리 도구다. [#406](https://github.com/DDINGJOO/JJAM-TONG/issues/406)은 기존 발견기의 명시적 어댑터를 추가한다. Maven과 Gradle의 자동 탐색 규칙은 그대로 유지한다.
+
+소스 관리자가 Rust 프로젝트 루트에서 다음 명령을 실행한다. `export_dir`은 프로젝트 밖의 새 비공개 폴더를 가리키는 절대 경로다. 아래 예는 잠금 파일을 변경하지 않고 외부 접속 없이 메타데이터를 얻을 수 있는 프로젝트를 전제로 한다.
+
+```sh
+cargo metadata --format-version 1 --no-deps --offline --locked > "$export_dir/cargo.json" &&
+  shasum -a 256 "$export_dir/cargo.json"
+```
+
+원본에는 로컬 절대 경로와 프로젝트 정보가 들어 있으므로 공개하지 않는다. 조사자는 승인한 내보내기의 SHA-256 지문을 별도 신뢰 경로로 받아 `pin`에 지정한다. 짬통 저장소 루트에서 다음 명령을 실행한다. `export_dir`은 조사자가 전달받은 파일을 보관한 폴더의 실제 경로다.
+
+```sh
+python3 -B -m jjamtong.tools.build_inventory discover --adapter cargo \
+  --root "$export_dir" --entry cargo.json --metadata-sha256 "$pin"
+```
+
+발견기는 그 파일 하나만 읽는다. 메타데이터에 적힌 파일을 열거나 Cargo, 빌드 스크립트, 앱을 실행하지 않는다. 지문은 내보낸 자료의 일치 여부를 확인한다. 이 자료만으로 저장소 리비전이나 실제 빌드 출처를 증명할 수 없다.
+
+- `workspace_members`의 패키지 ID를 같은 자료의 `packages`와 대조한다. ID 문자열 안의 경로를 해석하지 않는다. `modulePath`는 워크스페이스 기준 경로이며 루트는 `.`이다.
+- `targets`에서 `library`는 라이브러리, `executable`은 바이너리 대상, `auxiliary`는 시험·예제·벤치마크·빌드 스크립트를 뜻한다. `kinds`에는 Rust 라이브러리 형식인 `rlib`나 동적 라이브러리 형식인 `cdylib` 등 원래 종류를 보존한다.
+- `dependencies`는 패키지 단위의 선언이다. `scope=workspace`이면 경로와 이름이 일치하는 멤버의 `modulePath`를 확인한다. `alias`는 참조할 때 붙인 별칭이다. 외부 의존성은 `external`로 구분한다. 개발·빌드 구분, 선택 여부, 대상 조건 유무를 표시한다. 특정 실행 파일이 의존성을 실제로 사용했는지는 알 수 없다.
+- `OK`와 `DECLARED_CANDIDATES`는 후보 발견을 뜻한다. 모든 패키지는 `REGISTRATION_PENDING`으로 남는다. 코어가 별도 서비스인지, 어떤 실행 파일에 포함됐는지, Java에서 호출됐는지는 별도 근거가 필요하다.
+
+형식 1에서 `resolve`가 `null`이고 패키지 목록이 멤버와 일치하는 자료만 지원한다. 의존성까지 해석한 전체 출력은 `UNSUPPORTED`로 표시한다. 입력은 8 MiB, 멤버와 패키지 목록은 각각 1,000개, 대상과 의존성 선언은 합계 4,096개까지다. 현재 파일 읽기는 POSIX 환경에서 지원한다. 내보낸 자료의 경로는 정규화된 POSIX 절대 경로 또는 드라이브로 시작하는 Windows 절대 경로를 받는다. 멤버와 대상 소스, 로컬 경로 의존성은 작업 공간 내부여야 한다. 로컬 경로 의존성은 멤버로 확인돼야 한다.
+
+지문이 다르면 `MISMATCH`, 승인이 없거나 읽을 수 없으면 `UNKNOWN`, 누락·범위 이탈·상한 초과는 `PARTIAL`, 중복 식별은 `AMBIGUOUS`, 지원하지 않는 형식은 `UNSUPPORTED`, 잘못된 자료는 `INVALID`로 표시한다. 이때 후보 없이 종료 코드 1을 반환한다. 호출 인자 또는 출력 오류는 종료 코드 2다.
