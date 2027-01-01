@@ -1,4 +1,8 @@
-"""Local lookup over caller-authorized synthetic service links and asset owners."""
+"""Local lookup over caller-authorized synthetic service links and asset owners.
+
+Replay registration gap queries from the repository root:
+python3 -B -m unittest discover -s tests -p 'test_catalog_registration_gaps*.py' -v
+"""
 
 from collections import Counter
 from collections.abc import Mapping
@@ -675,6 +679,16 @@ def query_mapping_candidates(proposals, *, organization, environment, service,
     return dict(status=status, slots=slots, incomplete=incomplete)
 
 
+def _valid_asset_interval(claim):
+    return (type(claim.valid_from) is int and type(claim.valid_until) is int
+            and claim.valid_from < claim.valid_until)
+
+
+def _outside_asset_window(claim, valid_at, known_at):
+    return ((type(claim.collected_at) is int and claim.collected_at > known_at)
+            or (_valid_asset_interval(claim) and not claim.valid_from <= valid_at < claim.valid_until))
+
+
 def query_asset_impact(claims, *, organization, environment, resource,
                        valid_at, known_at, asset_grants):
     """Find candidate deployments without a starting service.
@@ -701,13 +715,10 @@ def query_asset_impact(claims, *, organization, environment, resource,
                 claim.organization, claim.environment, claim.resource
         ) != (organization, environment, resource):
             continue
-        if type(claim.collected_at) is int and claim.collected_at > known_at:
+        if _outside_asset_window(claim, valid_at, known_at):
             continue
-        if (type(claim.valid_from) is not int or type(claim.valid_until) is not int
-                or claim.valid_from >= claim.valid_until):
+        if not _valid_asset_interval(claim):
             incomplete = True
-            continue
-        if not claim.valid_from <= valid_at < claim.valid_until:
             continue
         if (type(claim.collected_at) is not int or claim.kind not in _CLAIM_KINDS
                 or not all(map(_present, (claim.service, claim.deployment, claim.source)))):
@@ -741,6 +752,204 @@ def query_asset_impact(claims, *, organization, environment, resource,
     if incomplete or not candidates:
         result["reason"] = "incomplete_mapping" if incomplete else "no_matching_link"
     return result
+
+
+def _registration_link_scope(scope, services, deployments, service_grants, deployment_grants):
+    service_list = services if isinstance(services, tuple) else ()
+    valid_services = {service for service in service_list if _present(service)}
+    deployment_lists = deployments if isinstance(deployments, Mapping) else {}
+    complete = (isinstance(services, tuple) and all(map(_present, service_list))
+                and isinstance(deployments, Mapping) and deployments.keys() == valid_services)
+    endpoints = set()
+    services_with_complete_deployments = set()
+    for service in valid_services:
+        names = deployment_lists.get(service)
+        if not isinstance(names, tuple):
+            complete = False
+            continue
+        if all(map(_present, names)):
+            services_with_complete_deployments.add(service)
+        else:
+            complete = False
+        endpoints.update((service, name) for name in names if _present(name))
+
+    reasons = set()
+    if not complete:
+        reasons.add("link_scope_incomplete")
+    if not all(isinstance(grants, (set, frozenset)) for grants in (service_grants, deployment_grants)):
+        return endpoints, set(), set(), reasons | {"links_restricted"}
+    authorized_endpoints = {grant[2:] for grant in deployment_grants
+                            if isinstance(grant, tuple) and len(grant) == 4
+                            and grant[:2] == scope and grant[:3] in service_grants}
+    restricted_services = {service for service in valid_services if (*scope, service) not in service_grants}
+    restricted_services.update(service for service, _ in endpoints - authorized_endpoints)
+    if restricted_services:
+        reasons.add("links_restricted")
+    fully_visible_services = services_with_complete_deployments - restricted_services
+    return endpoints, authorized_endpoints, fully_visible_services, reasons
+
+
+def _registration_claims(claims, scope, inventory, endpoints, authorized_endpoints,
+                         fully_visible_services, scope_reasons, valid_at, known_at):
+    by_resource = {}
+    uncertain = set()
+    reasons = set()
+    if not isinstance(claims, (list, tuple)):
+        return by_resource, uncertain, {"link_inventory_unavailable"}
+    listed_deployments = {deployment for _, deployment in endpoints}
+    for claim in claims:
+        if isinstance(claim, MappingProposal):
+            continue
+        if not isinstance(claim, AssetClaim):
+            if not scope_reasons:
+                reasons.add("unidentified_link")
+            continue
+        claim_scope = claim.organization, claim.environment
+        if any(_present(part) and part != expected for part, expected in zip(claim_scope, scope)):
+            continue
+        if _outside_asset_window(claim, valid_at, known_at):
+            continue
+        service, deployment = claim.service, claim.deployment
+        endpoint = service, deployment
+        identified_endpoint = _present(service) and _present(deployment)
+        if _identified(claim.resource) and claim.resource not in inventory:
+            continue
+        if identified_endpoint and endpoint not in authorized_endpoints:
+            if not scope_reasons:
+                reasons.add("links_restricted")
+            continue
+        if not identified_endpoint:
+            visible = (service in fully_visible_services if _present(service) else
+                       not scope_reasons and bool(listed_deployments) and
+                       (not _present(deployment) or deployment in listed_deployments))
+            if not visible:
+                # Missing scope does not prove exclusion. Avoid identifying a
+                # restricted endpoint or attributing the claim to an asset.
+                if not scope_reasons:
+                    reasons.add("link_scope_incomplete")
+                continue
+        if not _identified(claim.resource):
+            reasons.add("unidentified_link")
+            continue
+        # Check the claimed coverage across the entire readable inventory,
+        # including discovered resources that have no registration result row.
+        if identified_endpoint and endpoint not in endpoints:
+            reasons.add("link_scope_incomplete")
+        elif claim_scope != scope or not identified_endpoint:
+            uncertain.add(claim.resource)
+        else:
+            by_resource.setdefault(claim.resource, []).append(claim)
+    return by_resource, uncertain, reasons
+
+
+def _registration_asset(resource, claims, uncertain, reasons, lookup):
+    impact = query_asset_impact(claims, resource=resource, **lookup)
+    candidates = impact["candidates"]
+    links = [dict(service=row["service"], deployment=row["deployment"]) for row in candidates]
+    revision_conflict = any(len({
+        (link["catalogRevision"], link["mappingRevision"])
+        for link in row["evidence"] if "catalogRevision" in link and "mappingRevision" in link
+    }) > 1 for row in candidates)
+    if impact["ownerConflict"] or revision_conflict:
+        status, why = "conflict", {"conflicting_links"}
+    elif uncertain or impact["status"] == "partial":
+        status, why = ("partial" if links else "unknown"), reasons | {"incomplete_mapping"}
+    elif links:
+        status, why = "linked", set()
+    elif reasons:
+        status, why = "unknown", reasons
+    else:
+        status, why = "unlinked", {"no_matching_link"}
+    return dict(resource=list(resource), status=status, reasons=sorted(why), links=links)
+
+
+def query_catalog_registration_gaps(claims, snapshot: CatalogSnapshot, *, organization, environment,
+                                    valid_at, known_at, asset_grants, deployments=None,
+                                    service_grants=None, deployment_grants=None,
+                                    inventory_coverage="unknown", link_coverage="unknown",
+                                    max_inventory_age=None):
+    """Reverse lookup on a caller-approved snapshot and a finite list or tuple of claims.
+
+    For the requested scope and ticks, pass "complete" for each fully collected
+    inventory and link coverage, or "denied" when access was revoked.
+    Deployments maps each snapshot service to its full tuple of deployments;
+    an explicit empty tuple covers a service with zero deployments. Supply current
+    grants as sets of (org, env, resource), (org, env, service) and
+    (org, env, service, deployment). Scope checks include granted discovered
+    and registered assets. An applicable link without both endpoint grants
+    limits coverage across all assets, including when the endpoint is absent
+    from the supplied scope. A granted link outside the supplied scope marks
+    that scope incomplete. Both diagnostics omit the endpoint and asset
+    association. A link with no service identifier requires a possible
+    deployment in the fully visible scope to report a mapping problem.
+    Report other collection gaps through link_coverage.
+    The snapshot must match valid_at and be known by known_at. Optionally bound
+    the elapsed ticks since collection with max_inventory_age.
+
+    Rows describe registered assets and their visible evidence. Only an asset
+    with status unlinked has a confirmed absence. The top-level status reports
+    coverage.
+    """
+    scope = organization, environment
+    if not all(map(_present, scope)) or any(type(t) is not int for t in (valid_at, known_at)):
+        raise ValueError("Expected a populated scope and integer time ticks")
+    if max_inventory_age is not None and (type(max_inventory_age) is not int or max_inventory_age < 0):
+        raise ValueError("Expected a nonnegative inventory age")
+    if (inventory_coverage == "denied" or not isinstance(asset_grants, (set, frozenset))
+            or not any(isinstance(grant, tuple) and len(grant) == 3 and grant[:2] == scope
+                       and _identified(grant[2]) for grant in asset_grants)):
+        return dict(status="restricted")
+    if not isinstance(snapshot, CatalogSnapshot):
+        return dict(status="unknown", reasons=["snapshot_unavailable"])
+    if (snapshot.organization, snapshot.environment) != scope:
+        return dict(status="restricted")
+    if (type(snapshot.valid_at) is not int or type(snapshot.collected_at) is not int
+            or snapshot.valid_at > valid_at or snapshot.collected_at > known_at):
+        return dict(status="unknown", reasons=["snapshot_unavailable"])
+
+    registered_list = snapshot.registered if isinstance(snapshot.registered, tuple) else ()
+    registered = {resource for resource in registered_list if _identified(resource)}
+    resources = {resource for resource in registered if (*scope, resource) in asset_grants}
+    if registered and not resources:
+        return dict(status="restricted")
+    result = dict(organization=organization, environment=environment, validAt=valid_at, knownAt=known_at,
+                  inventory=dict(validAt=snapshot.valid_at, collectedAt=snapshot.collected_at))
+    if (snapshot.valid_at != valid_at
+            or max_inventory_age is not None and known_at - snapshot.collected_at > max_inventory_age):
+        return dict(result, status="partial", reasons=["stale_inventory"], assets=[])
+
+    reasons = set()
+    if inventory_coverage != "complete":
+        reasons.add("inventory_coverage_incomplete")
+    discovered_list = snapshot.discovered if isinstance(snapshot.discovered, tuple) else ()
+    discovered = {resource for resource in discovered_list if _identified(resource)}
+    if (not isinstance(snapshot.registered, tuple) or not all(map(_identified, registered_list))
+            or not isinstance(snapshot.discovered, tuple) or not all(map(_identified, discovered_list))):
+        reasons.add("invalid_inventory")
+    inventory = resources | {resource for resource in discovered if (*scope, resource) in asset_grants}
+    if inventory != registered | discovered:
+        reasons.add("inventory_restricted")
+    endpoints, authorized_endpoints, fully_visible_services, scope_reasons = _registration_link_scope(
+        scope, snapshot.services, deployments, service_grants, deployment_grants)
+    reasons.update(scope_reasons)
+    if link_coverage == "denied":
+        reasons.add("links_restricted")
+        claims = ()
+    elif link_coverage != "complete":
+        reasons.add("link_coverage_incomplete")
+    by_resource, uncertain, claim_reasons = _registration_claims(
+        claims, scope, inventory, endpoints, authorized_endpoints, fully_visible_services,
+        scope_reasons, valid_at, known_at)
+    reasons.update(claim_reasons)
+
+    lookup = dict(organization=organization, environment=environment, valid_at=valid_at,
+                  known_at=known_at, asset_grants=asset_grants)
+    assets = [_registration_asset(r, by_resource.get(r, ()), r in uncertain, reasons, lookup)
+              for r in sorted(resources)]
+    all_reasons = reasons | {reason for row in assets if row["status"] in ("partial", "unknown", "conflict")
+                             for reason in row["reasons"]}
+    return dict(result, status="partial" if all_reasons else "complete",
+                reasons=sorted(all_reasons), assets=assets)
 
 
 @dataclass(frozen=True)
