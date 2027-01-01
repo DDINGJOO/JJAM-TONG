@@ -243,6 +243,12 @@ def _canonical(stage, previous, evidence):
     return json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
 
 
+def _collection_recovery_bytes(collection_pin, store_pin):
+    return json.dumps(dict(schema="jjamtong.collection-recovery.v1",
+                           collectionSha256=collection_pin, storeSha256=store_pin),
+                      sort_keys=True, separators=(",", ":")).encode()
+
+
 class FlowStore:
     """Use a caller-owned directory and a fresh filename for each version."""
 
@@ -305,8 +311,7 @@ class FlowStore:
             return dict(status="store-conflict")
 
         pins = dict(collectionSha256=collection_pin, storeSha256=store_pin)
-        raw = json.dumps(dict(schema="jjamtong.collection-recovery.v1", **pins),
-                         sort_keys=True, separators=(",", ":")).encode()
+        raw = _collection_recovery_bytes(collection_pin, store_pin)
         try:
             if publish and not os.path.lexists(marker.path):
                 marker._publish(raw)
@@ -318,6 +323,50 @@ class FlowStore:
         except ValueError:
             return dict(status="receipt-conflict")
         return dict(status="complete", receiptSha256=sha256(raw).hexdigest(), **pins)
+
+    def restore_collection(self, receipt, destination, collection_sha256, store_sha256,
+                           receipt_sha256, *, original, access=None, destination_grant=None):
+        """Restore the pinned collection from this store and a completed recovery receipt.
+
+        Supply the original canonical path and all three independently retained pins.
+        The destination basename must differ from the original under case folding and
+        Unicode normalization, regardless of directory. Both basenames must use ASCII
+        letters, digits, dots, underscores or hyphens, with no trailing dot.
+        Equal or equivalent names give ``path-conflict``. Other spellings give ``unsupported``.
+        Supply current exact path and digest grants in ``CollectionRestoreAccess``.
+        Publication also requires a live ``CollectionRestoreDestinationGrant`` from
+        ``collection_restore``, bound by the caller to an open, owned 0700 directory
+        and the exact destination basename. Path-only publication is ``unsupported``.
+        The supplied pathname must reach the granted directory before publication.
+        The exclusive rename commits to the granted directory object and basename.
+        A directory move or loss of ancestor search access can still allow commit
+        in that object. After rename, changed ancestor identities, an inaccessible
+        path, or a failed byte readback return ``retry-required`` and leave any
+        committed file in place. Every matching readback rechecks each ancestor's
+        identity, mode, owner and group, including the root and direct parent.
+        The final full-path lstat must resolve to the file read with matching
+        metadata. Ancestors are sampled separately and access can change after
+        the final lstat.
+        A retry with the same pins and current grants verifies the file once the
+        pathname is usable. Use the shared access object's ``revoke()`` to order
+        explicit revocation with publication.
+        The process temp directory must be trusted, writable, on the same
+        filesystem and outside the destination directory tree.
+        """
+        from .collection_restore import restore_collection
+
+        return restore_collection(self.path, receipt, destination, collection_sha256,
+                                  store_sha256, receipt_sha256, original=original, access=access,
+                                  destination_grant=destination_grant)
+
+    def read_collection_restore(self, receipt, destination, collection_sha256, store_sha256,
+                                receipt_sha256, *, original, access=None, destination_grant=None):
+        """Verify existing bytes and recheck the pathname, with optional FD binding."""
+        from .collection_restore import restore_collection
+
+        return restore_collection(self.path, receipt, destination, collection_sha256,
+                                  store_sha256, receipt_sha256, original=original, access=access,
+                                  destination_grant=destination_grant, publish=False)
 
     def save_collection_candidate(self, store_sha256, collection_sha256, candidate,
                                   candidate_sha256, destination):
