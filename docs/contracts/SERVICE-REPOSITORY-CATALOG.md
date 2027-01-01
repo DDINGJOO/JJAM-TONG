@@ -1,6 +1,6 @@
 # 서비스·저장소 카탈로그의 로컬 읽기 계약
 
-상태: **#161의 제한된 로컬 reader 구현·검증 대상**. 이 문서는 서비스와 저장소의 명시적 관계를 읽는 입력 계약이다. 전체 [서비스 이력 조회 계약](SERVICE-HISTORY-QUERY.md), GitHub 수집기, 조직 인증·인가 또는 웹 이력 화면을 구현했다는 뜻이 아니다. 현재 서비스 분석 웹 화면은 한 작업공간의 `current`/`baseline`을 조회한다.
+이 계약은 [#161](https://github.com/DDINGJOO/JJAM-TONG/issues/161)의 로컬 조회와 [#337](https://github.com/DDINGJOO/JJAM-TONG/issues/337)의 승인된 Maven 서비스 한 건 등록에 적용한다. 전체 [서비스 이력 조회 계약](SERVICE-HISTORY-QUERY.md)과 조직 인증·인가는 별도 범위다. 현재 서비스 분석 웹 화면은 한 작업공간의 `current`/`baseline`을 조회한다.
 
 ## 고정한 입력과 실제 지원 범위
 
@@ -75,9 +75,35 @@ python3 -m jjamtong.tools.service_analysis.catalog_cli specs/examples/service-re
   --tenant-id tenant-alpha --service-id svc-checkout --format text
 ```
 
-`--service-id`를 생략하면 서비스 목록을 조회하고 `--format json`은 같은 범위의 전체 구조를 반환한다. `--format text`는 사람이 읽을 스냅샷·테넌트·상태·표시 상한과 서비스/저장소·연결 범위를 보여준다. CLI는 파일을 상한까지 한 번 읽고 쓰기·서버 기동·네트워크 연결을 하지 않는다. 제한 응답에는 명령 인자도 다시 출력하지 않는다.
+`--service-id`를 생략하면 서비스 목록을 조회하고 `--format json`은 같은 범위의 전체 구조를 반환한다. `--format text`는 사람이 읽을 스냅샷·테넌트·상태·표시 상한과 서비스/저장소·연결 범위를 보여준다. 조회 명령은 파일을 상한까지 한 번 읽는다. `python3 -B`로 실행하면 Python 바이트코드 캐시도 기록하지 않는다. 제한 응답에는 명령 인자도 다시 출력하지 않는다.
 
 검증된 조회 상태는 종료 코드 0과 구조화한 상태로, 잘못된 입력·읽기 실패는 민감한 경로·원본 값을 뺀 오류와 종료 코드 2로 반환한다. 종료 코드만으로 `AVAILABLE`을 판정하지 않는다. 웹 서비스 목록·PR/커밋 이력·빌드/Trace 이동 화면은 [#163](https://github.com/DDINGJOO/JJAM-TONG/issues/163)의 별도 범위다.
+
+## 승인된 소스 묶음으로 한 서비스 등록하기
+
+운영자는 승인 담당자가 전달한 JSON, 소스 관리자가 내보낸 묶음, 별도 신뢰 경로에서 확보한 묶음 전체의 SHA-256을 지정한다. [내 프로젝트에서 묶음을 만들고 등록하는 절차](../wiki/Service-Registration.md)에 명령과 승인 JSON 예시가 있다.
+
+묶음의 첫 줄은 UTF-8 JSON이며 줄바꿈(`LF`) 바로 뒤에 선택한 `pom.xml` 파일만 포함한 비압축 Git TAR 바이트가 온다. 헤더 필드는 `schema`(`jjamtong.service-source-export.v1`), `sourceRef`, `repositoryId`, `revision`, `entryModulePath`, `modulePaths`다. `sourceRef`와 `repositoryId`는 소스 관리자가 부여한 불투명 ID다. `revision`은 Git 전체 커밋 식별자이며 TAR의 커밋 기록과 일치해야 한다. `modulePaths`는 시작 모듈을 포함한 중복 없는 저장소 기준 상대 POSIX 경로 목록이다. 루트는 `.`로 적고 각 경로는 해당 디렉터리의 `pom.xml`을 가리킨다. SHA-256은 헤더와 줄바꿈과 TAR 전체에 적용한다.
+
+별도 승인 JSON의 스키마는 `jjamtong.service-registration-approval.v1`이다. 필드는 `schema`, `tenantId`, `serviceId`, `repositoryId`, `sourceRef`, `revision`, `modulePath`, `pomSha256`, `declarationRef`, `readAccess`, `writeAccess`다. 운영자가 고정한 테넌트와 승인서의 `tenantId`가 같고 `readAccess`와 `writeAccess`가 모두 `granted`일 때 묶음을 읽는다. `declarationRef`는 승인 선언의 출처를 식별하는 불투명 ID다. ID는 영문자 또는 숫자로 시작하며 영문자·숫자·점·밑줄·콜론·하이픈을 포함해 128자 이내다. 커밋은 소문자 16진수 40자 또는 64자이며 SHA-256은 소문자 16진수 64자다.
+
+등록기는 전체 지문과 헤더의 공급원·저장소·리비전을 대조한다. TAR을 풀지 않고 기존 Maven 발견 규칙으로 시작 모듈에서 선택한 모듈 트리를 읽는다. 승인한 경로에서 실제로 읽은 POM 지문이 `pomSha256`과 같아야 발행한다. 승인으로 선택하지 않은 발견 모듈은 등록 결과의 `candidates`에 `REGISTRATION_PENDING`으로만 표시한다. 프로필 등 실행이 필요한 Maven 설정을 평가하거나 모듈 이름에서 서비스 ID를 추정하는 기능은 이 계약의 범위 밖이다. [Maven 모듈 발견 규칙](LOCAL-MAVEN-DISCOVERY.md)
+
+운영자가 소유하고 다른 사용자의 접근을 차단한 안정적인 로컬 디렉터리를 `--directory`로 지정한다. 실제 디렉터리 경로를 지정하며 입력·출력은 그 안의 단일 파일 이름을 쓴다. 상위 이동과 심볼릭 링크를 통한 입력을 거부한다. 같은 디렉터리에 완성한 새 스냅샷을 쓰고, 하드 링크로 지정한 이름에 발행한다. 이름이 이미 쓰이고 있으면 기존 바이트를 보존한다. 디렉터리 접근 통제와 승인·지문 전달 경로의 신뢰는 운영자의 책임이다.
+
+승인 JSON과 묶음 헤더는 각각 1 MiB, TAR은 32 MiB, POM은 파일당 1 MiB까지다. Maven 발견의 모듈·깊이 상한도 적용한다. 결과는 다음과 같다.
+
+| 등록 상태 | 의미 |
+| --- | --- |
+| `REGISTERED` | 새 스냅샷을 발행했다. 종료 코드 0이다. `snapshot`의 ID·지문·테넌트로 별도 조회한다. |
+| `UNKNOWN` | 출처·리비전 근거가 빠졌거나 파일을 확보할 수 없다. |
+| `UNSUPPORTED` | 스키마, 묶음의 형식 또는 파일 입출력 환경이 지원 범위 밖이다. |
+| `PARTIAL` | 모듈을 확보하지 못했거나 탐색이 불완전하거나 처리 상한에 도달했다. 발행 중단도 이 상태로 표시한다. |
+| `MISMATCH` | 전체 지문, 공급원, 저장소, 리비전, TAR의 모듈 범위 또는 POM 지문이 다르다. |
+| `AUTHORIZATION_RESTRICTED` | 승인 범위나 로컬 접근 조건을 충족하지 못했거나 출력 이름이 이미 사용 중이다. |
+| `INVALID` | 모듈 경로, JSON 구조, TAR 항목 또는 POM이 계약을 위반한다. |
+
+`REGISTERED` 외 결과는 종료 코드 2이며 새 스냅샷을 발행하지 않는다. 스냅샷은 위 v1 조회 형식을 사용한다. 연결의 `pathScope`와 `provenance.version.modulePath`는 승인된 모듈 경로이고, `provenance.version`은 `revision`, `pomSha256`, `declarationSha256`, `sourceExportSha256`도 보존한다. `provenance.origin`은 `declarationRef`이고 연결의 `trust`는 `DECLARED`다. 등록으로 확인한 범위는 제공받은 로컬 승인본과 자료의 일치까지다. 배포·실행 관측과 실제 조직 권한은 별도로 확인한다.
 
 ## 초기 증분과 호환성
 
