@@ -1,4 +1,17 @@
-"""Compare synthetic traces with static analyses, without choosing a latest run."""
+"""Compare observed traces with explicitly selected static analyses.
+
+Replay the public upgrade API from the repository root with a profiled
+synthetic artifact, two standard-library analyzers and adverse inputs.
+Expect one retained request, one newly explained request and one explanation
+gap in the complete sample. An ambiguous publication or an uncorroborated
+mapping past the cutoff leaves the affected comparisons unknown. Visible
+conflicts retain their original sources when another header is incomplete.
+Revocation during history reading restricts the response. The 257th row
+encountered while capturing the sample returns ``batch-limit``. Later input
+mutations have no effect on the captured requests or their method IDs.
+
+    python3 -B -m unittest discover -s tests -p 'test_observation_upgrade_readiness*.py'
+"""
 
 _METHOD_SCOPE = (
     "org", "environment", "service", "repository", "commit", "build", "module",
@@ -928,3 +941,16 @@ def compare_request_changes(before, after, *, organization, run_grants):
     return {"status": "compared", "before": left, "after": right,
             "newlyObserved": observations(new, old),
             "noLongerObserved": observations(old, new)}
+
+
+def compare_observation_upgrade(requests, analyses, *, scope, before, after, known_at,
+                                request_grants, run_grants):
+    """Compare one authorized runtime sample against two pinned analysis publications.
+
+    Resolve a request's method checks by observed_method_id in the corresponding
+    run's method_evidence. See observation_upgrade for the full comparison contract.
+    """
+    from .observation_upgrade import compare_upgrade
+
+    return compare_upgrade(requests, analyses, scope=scope, before=before, after=after,
+                           known_at=known_at, request_grants=request_grants, run_grants=run_grants)
