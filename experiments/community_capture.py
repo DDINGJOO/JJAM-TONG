@@ -1,4 +1,5 @@
 """Crash-safe, bounded Docker-log capture for the synthetic community fixture."""
+from contextlib import contextmanager
 import datetime
 import fcntl
 import hashlib
@@ -29,6 +30,9 @@ MAX_DOCKER_WINDOW_SECONDS = 86400
 DOCKER_WINDOW_ATTEMPTS = 8
 DOCKER_WINDOW_TIMEOUT_SECONDS = 45
 READER_CONTRACT = "docker-resource-jsonl.v2"
+CAPTURE_LOCK_FD = "JJAMTONG_CAPTURE_LOCK_FD"
+CAPTURE_WORK_FD = "JJAMTONG_CAPTURE_WORK_FD"
+CAPTURE_CONFIGURATION = "JJAMTONG_CAPTURE_CONFIGURATION"
 
 
 def _now(): return datetime.datetime.now(datetime.timezone.utc)
@@ -55,6 +59,90 @@ def _save(path, value):
     directory = os.open(path.parent, os.O_RDONLY)
     try: os.fsync(directory)
     finally: os.close(directory)
+
+
+def _open_capture_lock(path, inherited_fd):
+    if inherited_fd is None:
+        return path.open("a")
+    try:
+        fd = int(inherited_fd)
+        if fd < 3 or not os.path.samestat(os.fstat(fd), path.stat()):
+            raise ValueError("Wrong capture lock file")
+        os.set_inheritable(fd, False)
+        return os.fdopen(fd, "a")
+    except (OSError, ValueError, OverflowError):
+        raise RuntimeError("CAPTURE_LOCK_HANDOFF_INVALID") from None
+
+
+@contextmanager
+def _capture_lock(output, inherited_fd=None):
+    with _open_capture_lock(output / "capture.lock", inherited_fd) as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("CAPTURE_ALREADY_RUNNING") from None
+        # Closing only this descriptor keeps the supervisor's lock held.
+        yield lock.fileno()
+
+
+def _docker_command(host=None):
+    return ["docker"] if host is None else ["docker", "--host", host]
+
+
+def _compose_command(state, docker_host):
+    return _docker_command(docker_host) + ["compose", "-f", "-", "--project-directory", str(state)]
+
+
+def _resolve_docker_host(env, pass_fds):
+    # Ask the CLI which endpoint its environment and current context select.
+    result = subprocess.run(["docker", "context", "inspect", "--format", "{{json .Endpoints.docker.Host}}"],
+                            capture_output=True, check=True, env=env, timeout=DOCKER_TIMEOUT_SECONDS,
+                            pass_fds=pass_fds)
+    host = json.loads(result.stdout)
+    if not isinstance(host, str) or not host.startswith("unix:///") or host == "unix:///" or "\0" in host:
+        raise ValueError("Expected an absolute Docker Unix socket address")
+    return "unix://" + str(Path(host[len("unix://"):]).resolve())
+
+
+class _CaptureConfigurationChanged(ValueError):
+    def __init__(self):
+        super().__init__("CAPTURE_CONFIGURATION_CHANGED")
+
+
+def _checked_configuration(state, pages, telemetry, compose, expected, *, env=None, pass_fds=()):
+    metadata = json.dumps([str(state), pages, telemetry], sort_keys=True).encode()
+    file_id = hashlib.sha256(metadata + b"\n" + compose).hexdigest()
+    if expected is not None and file_id != expected.partition(":")[0]:
+        raise _CaptureConfigurationChanged()
+
+    try:
+        docker_host = _resolve_docker_host(env, pass_fds)
+        host_id = hashlib.sha256(docker_host.encode()).hexdigest()
+        prefix = f"{file_id}:{host_id}:"
+        if expected is not None and not expected.startswith(prefix):
+            raise _CaptureConfigurationChanged()
+
+        # Compose interprets .env, interpolation and referenced files. Compare its
+        # resolved model for the watched services instead of parsing its inputs here.
+        result = subprocess.run(
+            _compose_command(state, docker_host) + ["config", "--format", "json", "--", *pages],
+            input=compose, capture_output=True, check=True, env=env,
+            timeout=DOCKER_TIMEOUT_SECONDS, pass_fds=pass_fds,
+        )
+        model = json.loads(result.stdout)
+        name, services = model["name"], model["services"]
+        if (not isinstance(name, str) or not name or not isinstance(services, dict)
+                or pages.keys() - services.keys()):
+            raise ValueError("Invalid Compose project or services")
+    except _CaptureConfigurationChanged:
+        raise
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
+        raise RuntimeError("CAPTURE_CONFIGURATION_UNAVAILABLE") from None
+    resolved_id = hashlib.sha256(json.dumps(model, sort_keys=True).encode()).hexdigest()
+    configuration = prefix + resolved_id
+    if expected is not None and configuration != expected:
+        raise _CaptureConfigurationChanged()
+    return configuration, name, docker_host
 
 
 def _span_count(item):
@@ -85,6 +173,10 @@ class Capture:
                 or not MIN_DOCKER_WINDOW_SECONDS <= self.docker_window_seconds <= MAX_DOCKER_WINDOW_SECONDS):
             raise ValueError('CAPTURE_DOCKER_WINDOW_INVALID')
         self.path, self.data = self.output / "capture-state.json", _load(self.output / "capture-state.json")
+        self._compose = None
+        self._compose_project = None
+        self._docker_host = None
+        self._work_fds = ()
 
     def _module(self, module):
         return self.data["modules"].setdefault(module, {"segments": [], "recentDigests": [], "history": [], "failureCount": 0})
@@ -128,10 +220,24 @@ class Capture:
         self._persist()
 
     def _container(self, module):
-        result = subprocess.run(["docker", "compose", "-f", str(self.state_dir / "compose.json"), "ps", "-q", module],
-                                text=True, capture_output=True, check=True, timeout=DOCKER_TIMEOUT_SECONDS)
-        if not result.stdout.strip(): raise RuntimeError("CONTAINER_ABSENT:" + module)
-        return result.stdout.strip()
+        if self._compose is None:
+            command = ["docker", "compose", "-f", str(self.state_dir / "compose.json")]
+        else:
+            # Keep Compose's lookup behavior while fixing the project selected
+            # by the verified model, even if .env changes during this attempt.
+            command = _compose_command(self.state_dir, self._docker_host) + ["--project-name", self._compose_project]
+        try:
+            result = subprocess.run(command + ["ps", "-q", "--", module],
+                                    input=self._compose, capture_output=True, check=True,
+                                    timeout=DOCKER_TIMEOUT_SECONDS, pass_fds=self._work_fds)
+        except subprocess.SubprocessError:
+            if self._docker_host is None:
+                raise
+            # The subprocess error includes the socket address in its command.
+            raise RuntimeError("DOCKER_CONTAINER_LOOKUP_FAILED") from None
+        container = result.stdout.decode().strip()
+        if not container: raise RuntimeError("CONTAINER_ABSENT:" + module)
+        return container
 
     @staticmethod
     def _stop(process):
@@ -143,8 +249,9 @@ class Capture:
         # Display timestamps can be inserted between Docker partial log entries
         # inside one long JSON message. Keep payload bytes intact; the daemon
         # still applies the explicit since/until time filters.
-        args = ["docker", "logs", "--since", since, "--until", until, container]
-        process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        args = _docker_command(self._docker_host) + ["logs", "--since", since, "--until", until, container]
+        process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   pass_fds=self._work_fds)
         assert process.stdout is not None
         output, deadline, selector = bytearray(), time.monotonic() + (self.docker_log_timeout_seconds if timeout is None else timeout), selectors.DefaultSelector()
         selector.register(process.stdout, selectors.EVENT_READ)
@@ -420,12 +527,34 @@ class Capture:
                 "backlog": backlog, 'dockerRead': record.get('dockerRead')}
 
     def watch(self, pages, once=False, interval=3):
-        with (self.output / 'capture.lock').open('a') as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise RuntimeError('CAPTURE_ALREADY_RUNNING') from None
-            return self._watch(pages, once, interval)
+        with _capture_lock(self.output, os.environ.pop(CAPTURE_LOCK_FD, None)):
+            if not isinstance(pages, dict) or not pages:
+                raise ValueError("CAPTURE_PAGES_INVALID")
+            # Another watcher may have advanced the cursor before we took ownership.
+            self.data = _load(self.path)
+            expected = os.environ.pop(CAPTURE_CONFIGURATION, None)
+            if expected is None:
+                return self._watch(pages, once, interval)
+            state = self.state_dir.resolve()
+            compose = (state / "compose.json").read_bytes()
+            with os.fdopen(int(os.environ.pop(CAPTURE_WORK_FD)), "wb") as work:
+                os.set_inheritable(work.fileno(), False)
+                work_fds = (work.fileno(),)
+                _, project, docker_host = _checked_configuration(
+                    state, pages, self.telemetry, compose, expected, pass_fds=work_fds,
+                )
+                self.state_dir = state
+                self._compose = compose
+                self._compose_project = project
+                self._docker_host = docker_host
+                self._work_fds = work_fds
+                try:
+                    return self._watch(pages, once, interval)
+                finally:
+                    self._compose = None
+                    self._compose_project = None
+                    self._docker_host = None
+                    self._work_fds = ()
 
     def _watch(self, pages, once=False, interval=3):
         while True:
