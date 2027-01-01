@@ -15,12 +15,20 @@ def render(result):
 <h2>실행 시간</h2>
 <p>핸들러 전체 <strong>{result['durationNs']:,} ns</strong></p>
 <p>하위 작업 <strong>{result['childDurationNs']:,} ns</strong><br>
-시작 시점은 핸들러 진입 후 {result['childOffsetNs']:,} ns입니다.</p>
-<details><summary>빌드와 실행 근거 확인</summary><dl>"""
+시작 시점은 핸들러 진입 후 {result['childOffsetNs']:,} ns입니다.</p>"""
+        if "native" in result:
+            rust = result["native"]
+            detail += f"""<h2>하위 작업에서 호출한 Rust 함수</h2>
+<p><code>{escape(rust['symbol'])}</code> · <strong>{rust['durationNs']:,} ns</strong><br>
+Java가 직접 호출한 함수 안에서 측정한 시간입니다.</p>"""
+        detail += """<details><summary>빌드와 실행 근거 확인</summary><dl>"""
         for title, key in (("빌드", "buildId"), ("JAR SHA-256", "buildFingerprint"),
                            ("핸들러", "handler"), ("JVM 세션", "sessionId"),
                            ("승인 명세 SHA-256", "approvalSha256"), ("수집 채널", "source")):
             detail += f"<dt>{title}</dt><dd><code>{escape(result[key])}</code></dd>"
+        if "native" in result:
+            detail += f"""<dt>로드한 Rust 라이브러리 SHA-256</dt>
+<dd><code>{escape(rust['sha256'])}</code><br>함수 주소로 파일 경로를 확인했습니다.</dd>"""
         if "registration" in result:
             link = result["registration"]
             detail += "<dt>승인자가 선언한 소스 연결</dt>"
