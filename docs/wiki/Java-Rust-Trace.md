@@ -40,6 +40,8 @@ python3 -m jjamtong.collectors.trace_ingest first-request --jar app.jar --native
 
 ## 다른 앱에 적용할 때
 
+승인 명세와 JAR, Rust 라이브러리는 현재 작업 폴더의 일반 파일이어야 한다. 경로 대신 파일 이름만 지정한다. 보고서도 같은 폴더에 새 이름으로 만들거나 이 도구로 만든 일반 파일을 지정한다. 수집기가 응답 코드와 실행 기록을 대조하는 대상은 HTTP 204와 500뿐이다.
+
 [Java 예제](../../experiments/first_request/Lab.java)처럼 핸들러와 계측 클래스를 같은 JAR에 넣고 RequestCapture.serve로 실행한다. 요청마다 핸들러와 같은 스레드에서 runNative를 한 번 호출하고 콜백이 받은 두 long 값을 그대로 JNI 함수에 전달한다. 이 두 정수가 요청 식별자를 나타낸다. [Rust 예제](../../experiments/first_request/lab.rs)처럼 Java에서 호출하는 Rust 함수의 주소를 begin에 넘기고 작업 직후 finish를 호출한다. Java의 일반 표준 출력은 버린다. Rust 표준 출력에는 수집 기록만 보낸다. 요청 식별자는 기록하지만 예제 함수의 계산 입력과 반환값은 기록하지 않는다. JAR과 Rust 라이브러리는 각각 32 MiB까지, 승인 명세는 8 KiB까지 받는다.
 
 판정은 계측 코드가 실행 내용을 그대로 기록한다는 전제에 의존한다. 별도 서버 간 통신, 비동기 호출, 추가로 불러오는 의존 라이브러리와 소스까지의 연결은 확인하지 않는다. Linux용 .so 입력 경로는 있지만 여기서 실행한 환경은 macOS다. Windows용 네이티브 수집은 지원하지 않는다.
