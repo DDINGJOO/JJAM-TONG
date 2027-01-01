@@ -4,6 +4,8 @@ from collections.abc import Mapping
 from operator import itemgetter
 from typing import NamedTuple
 
+from .event_correction import _review_corrections, _valid_pair
+
 
 _EVENT_FIELDS = frozenset({"source", "reference", "occurredAt", "knownAt"})
 
@@ -36,7 +38,8 @@ def query_security_events(events, permissions, scope, start, end, known_at, *,
                           source_limits=None, pair_limits=None, pair_max_delay=None,
                           pair_min_delay=None, pair_known_since=None, pair_known_until=None,
                           pair_occurred_from=None, pair_occurred_until=None, pair_delays=None,
-                          pair_known_times=None, pair_occurred_times=None, _resource=None):
+                          pair_known_times=None, pair_occurred_times=None, _resource=None,
+                          _outside_window=None):
     """Read [start, end) with current access and the original knowledge cutoff.
 
     By default, include events known by known_at. To read late arrivals,
@@ -398,7 +401,13 @@ def query_security_events(events, permissions, scope, start, end, known_at, *,
         occurred, known = origin.get("occurredAt"), origin.get("knownAt")
         if type(occurred) is not int or type(known) is not int or known < occurred:
             return {"status": "partial", "reason": "invalid_origin"}
-        if known > known_at or not start <= occurred < end:
+        if known > known_at:
+            continue
+        if not start <= occurred < end:
+            if _outside_window is not None:
+                pair = (original, ref)
+                if _valid_pair(pair) and pair in allowed:
+                    _outside_window.setdefault(pair, set()).add((occurred, known))
             continue
         if known_since is not None and known <= known_since:
             continue
@@ -529,6 +538,76 @@ def query_security_events(events, permissions, scope, start, end, known_at, *,
         results = [{key: value for key, value in row.items() if key in fields}
                    for row in results]
     return {"status": status, "events": results, "count": len(results)}
+
+
+def query_event_correction_review(events, corrections, permissions, scope, start, end,
+                                  previous_known_at, known_at, *, correction_permissions,
+                                  correction_authority, coverage="unknown",
+                                  correction_coverage="unknown"):
+    """Compare security-event records at two knowledge cutoffs using current grants.
+
+    The occurrence window [start, end) selects returned originals. A currently
+    readable original elsewhere in the same scope can corroborate a conflicting
+    target for a correction, without appearing in the response. Corrections use
+    the same scope and origin shape, plus a `corrects` (original source, reference)
+    tuple and an explicit `publisher` matching the correction's origin source.
+    Their occurredAt is issuance time and knownAt is when the correction became
+    known. Issuance falls between original occurrence and correction knowledge.
+    Each cutoff uses only the original timestamps and correction claims known
+    by that cutoff. An undated claim can make the current review unconfirmed.
+    The two feeds may be one-shot iterables.
+
+    Both read grants use the scoped query_security_events format with all four
+    origin fields and source/reference pairs. The independent authority map is
+    keyed by (scope, original source) with sets of (publisher, original reference).
+    All policy inputs are trusted current snapshots. Coverage describes the
+    feeds through known_at. For complete coverage, supply the correction history
+    and its readable target originals, including targets outside the occurrence
+    window. A correction whose scope cannot be established can make its target
+    unconfirmed at the applicable cutoffs, even with complete feed coverage.
+    The response reports correction_scope_unknown for current uncertainty.
+    This requires readable correction and original references and publisher
+    authority for the original in the requested scope. The uncertain correction
+    is never returned as a record. A known mismatch in any position of a
+    three-part scope tuple leaves the requested scope unaffected.
+    Supply incomplete coverage when the feed cannot identify relevant records.
+
+    Each event includes its original and previous/current record status. Review
+    lists previously known original keys whose verified corrections or conflict
+    status changed. A correction conflict shows its candidates. Partial results
+    preserve readable evidence and report what could not be verified.
+    Disagreeing in-window replicas make that key unconfirmed at the cutoffs
+    where the disagreement was known, with a replica_conflict reason. The original
+    keeps the unique in-window timestamps from the previous cutoff, or the current
+    cutoff for a newly known key. If those timestamps disagree, the original contains
+    only source and reference.
+    """
+    if (not isinstance(scope, Scope) or not all(
+            isinstance(part, str) and part.strip() for part in scope)
+            or not isinstance(permissions, Mapping)):
+        return {"status": "restricted"}
+    try:
+        grant = permissions.get(scope)
+        if (not isinstance(grant, Mapping) or grant.get("fields", _EVENT_FIELDS) != _EVENT_FIELDS
+                or not isinstance(grant.get("references"), (set, frozenset))
+                or not all(map(_valid_pair, grant["references"]))):
+            return {"status": "restricted"}
+        if (type(previous_known_at) is not int or type(known_at) is not int
+                or previous_known_at > known_at):
+            raise ValueError("previous_known_at must be an integer no later than known_at")
+        original_times = {}
+        # Keep the replicas so the review can resolve each cutoff independently.
+        original = query_security_events(events if events is not None else (), {scope: grant},
+                                         scope, start, end, known_at,
+                                         coverage=coverage if events is not None else "unknown",
+                                         _outside_window=original_times)
+    except OSError:
+        return {"status": "partial", "reason": "event_read_unavailable"}
+    if original["status"] != "complete":
+        return original
+    return _review_corrections(original["events"], original_times, corrections, scope,
+                               previous_known_at, known_at, correction_permissions, correction_authority,
+                               correction_coverage, _EVENT_FIELDS)
 
 
 def query_event_timeline(impact, events, permissions, scope, resource, deployment,
