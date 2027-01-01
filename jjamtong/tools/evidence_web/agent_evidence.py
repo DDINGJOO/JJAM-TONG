@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 
 _KNOWN_KINDS = frozenset({"observed", "candidate", "hypothesis"})
+_CONFIRMING_KINDS = frozenset({"observed", "candidate"})
 
 
 class Scope(NamedTuple):
@@ -150,7 +151,7 @@ def query_agent_evidence(rows, permissions, scope, *, coverage="unknown", limit=
                          expected_kind_version_refs=None, expected_collection_ticks=None,
                          expected_ref_collections=None, expected_kind_collections=None,
                          expected_version_collections=None,
-                         expected_version_ref_collections=None):
+                         expected_version_ref_collections=None, known_at=None):
     """The caller supplies current read grants and collection coverage for this point.
 
     Each grant covers all projected references at that exact point. The limit
@@ -165,6 +166,12 @@ def query_agent_evidence(rows, permissions, scope, *, coverage="unknown", limit=
     The two filters are mutually exclusive and require the same window.
     Exclude future collections. With collected_since, require the freshness
     window and return only dated records in (collected_since, as_of].
+    With known_at, require the freshness window and a separate inclusive
+    acquisition cutoff. Hide rows past either cutoff before reporting gaps.
+    Skip rows with a known kind outside the kind selectors before checking
+    for missing fields. Report time gaps after applying the query's selectors.
+    Require collection at or before knownAt, and observations at or after scope.tick.
+    Static snapshots may predate scope.tick. Project knownAt.
     expected_collection_ticks selects exact integer ticks from a nonempty
     set or frozenset. Undated rows still report freshness-unknown.
     Intersect with exact (reference, collection tick) pairs in expected_ref_collections.
@@ -230,10 +237,20 @@ def query_agent_evidence(rows, permissions, scope, *, coverage="unknown", limit=
             not isinstance(expected_version, str) or not expected_version.strip()):
         raise ValueError("Expected a nonblank version string")
     _validate_freshness_filters(fresh_only, stale_only)
-    _validate_window(as_of, max_age, fresh_only is True or stale_only)
+    _validate_window(as_of, max_age, fresh_only is True or stale_only or known_at is not None)
+    if known_at is not None and type(known_at) is not int:
+        raise ValueError("Expected an integer known_at")
     _validate_since(collected_since, as_of)
     if expected_collection_ticks is not None:
         expected_collection_ticks = _collection_ticks(expected_collection_ticks)
+    if known_at is not None:
+        snapshot_kinds = _KNOWN_KINDS if expected_kinds is None else expected_kinds
+        if expected_kind is not None:
+            snapshot_kinds &= {expected_kind}
+        for selector in (expected_kind_refs, expected_kind_versions,
+                         expected_kind_version_refs, expected_kind_collections):
+            if selector is not None:
+                snapshot_kinds &= {entry[0] for entry in selector}
 
     if coverage not in ("complete", "partial", "missing", "expired"):
         coverage = "unknown"
@@ -249,6 +266,14 @@ def query_agent_evidence(rows, permissions, scope, *, coverage="unknown", limit=
             if isinstance(source, str) and source.strip() and source != expected_source:
                 continue
         collected = row.get("collectedAt")
+        if known_at is not None:
+            learned = row.get("knownAt")
+            if ((type(collected) is int and collected > as_of)
+                    or (type(learned) is int and learned > known_at)):
+                continue
+            kind = row.get("kind")
+            if _known_kind(kind) and kind not in snapshot_kinds:
+                continue
         if collected_since is not None and type(collected) is int and collected <= collected_since:
             continue
         if as_of is not None and type(collected) is int and collected > as_of:
@@ -290,26 +315,36 @@ def query_agent_evidence(rows, permissions, scope, *, coverage="unknown", limit=
                 continue
             if include_kind is True:
                 origin["kind"] = kind
+        if type(collected) is int and (
+                (expected_collection_ticks is not None
+                 and collected not in expected_collection_ticks)
+                or (expected_ref_collections is not None
+                    and (ref, collected) not in expected_ref_collections)
+                or (expected_kind_collections is not None
+                    and (kind, collected) not in expected_kind_collections)
+                or (expected_version_collections is not None
+                    and (version, collected) not in expected_version_collections)
+                or (expected_version_ref_collections is not None
+                    and (version, ref, collected) not in expected_version_ref_collections)):
+            continue
+        if known_at is not None and type(learned) is not int:
+            gaps.add("knowledge-time-unknown")
+            continue
         if type(collected) is not int:
             gaps.add("freshness-unknown")
-            if (newest_first is True or collected_since is not None
+            if (known_at is not None or newest_first is True or collected_since is not None
                     or expected_collection_ticks is not None or expected_ref_collections is not None
                     or expected_kind_collections is not None or expected_version_collections is not None
                     or expected_version_ref_collections is not None):
                 continue
             collected = None
-        elif expected_collection_ticks is not None and collected not in expected_collection_ticks:
-            continue
-        elif expected_ref_collections is not None and (ref, collected) not in expected_ref_collections:
-            continue
-        elif expected_kind_collections is not None and (kind, collected) not in expected_kind_collections:
-            continue
-        elif (expected_version_collections is not None
-              and (version, collected) not in expected_version_collections):
-            continue
-        elif (expected_version_ref_collections is not None
-              and (version, ref, collected) not in expected_version_ref_collections):
-            continue
+        elif known_at is not None:
+            if collected > learned:
+                gaps.add("collection-after-acquisition")
+                continue
+            if row.get("kind") == "observed" and collected < scope.tick:
+                gaps.add("observation-before-event")
+                continue
         if as_of is not None:
             if collected is None:
                 origin["freshness"] = "unknown"
@@ -322,6 +357,8 @@ def query_agent_evidence(rows, permissions, scope, *, coverage="unknown", limit=
                 continue
             if fresh_only is True and origin["freshness"] != "fresh":
                 continue
+        if known_at is not None:
+            origin["knownAt"] = learned
         if newest_first is True:
             entry = (collected, -position, dict(origin, collectedAt=collected))
             if len(newest) == limit:
@@ -702,6 +739,133 @@ def query_agent_sources(rows, permissions, scope, *, source_coverage, limit=10,
     status = next(value for value in ("truncated", "partial", "complete", "no-data")
                   if value in statuses)
     return {"scope": scope, "status": status, "sources": sources}
+
+
+def _checklist_items(entries, id_key):
+    if not isinstance(entries, (list, tuple)) or not entries:
+        raise ValueError(f"Expected a nonempty checklist of {id_key} entries")
+    seen = set()
+    for entry in entries:
+        identifier = entry.get(id_key) if isinstance(entry, Mapping) else None
+        if not isinstance(identifier, str) or not identifier.strip() or identifier in seen:
+            raise ValueError(f"Expected a unique nonblank {id_key}")
+        seen.add(identifier)
+    return entries
+
+
+def query_investigation_readiness(rows, permissions, scope, *, questions, source_grants,
+                                  source_coverage, source_versions, as_of, known_at, max_age, limit=10):
+    """Assess explicit question checklists against local opaque evidence references.
+
+    Each question has a questionId and a nonempty requirements list. Each
+    requirement has a requirementId, evidenceType, list of alternative sources,
+    and boolean requiresObservation. IDs are unique within their lists. Rows
+    use the point read fields plus evidenceType and knownAt. A candidate can
+    satisfy a requirement that permits static evidence.
+
+    The caller supplies current scope and per-scope source grants, one approved
+    original version per source, and coverage for that scope, version and time.
+    Pre-filter rows if authorization is finer than scope, source and version.
+    as_of bounds collection and measures freshness. known_at separately bounds
+    acquisition. The record limit applies per requirement and authorized source.
+    The read buffers matching input rows before applying that output limit.
+    A requirement needs a complete matching read from one allowed source.
+    The question is ready when every requirement is confirmed.
+    """
+    denied = {"status": "authorization-restricted", "records": []}
+    if (not _valid_scope(scope) or not isinstance(permissions, Mapping)
+            or permissions.get(scope) is not True or not isinstance(source_grants, Mapping)):
+        return denied
+
+    checklist = []
+    groups = {}
+    for question in _checklist_items(questions, "questionId"):
+        requirements = []
+        for item in _checklist_items(question.get("requirements"), "requirementId"):
+            evidence_type = item.get("evidenceType")
+            observed = item.get("requiresObservation")
+            sources = item.get("sources")
+            if (not isinstance(evidence_type, str) or not evidence_type.strip()
+                    or type(observed) is not bool or not isinstance(sources, (list, tuple))
+                    or not sources or not all(isinstance(s, str) and s.strip() for s in sources)
+                    or len(set(sources)) != len(sources)):
+                raise ValueError("Expected an evidenceType, distinct sources and requiresObservation")
+            allowed = [source for source in sources if source_grants.get(source) is True]
+            for source in allowed:
+                groups.setdefault((source, evidence_type), [])
+            requirements.append((item["requirementId"], evidence_type, observed, allowed))
+        checklist.append((question["questionId"], requirements))
+    if not groups:
+        return denied
+
+    _validate_window(as_of, max_age, True)
+    if type(known_at) is not int or type(limit) is not int or limit < 1:
+        raise ValueError("Expected an integer known_at and a positive record limit")
+    if not isinstance(source_coverage, Mapping) or not isinstance(source_versions, Mapping):
+        raise ValueError("Expected source coverage and version mappings")
+    versions = {}
+    for source, _ in groups:
+        version = source_versions.get(source)
+        if isinstance(version, str) and version.strip():
+            versions[source] = version
+    for row in rows:
+        if (not isinstance(row, Mapping) or not _valid_scope(row.get("scope"))
+                or row["scope"] != scope):
+            continue
+        source, evidence_type = row.get("source"), row.get("evidenceType")
+        if (isinstance(source, str) and source in versions and row.get("version") == versions[source]
+                and isinstance(evidence_type, str) and (source, evidence_type) in groups):
+            groups[source, evidence_type].append(row)
+
+    assessments = []
+    for question_id, requirements in checklist:
+        checks = []
+        for requirement_id, evidence_type, observed, allowed in requirements:
+            sources = {}
+            for source in allowed:
+                if source not in versions:
+                    sources[source] = dict(status="partial", gaps=["version-unknown"], records=[])
+                    continue
+                result = query_agent_evidence(
+                    groups[source, evidence_type], permissions, scope,
+                    coverage=source_coverage.get(source, "unknown"), limit=limit, as_of=as_of,
+                    max_age=max_age, known_at=known_at, include_kind=True, fresh_only=True,
+                    expected_kinds={"observed"} if observed else _CONFIRMING_KINDS,
+                )
+                if result["status"] == "authorization-restricted":
+                    return denied
+                sources[source] = dict(version=versions[source], status=result["status"],
+                                       coverage=result["coverage"], gaps=result["gaps"],
+                                       records=result["records"])
+            status, next_checks = _investigation_followup(sources, observed)
+            checks.append(dict(requirementId=requirement_id, evidenceType=evidence_type,
+                               requiresObservation=observed, status=status, sources=sources,
+                               nextChecks=next_checks))
+        ready = all(check["status"] == "confirmed" for check in checks)
+        assessments.append(dict(questionId=question_id, status="ready" if ready else "needs-evidence",
+                                requirements=checks))
+
+    ready = all(question["status"] == "ready" for question in assessments)
+    return dict(status="ready" if ready else "needs-evidence", scope=scope._asdict(),
+                asOf=as_of, knownAt=known_at, maxAge=max_age, limit=limit, questions=assessments)
+
+
+def _investigation_followup(sources, observed):
+    if any(read["status"] == "complete" for read in sources.values()):
+        return "confirmed", []
+    if not sources:
+        return "authorization-restricted", [
+            dict(action="review-access", reasons=["authorization-restricted"]),
+        ]
+    action = "request-observation" if observed else "request-evidence"
+    checks = []
+    for source, read in sources.items():
+        status, gaps = read["status"], read["gaps"]
+        if status == "truncated":
+            checks.append(dict(source=source, action="narrow-query", reasons=[status, *gaps]))
+        else:
+            checks.append(dict(source=source, action=action, reasons=gaps or [status]))
+    return "needs-evidence", checks
 
 
 def _brief_id(value):
