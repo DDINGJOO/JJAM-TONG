@@ -456,7 +456,8 @@ async function main() {
   }
 }
 
-main().catch(error => {
+module.exports = {DevTools, until};
+if (require.main === module) main().catch(error => {
   process.stderr.write(`${error.stack}\n`);
   process.exitCode = 1;
 });

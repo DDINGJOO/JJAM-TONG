@@ -42,7 +42,7 @@ python3 -B -m unittest discover -v -s tests -p test_sdk_release_manifest.py
 | --- | --- | --- |
 | 반입과 복구 | [명세 대조](https://github.com/DDINGJOO/JJAM-TONG/issues/402)와 합성 앱의 로드 지문 | [같은 버전 재설치와 설치 중단 후 기존 버전 보존](https://github.com/DDINGJOO/JJAM-TONG/issues/331) |
 | 서비스 식별 | [승인된 Maven 모듈을 등록하고 별도 세션에서 출처 확인](Service-Registration.md) | 원격 저장소 변경의 지속 반영과 권한 회수 검증 |
-| 첫 요청 조사 | 기존 수집기는 Psycopg가 필요하며 기본 Python 환경만으로 시작할 수 없다 | [저장소 초기화와 읽기 권한 분리](https://github.com/DDINGJOO/JJAM-TONG/issues/332), [요청과 실행 구간을 같은 빌드로 연결해 브라우저에서 확인](https://github.com/DDINGJOO/JJAM-TONG/issues/338) |
+| 첫 요청 조사 | [직접 계측한 Java 앱에서 두 요청 중 하나를 골라 빌드와 대조](../../jjamtong/collectors/trace_ingest/README.md#로컬-요청-두-건에서-하나를-골라-조사하기) | 기존 수집기의 Psycopg 설치, [저장소 초기화와 읽기 권한 분리](https://github.com/DDINGJOO/JJAM-TONG/issues/332), 상시 수집 검증 |
 | 배포와 자산 | [합성 자료로 배포 시점별 Pod와 노드 대조](Deployment-Assets.md) | 실제 클러스터의 읽기 권한과 수집 누락 확인 |
 | 운영 | [기업 환경의 요구사항](../requirements/ENTERPRISE.md)을 정리한 단계 | 조직 간 조회 차단, 권한 회수와 감사 기록, 수집 중단 후 복구를 검증하고 계측 전후의 지연과 자원 사용량을 비교 |
 
