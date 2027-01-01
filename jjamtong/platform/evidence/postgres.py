@@ -1,4 +1,5 @@
 """One local adapter implements two independent ports, with atomic publication."""
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import time
@@ -11,6 +12,26 @@ from .contracts import (EvidenceTimeout, GraphResult, SnapshotConflict, Snapshot
 from jjamtong.tools.method_evidence.evidence import validate_index
 
 PREFIX = "jjamtong_evidence_v1."
+_SCHEMA = PREFIX.rstrip(".")
+_TABLE_COLUMNS = {
+    "analysis": "tenant_id:text run_id:text index_sha256:text projection_sha256:text document:jsonb coverage:jsonb",
+    "method": "tenant_id:text run_id:text analyzer:text symbol:text",
+    "call": "tenant_id:text run_id:text analyzer:text ordinal:integer caller:text target:text evidence:jsonb",
+}
+_KEYS = {
+    "analysis": ["PRIMARY KEY (tenant_id, run_id)"],
+    "method": ["PRIMARY KEY (tenant_id, run_id, analyzer, symbol)",
+               f"FOREIGN KEY (tenant_id, run_id) REFERENCES {PREFIX}analysis(tenant_id, run_id)"],
+    "call": ["PRIMARY KEY (tenant_id, run_id, analyzer, ordinal)",
+             f"FOREIGN KEY (tenant_id, run_id, analyzer, caller) REFERENCES {PREFIX}method(tenant_id, run_id, analyzer, symbol)",
+             f"FOREIGN KEY (tenant_id, run_id, analyzer, target) REFERENCES {PREFIX}method(tenant_id, run_id, analyzer, symbol)"],
+}
+_OUTBOUND = f"CREATE INDEX call_outbound ON {PREFIX}call USING btree (tenant_id, run_id, analyzer, caller, target, ordinal)"
+_READ_ONLY = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"
+
+
+class IncompatibleSchema(ValueError):
+    """The existing schema needs an explicit migration."""
 
 
 class PostgresEvidenceStore:
@@ -23,7 +44,73 @@ class PostgresEvidenceStore:
 
     def initialize(self):
         with self._connect() as conn:
-            conn.execute(Path(__file__).with_name("schema.sql").read_text())
+            # Serialize initializers and deparse catalog definitions consistently.
+            conn.execute("SET LOCAL search_path = pg_catalog")
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (_SCHEMA,))
+            if conn.execute("SELECT to_regnamespace(%s)", (_SCHEMA,)).fetchone()[0] is None:
+                conn.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
+            self._check_schema(conn)
+
+    @staticmethod
+    def _check_schema(conn):
+        tables = conn.execute(
+            "SELECT relname FROM pg_class WHERE relnamespace=to_regnamespace(%s) "
+            "AND relname=ANY(%s) AND relkind='r' AND relpersistence='p' AND NOT relispartition",
+            (_SCHEMA, list(_TABLE_COLUMNS)),
+        ).fetchall()
+        if {name for name, in tables} != _TABLE_COLUMNS.keys():
+            raise IncompatibleSchema("Required v1 tables are missing or incompatible")
+        conn.execute("LOCK TABLE " + ", ".join("ONLY " + PREFIX + table for table in _TABLE_COLUMNS)
+                     + " IN SHARE UPDATE EXCLUSIVE MODE")
+        inherited = conn.execute(
+            "SELECT 1 FROM pg_inherits i JOIN pg_class c ON c.oid IN (i.inhrelid,i.inhparent) "
+            "WHERE c.relnamespace=to_regnamespace(%s) AND c.relname=ANY(%s) LIMIT 1",
+            (_SCHEMA, list(_TABLE_COLUMNS)),
+        ).fetchone()
+        if inherited:
+            raise IncompatibleSchema("Required v1 tables cannot use inheritance")
+        for table, required in _TABLE_COLUMNS.items():
+            columns = conn.execute(
+                "SELECT attname, format_type(atttypid, atttypmod), attnotnull, atthasdef, "
+                "attcollation=(SELECT typcollation FROM pg_type WHERE oid=atttypid), "
+                "attidentity='', attgenerated='' "
+                "FROM pg_attribute WHERE attrelid=%s::regclass AND attnum>0 AND NOT attisdropped ORDER BY attnum",
+                (PREFIX + table,),
+            ).fetchall()
+            expected = [(*column.split(":"), True, False, True, True, True) for column in required.split()]
+            if columns != expected:
+                raise IncompatibleSchema("Required v1 columns are incompatible")
+            # Standalone unique indexes have no pg_constraint entry, but can
+            # still reject a valid v1 publication. Plain indexes add no such rule.
+            unexpected_index = conn.execute(
+                "SELECT 1 FROM pg_index i WHERE i.indrelid=%s::regclass "
+                "AND (i.indisunique OR i.indisexclusion) AND NOT EXISTS ("
+                "SELECT 1 FROM pg_constraint c WHERE c.conrelid=i.indrelid "
+                "AND c.conindid=i.indexrelid AND c.contype='p') LIMIT 1",
+                (PREFIX + table,),
+            ).fetchone()
+            if unexpected_index:
+                raise IncompatibleSchema("Unexpected unique or exclusion index on a v1 table")
+            constraints = conn.execute(
+                # PostgreSQL 17 implements each ordinary foreign key with two
+                # checks on each side. A validated definition can be disabled.
+                "SELECT pg_get_constraintdef(c.oid), c.convalidated AND (c.contype <> 'f' OR ("
+                "SELECT count(*)=4 AND bool_and(t.tgenabled IN ('O','A')) "
+                "FROM pg_trigger t WHERE t.tgconstraint=c.oid AND t.tgisinternal)) "
+                "FROM pg_constraint c "
+                "WHERE conrelid=%s::regclass AND contype IN ('p','f','u','x','c')", (PREFIX + table,),
+            ).fetchall()
+            if sorted(constraints) != sorted((key, True) for key in _KEYS[table]):
+                raise IncompatibleSchema("Required v1 constraints are incompatible")
+        outbound = conn.execute(
+            "SELECT pg_get_indexdef(i.indexrelid), i.indisvalid AND i.indisready AND i.indislive "
+            "FROM pg_class c LEFT JOIN pg_index i ON i.indexrelid=c.oid "
+            "WHERE c.relnamespace=to_regnamespace(%s) AND c.relname='call_outbound'", (_SCHEMA,),
+        ).fetchone()
+        if outbound is None:
+            conn.execute(_OUTBOUND)
+        elif outbound != (_OUTBOUND, True):
+            raise IncompatibleSchema("Existing call_outbound index is incompatible")
 
     def publish(self, tenant, index):
         identifier(tenant)
@@ -68,18 +155,32 @@ class PostgresEvidenceStore:
     def load(self, ref):
         try:
             with self._connect() as conn:
-                row = conn.execute("SELECT index_sha256,projection_sha256,document FROM " + PREFIX +
-                                   "analysis WHERE tenant_id=%s AND run_id=%s",
-                                   (ref.tenant, ref.run_id)).fetchone()
+                return self._load(conn, ref)
         except psycopg.errors.QueryCanceled:
             raise EvidenceTimeout("Evidence snapshot query time budget exceeded") from None
+
+    @classmethod
+    def _load(cls, conn, ref):
+        row = conn.execute("SELECT index_sha256,projection_sha256,document FROM " + PREFIX +
+                           "analysis WHERE tenant_id=%s AND run_id=%s",
+                           (ref.tenant, ref.run_id)).fetchone()
         if row is None:
             return None
-        self._stamp(row, ref)
+        cls._stamp(row, ref)
         index = validate_index(row[2])
         if index["indexSha256"] != ref.index_sha256 or index["analysisRunId"] != ref.run_id:
             raise VersionMismatch("Stored document differs from requested analysis")
         return index
+
+    @contextmanager
+    def graph_snapshot(self, ref):
+        """Read the checked index and its projection in one read-only transaction."""
+        try:
+            with self._connect() as conn:
+                conn.execute(_READ_ONLY)
+                yield _GraphSnapshot(conn, ref, self._load(conn, ref))
+        except psycopg.errors.QueryCanceled:
+            raise EvidenceTimeout("Evidence snapshot query time budget exceeded") from None
 
     def walk(self, request):
         try:
@@ -89,24 +190,28 @@ class PostgresEvidenceStore:
             return GraphResult(request, "UNRESOLVED", [], [], ["TIME_BUDGET"], {})
 
     def _read_graph(self, request):
-        ref, analyzer = request.ref, request.analyzer
         with self._connect() as conn:
             # One stable view even if another writer publishes unrelated builds.
-            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            row = conn.execute("SELECT index_sha256,projection_sha256,coverage FROM " + PREFIX +
-                               "analysis WHERE tenant_id=%s AND run_id=%s",
-                               (ref.tenant, ref.run_id)).fetchone()
-            if row is None:
-                return GraphResult(request, "UNRESOLVED", [], [], ["HISTORY_NOT_COLLECTED"], {})
-            self._stamp(row, ref)
-            coverage = row[2][analyzer]
-            root = symbol_json(request.root)
-            exists = conn.execute("SELECT 1 FROM " + PREFIX + "method WHERE tenant_id=%s "
-                                  "AND run_id=%s AND analyzer=%s AND symbol=%s",
-                                  (ref.tenant, ref.run_id, analyzer, root)).fetchone()
-            if not exists:
-                return GraphResult(request, "UNRESOLVED", [], [], ["ROOT_NOT_IN_ANALYZER"], coverage)
-            return self._walk(conn, request, coverage, root)
+            conn.execute(_READ_ONLY)
+            return self._read_graph_in(conn, request)
+
+    @classmethod
+    def _read_graph_in(cls, conn, request):
+        ref, analyzer = request.ref, request.analyzer
+        row = conn.execute("SELECT index_sha256,projection_sha256,coverage FROM " + PREFIX +
+                           "analysis WHERE tenant_id=%s AND run_id=%s",
+                           (ref.tenant, ref.run_id)).fetchone()
+        if row is None:
+            return GraphResult(request, "UNRESOLVED", [], [], ["HISTORY_NOT_COLLECTED"], {})
+        cls._stamp(row, ref)
+        coverage = row[2][analyzer]
+        root = symbol_json(request.root)
+        exists = conn.execute("SELECT 1 FROM " + PREFIX + "method WHERE tenant_id=%s "
+                              "AND run_id=%s AND analyzer=%s AND symbol=%s",
+                              (ref.tenant, ref.run_id, analyzer, root)).fetchone()
+        if not exists:
+            return GraphResult(request, "UNRESOLVED", [], [], ["ROOT_NOT_IN_ANALYZER"], coverage)
+        return cls._walk(conn, request, coverage, root)
 
     @staticmethod
     def _walk(conn, request, coverage, root):
@@ -121,10 +226,11 @@ class PostgresEvidenceStore:
             try:
                 conn.execute("SELECT set_config('statement_timeout',%s,true)", (str(remaining_ms) + "ms",))
                 if depth == request.max_depth:
+                    # The depth limit omits outgoing calls, even to visited methods.
                     beyond = conn.execute(
                         "SELECT 1 FROM " + PREFIX + "call WHERE tenant_id=%s AND run_id=%s "
-                        "AND analyzer=%s AND caller=ANY(%s) AND NOT (target=ANY(%s)) LIMIT 1",
-                        (ref.tenant, ref.run_id, request.analyzer, frontier, sorted(visited))).fetchone()
+                        "AND analyzer=%s AND caller=ANY(%s) LIMIT 1",
+                        (ref.tenant, ref.run_id, request.analyzer, frontier)).fetchone()
                     if beyond:
                         reasons.add("DEPTH_LIMIT")
                     break
@@ -161,3 +267,18 @@ class PostgresEvidenceStore:
         return GraphResult(request, "PARTIAL" if reasons else "STATIC_CANDIDATES",
                            [json.loads(node) for node in sorted(visited)], calls,
                            sorted(reasons), coverage)
+
+
+class _GraphSnapshot:
+    """Reader ports bound to the single reference and transaction opened by the CLI."""
+
+    def __init__(self, conn, ref, index):
+        self.conn, self.ref, self.index = conn, ref, index
+
+    def load(self, ref):
+        return self.index if ref == self.ref else None
+
+    def walk(self, request):
+        if request.ref != self.ref:
+            raise VersionMismatch("Graph requested outside the selected snapshot")
+        return PostgresEvidenceStore._read_graph_in(self.conn, request)

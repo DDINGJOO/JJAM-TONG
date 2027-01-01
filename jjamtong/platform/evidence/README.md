@@ -4,33 +4,128 @@
 
 **첫 로컬 구현은 PostgreSQL 17.11과 기존 실험의 Psycopg 3.2.12를 재사용한다.** 저장 계약 `AnalysisRepository`와 그래프 조회 계약 `GraphQueryPort`를 나눴다. 계약은 소비자가 DB 제품을 몰라도 호출할 수 있는 Python 인터페이스다. 현재 PostgreSQL 어댑터가 둘을 구현하며, Neo4j 어댑터는 아직 없다. [선택 범위와 대안](../../../docs/decisions/0005-local-versioned-evidence-store.md), [검증 결과](../../../docs/experiments/VERSIONED-EVIDENCE-STORE.md)를 함께 읽는다.
 
-## 로컬에서 실행한다
+## 승인된 설치 파일로 오프라인에서 시작한다
 
-저장소 루트에서 Python 3.9 이상과 Docker Compose를 사용한다. 기존 가상 환경이 있으면 재사용한다. 의존성 목록은 기존 저장소 실험의 고정 버전이다.
+[#332](https://github.com/DDINGJOO/JJAM-TONG/issues/332)의 첫 설치에는 Python 3.9 이상과 `jjamtong/` 아래의 제품 파일이 필요하다. 운영 디렉터리에 `jjamtong/platform/evidence/`와 `jjamtong/tools/method_evidence/`를 같은 상대 경로로 복사하고 그 디렉터리에서 실행한다. `.git`, `experiments/`, Java 빌드 캐시 없이 설치할 수 있다. `EVIDENCE_VENV`에는 새 Python 가상 환경을 만들 절대 경로를 지정한다. `APPROVED_WHEELHOUSE`에는 실행 환경에 맞는 Psycopg와 `psycopg-binary` 3.2.12의 승인된 설치 파일(wheel)을 준비한다. 해당 Python에서 필요한 전이 의존성도 승인된 wheel로 준비한다.
+
+아래 명령은 셸의 pip 환경 변수와 설정 파일을 배제한다. 지정한 로컬 디렉터리에 필요한 wheel이 모두 있어야 설치가 끝난다. 여러 Python이 설치되어 있으면 `PYTHON3`에 사용할 실행 파일을 지정한다. 각 단계를 순서대로 실행하고 실패한 단계에서 멈춘다.
 
 ```sh
-python3 -m venv .local/evidence-store-venv
-.local/evidence-store-venv/bin/pip install -r experiments/storage_lab/requirements.txt
-export PYTHON=.local/evidence-store-venv/bin/python
-docker compose -f jjamtong/platform/evidence/compose.yaml up -d --wait
-export JJAMTONG_EVIDENCE_DSN='postgresql://evidence:synthetic-local-only@127.0.0.1:29632/evidence'
-"$PYTHON" -m jjamtong.platform.evidence init
-"$PYTHON" -m jjamtong.platform.evidence publish --tenant local-team --index "$INDEX_JSON"
-"$PYTHON" -m jjamtong.platform.evidence graph \
-  --tenant local-team --run-id "$ANALYSIS_RUN_ID" --index-sha256 "$INDEX_SHA256" \
-  --analyzer wala --root "$MODULE" "$CLASS" "$METHOD" "$JVM_DESCRIPTOR" \
-  --depth 4 --nodes 200 --edges 500
-"$PYTHON" -m jjamtong.platform.evidence trace \
-  --tenant local-team --run-id "$ANALYSIS_RUN_ID" --index-sha256 "$INDEX_SHA256" \
-  --log "$OTLP_LOG" --trace-id "$TRACE_ID" --telemetry-config "$TELEMETRY_CONFIG_SHA256"
-"$PYTHON" -m unittest jjamtong.platform.evidence.test_contracts jjamtong.platform.evidence.test_postgres \
-  jjamtong.tools.method_evidence.test_evidence -v
-docker compose -f jjamtong/platform/evidence/compose.yaml down
+(
+set -eu
+test -d "$APPROVED_WHEELHOUSE"
+"${PYTHON3:-python3}" -I -B -m venv "$EVIDENCE_VENV"
+env -i PATH=/usr/bin:/bin PIP_CONFIG_FILE=/dev/null \
+  "$EVIDENCE_VENV/bin/python" -I -B -m pip --disable-pip-version-check install \
+  --no-index --no-cache-dir --only-binary=:all: \
+  --find-links "$APPROVED_WHEELHOUSE" -r jjamtong/platform/evidence/requirements.txt
+)
 ```
 
-`INDEX_JSON`은 [기존 색인 생성 명령](../../tools/method_evidence/README.md)에서 받은 파일이다. `analysisRunId`와 `indexSha256`도 그 파일에서 가져온다. `--root`에는 모듈·클래스·이름·JVM descriptor 네 값을 모두 지정한다. descriptor는 인수·반환 타입을 포함한 메서드 식별자다. 이름은 같지만 인수 형식이 다른 메서드(overload)는 자동으로 선택하지 않는다. `-`로 시작하는 이름은 현재 CLI에서 지원하지 않는다.
+이 예시는 새 전용 데이터베이스 `jt_first_store`를 사용한다. 관리자는 `REVOKE ALL ON DATABASE jt_first_store FROM PUBLIC`을 실행하고 `jt332_initializer`, `jt332_publisher`, `jt332_reader` 로그인 계정에 각각 `CONNECT`를 부여한다. 초기화 계정에는 스키마를 만들 수 있도록 `GRANT CREATE ON DATABASE jt_first_store TO jt332_initializer`를 실행한다. `INIT_DSN`, `PUBLISH_DSN`, `READ_DSN`에는 각 계정의 접속 문자열을 지정하고 `ADMIN_DSN`에는 권한과 행 정책을 설정할 관리자 계정의 접속 문자열을 지정한다.
 
-Compose는 루프백 주소의 포트 29632에만 연결하며 CPU 1개·메모리 1 GiB로 제한한다. 예제 비밀번호는 합성 로컬 전용이다. `down`은 컨테이너·네트워크를 정리하고 데이터 볼륨을 보존한다. 기존 다른 Compose 프로젝트는 변경하지 않는다. DSN은 연결 정보를 담은 문자열이며 환경 변수로 읽는다. `jjamtong.platform.evidence` 하위 명령은 성공하면 JSON을 출력하고, 실패하면 종료 코드가 0이 아니다.
+```sh
+JJAMTONG_EVIDENCE_DSN="$INIT_DSN" "$EVIDENCE_VENV/bin/python" -B -m jjamtong.platform.evidence init
+```
+
+초기화가 끝났으면 `TENANT`를 지정한다. 아래 명령은 새로 만든 테이블에 해당 조직의 발행·조회 권한을 부여한다. 발행 계정은 세 테이블에 삽입하고 `analysis`에서 발행 결과 확인에 필요한 세 열을 읽는다. 읽기 계정에는 [조직별 읽기 역할](#조직별-읽기-역할)을 부여한다.
+
+```sh
+ADMIN_DSN="$ADMIN_DSN" "$EVIDENCE_VENV/bin/python" -B - "$TENANT" <<'PY'
+import os
+import sys
+
+import psycopg
+from psycopg import sql
+from jjamtong.platform.evidence.tenant_reader import provision_reader
+
+tenant = sys.argv[1]
+with psycopg.connect(os.environ["ADMIN_DSN"]) as conn:
+    provision_reader(conn, tenant, "jt332_read_scope")
+    conn.execute("GRANT jt332_read_scope TO jt332_reader")
+    conn.execute("ALTER ROLE jt332_reader SET default_transaction_read_only = on")
+    conn.execute("GRANT USAGE ON SCHEMA jjamtong_evidence_v1 TO jt332_publisher")
+    conn.execute("GRANT SELECT (tenant_id, run_id, index_sha256) ON jjamtong_evidence_v1.analysis TO jt332_publisher")
+    conn.execute(sql.SQL("CREATE POLICY publisher_read_receipts ON jjamtong_evidence_v1.analysis "
+                         "FOR SELECT TO jt332_publisher USING (tenant_id = {})").format(sql.Literal(tenant)))
+    for table in ("analysis", "method", "call"):
+        relation = sql.Identifier("jjamtong_evidence_v1", table)
+        conn.execute(sql.SQL("GRANT INSERT ON {} TO jt332_publisher").format(relation))
+        conn.execute(sql.SQL("CREATE POLICY publisher_insert ON {} FOR INSERT TO jt332_publisher "
+                             "WITH CHECK (tenant_id = {})").format(relation, sql.Literal(tenant)))
+PY
+```
+
+`INDEX_JSON`은 [기존 생성 명령](../../tools/method_evidence/README.md)으로 소스와 JAR 바이트를 대조해 만든 단일 모듈 v1 색인의 절대 경로다. `MODULE`, `CLASS`, `METHOD`, `JVM_DESCRIPTOR`에는 시작 메서드의 모듈, 클래스, 이름, JVM 서술자(인수와 반환 타입을 나타내는 문자열)를 지정한다. 읽기 명령은 원본과 그래프를 같은 읽기 전용 트랜잭션에서 읽는다.
+
+```sh
+(
+set -eu
+PYTHON="$EVIDENCE_VENV/bin/python"
+RECEIPT=$(JJAMTONG_EVIDENCE_DSN="$PUBLISH_DSN" "$PYTHON" -B -m jjamtong.platform.evidence publish \
+  --tenant "$TENANT" --index "$INDEX_JSON")
+ANALYSIS_RUN_ID=$(printf '%s\n' "$RECEIPT" | "$PYTHON" -B -c 'import json,sys; print(json.load(sys.stdin)["analysisRunId"])')
+INDEX_SHA256=$(printf '%s\n' "$RECEIPT" | "$PYTHON" -B -c 'import json,sys; print(json.load(sys.stdin)["indexSha256"])')
+JJAMTONG_EVIDENCE_DSN="$READ_DSN" "$PYTHON" -B -m jjamtong.platform.evidence graph \
+  --tenant "$TENANT" --run-id "$ANALYSIS_RUN_ID" --index-sha256 "$INDEX_SHA256" \
+  --analyzer javaparser --root "$MODULE" "$CLASS" "$METHOD" "$JVM_DESCRIPTOR" \
+  --depth 4 --nodes 200 --edges 500
+)
+```
+
+[격리 설치 시험](../../../tests/test_first_static_store.py)이 읽기 전용 계정으로 다시 조회한 `counter-before` 결과에서 `status`와 `calls`의 호출자·대상 이름을 뽑아 요약하면 다음과 같다.
+
+```json
+{
+  "status": "STATIC_CANDIDATES",
+  "calls": [["count", "check"], ["count", "settle"], ["check", "settle"]]
+}
+```
+
+전체 응답의 `provenance`에는 조직, 빌드, 분석기 버전, 분석 설정 지문, 원본 색인의 실행 ID와 지문이 들어 있다. URL을 포함해 표시용 이름 형식에 해당하지 않는 저장소 식별자는 `repositorySha256`으로 참조한다. 이 값은 원래 식별자를 UTF-8 JSON 문자열로 인코딩해 계산한 SHA-256 지문이다. 조회할 빌드를 별도로 대조하려면 `--build-identity` 뒤에 승인한 원본 저장소 식별자, 리비전, 빌드명, 모듈, JAR 지문을 순서대로 붙인다. 빌드명이 같아도 나머지 식별자나 지문이 다르면 명령이 종료 코드 2를 반환한다.
+
+PostgreSQL 17에서 외래 키가 참조하는 테이블과 이를 참조하는 쪽의 검사 트리거가 일반 세션에서 모두 동작해야 한다. 한쪽이라도 비활성화되면 초기화를 중단한다. 기존 저장소에서는 테이블을 소유한 계정으로 `init`을 다시 실행한다. 명령은 상속 관계가 없는 일반 v1 테이블의 열 순서, 자료형, 필수 값과 키 제약을 대조한다. v1 기본 키 외에 중복을 막는 고유 인덱스나 명시된 값 조합의 공존을 막는 배제 인덱스가 있거나, 테이블 구조 또는 `call_outbound` 정의가 다르면 종료 코드 2를 반환하고 기존 분석본과 스키마를 보존한다. 호환되는 스키마에서 `call_outbound`가 빠졌으면 그 인덱스만 추가한다. 그 밖의 일반 인덱스는 보존한다.
+
+### 격리 데이터베이스에서 재현한다
+
+PostgreSQL 17.11의 `initdb`, `pg_ctl`, `createdb`가 들어 있는 `PG_BIN`을 지정한다. 새 클러스터는 현재 OS 사용자만 접근할 수 있는 임시 소켓에서 시작한다. 시험은 `jt332_initializer`, `jt332_publisher`와 두 조직의 읽기 계정 `jt332_reader`, `jt332_relay_reader`를 만들고, 초기화·발행·조회 권한을 각각 확인한다. `JDK21_HOME`, `JJAMTONG_ANALYZER_DEPENDENCIES`, `APPROVED_WHEELHOUSE`는 이미 확보한 로컬 경로다. 시험은 승인 wheel로 새 가상 환경을 만들고, 합성 Java 프로젝트의 소스와 색인은 임시 디렉터리의 `experiments/`에서 관리한다. 설치·초기화·발행·재조회가 모두 성공해야 인수 시험을 통과한다.
+
+```sh
+(
+set -eu
+export JDK21_HOME JJAMTONG_ANALYZER_DEPENDENCIES
+replay=$(mktemp -d /tmp/jt332.XXXXXXXX)
+"$PG_BIN/initdb" -D "$replay/data" -A trust --no-locale --encoding=UTF8
+"$PG_BIN/pg_ctl" -D "$replay/data" -l "$replay/server.log" \
+  -o "-c listen_addresses='' -k $replay -p 5432" -w start
+trap '"$PG_BIN/pg_ctl" -D "$replay/data" -m fast -w stop' EXIT
+"$PG_BIN/createdb" -h "$replay" -p 5432 -U "$(id -un)" jt_first_store
+JJAMTONG_FIRST_STORE_ADMIN_DSN="host=$replay port=5432 dbname=jt_first_store user=$(id -un)" \
+JJAMTONG_FIRST_STORE_WHEELS="$APPROVED_WHEELHOUSE" \
+JJAMTONG_FIRST_STORE_PG=1 python3 -B -m unittest tests.test_first_static_store.FirstStaticStoreTest -v
+)
+```
+
+키·인덱스·권한 변경은 위 명령으로 새로 만든 합성 DB에만 적용한다. 위 설치 예시에 쓸 색인을 따로 만들려면 저장소 최상위에서 아래 명령을 실행한다. 생성기에는 JDK 21과 승인된 분석기 JAR가 필요하다. 생성한 색인은 제품 CLI를 실행할 때 절대 경로로 지정한다.
+
+```sh
+export JDK21_HOME JJAMTONG_ANALYZER_DEPENDENCIES
+synthetic=$(mktemp -d)/experiments/first_static_store
+python3 -B -m experiments.first_static_store.prepare_indexes --output "$synthetic"
+INDEX_JSON="$synthetic/indexes/counter-before.json"
+TENANT=counting
+MODULE=counter CLASS=demo.count.Counter METHOD=count JVM_DESCRIPTOR='(I)I'
+```
+
+저장소의 정적 조회 계약만 확인할 때는 `python3 -B -m unittest jjamtong.platform.evidence.test_contracts -v`를 실행한다.
+
+로컬 개발에서 [Compose 설정](compose.yaml)을 사용하는 기존 방법도 있다. Compose는 포트 29632를 루프백 주소에만 연결한다. 이미 발행한 색인의 실행 ID와 지문을 `ANALYSIS_RUN_ID`, `INDEX_SHA256`에 지정하면 수집한 실행 기록과 대조할 수 있다. 별도 읽기 계정으로 다음 명령을 실행한다.
+
+```sh
+JJAMTONG_EVIDENCE_DSN="$READ_DSN" "$EVIDENCE_VENV/bin/python" -B -m jjamtong.platform.evidence trace \
+  --tenant "$TENANT" --run-id "$ANALYSIS_RUN_ID" --index-sha256 "$INDEX_SHA256" \
+  --log "$OTLP_LOG" --trace-id "$TRACE_ID" --telemetry-config "$TELEMETRY_CONFIG_SHA256"
+```
 
 ## 저장과 조회 계약
 
@@ -40,17 +135,18 @@ Compose는 루프백 주소의 포트 29632에만 연결하며 CPU 1개·메모�
 | 같은 ID·같은 색인 해시 재시도 | `created: false`; 기존 데이터를 그대로 반환 |
 | 같은 ID·다른 색인 | `SnapshotConflict`; 덮어쓰지 않음 |
 | 동시 발행 중 실패 | 원본과 그래프가 함께 롤백되어 일부 결과를 공개하지 않음 |
-| 없는 이력 | `HISTORY_NOT_COLLECTED`; 최신 브랜치나 다른 빌드로 대체하지 않음 |
+| 없는 이력 또는 행 수준 보안으로 가려진 이력 | `UNRESOLVED`와 `HISTORY_NOT_COLLECTED`, 빈 결과 |
 | 요청 해시와 원본·그래프 해시 불일치 | `VersionMismatch`; 결과를 연결하지 않음 |
+| 시작 메서드가 색인 밖 모듈에 있음 | `UNSUPPORTED`와 `CROSS_MODULE_NOT_SUPPORTED` |
 | JavaParser / WALA 선택 | 각각의 메서드 목록·관계 종류·출처를 보존하고 두 관계를 합치지 않음 |
 | 분석기 목록에 없는 호출 끝점 | 노드를 새로 만들지 않고 `danglingCalls`에 집계; 원본 호출은 색인에 보존 |
 | 실제 trace | 기존 허용 항목 수집·빌드/설정 대조·미해결 overload 판정을 그대로 사용 |
 
-트랜잭션은 원본과 조회용 관계를 전부 저장하거나 전부 취소하는 DB 작업 단위다. 원본 색인의 저장소·커밋·빌드·모듈·artifact 해시, 분석기·스키마·설정 버전을 보존한다. 분석 실행 ID가 같더라도 다른 조직 라벨의 데이터는 다른 행이다. **조직 라벨별 SQL 조건은 인증·인가가 아니다.** DB에 직접 연결할 수 있는 사용자를 신뢰하는 로컬 도구이며, 행 수준 접근 통제·기업 인증을 구현하지 않는다.
+트랜잭션은 원본과 조회용 관계를 전부 저장하거나 전부 취소하는 DB 작업 단위다. 원본 색인의 저장소·커밋·빌드·모듈·JAR 지문과 분석기·스키마·설정 버전을 보존한다. 분석 실행 ID가 같더라도 다른 조직의 데이터는 다른 행이다. 조직별 접근 제어에는 관리자가 설정하는 아래의 읽기 역할과 행 수준 보안이 필요하다.
 
 ## 그래프 결과를 읽는다
 
-선택한 분석기의 정확한 메서드에서 시작해 **나가는 호출 후보**를 단계별로 조회한다. 같은 메서드는 한 번 방문하므로 순환 호출도 종료한다. 결과의 `calls`는 탐색한 호출 지점의 근거이며, 도달한 모든 노드 사이의 관계나 모든 경로를 열거한 결과는 아니다. 마지막 깊이의 메서드에서 나가는 호출은 포함하지 않는다. 그 호출이 아직 방문하지 않은 메서드로 이어지면 `DEPTH_LIMIT`을 남긴다.
+선택한 분석기의 정확한 메서드에서 시작해 **나가는 호출 후보**를 단계별로 조회한다. 같은 메서드는 한 번 방문하므로 순환 호출도 종료한다. 응답의 `calls`에는 탐색한 호출 지점의 근거가 담긴다. 깊이 상한에 처음 도달한 메서드에서 나가는 호출은 생략한다. 이미 방문한 메서드로 향하는 호출도 이 때문에 빠지면 `PARTIAL`과 `DEPTH_LIMIT`을 반환한다. 예시에서 `--depth 1`을 지정하면 `count`에서 `check`와 `settle`을 모두 찾지만 `check`에서 `settle`로 향하는 호출이 생략된다.
 
 기본 상한은 깊이 4·메서드 200개·호출 근거 500개다. 최대 지정값은 12·5,000·10,000이다. 상한에 걸리면 `PARTIAL`과 `DEPTH_LIMIT`·`NODE_LIMIT`·`EDGE_LIMIT` 중 알려진 이유를 반환한다. 탐색 중 5초 예산과 DB 문장 시간 초과는 `PARTIAL`·`TIME_BUDGET`으로 반환한다. 시작 메서드를 확인하기 전에 시간 초과가 나면 `UNRESOLVED`·`TIME_BUDGET`으로 반환한다. 연결·락 대기와 취소 지연을 포함한 종단 응답 시간 5초를 보장하지 않는다.
 
