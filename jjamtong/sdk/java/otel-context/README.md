@@ -87,6 +87,103 @@ python3 -B "$SDK/install_classpath.py" \
 
 통합 시험은 쓰기 가능한 임시 위치에 입력과 앱을 만든다. 로컬 `JDK21_HOME`, `JDK17_HOME`, `OTEL_API`, `OTEL_CONTEXT`, `OTEL_COMMON`을 지정한 뒤 저장소 루트에서 `python3 -B -m unittest discover -s tests -p test_otel_classpath_install.py`를 실행한다.
 
+## 배치 작업 한 곳의 결과 읽기
+
+배치 작업이 끝났는지, 얼마나 걸렸는지 앱 안에서 확인하려면 작업 호출 한 곳을 `observeOperation`으로 감싼다. 결과는 앱이 넘긴 `LocalScope` 인스턴스의 메모리에서 읽을 수 있다. 작업은 호출한 스레드에서 한 번 실행되며, 반환값이나 작업에서 던진 예외 객체는 그대로 호출자에게 돌아간다. [이슈 #340](https://github.com/DDINGJOO/JJAM-TONG/issues/340)
+
+### 작업을 감싸고 첫 결과 확인하기
+
+계약 JAR과 어댑터 JAR, OpenTelemetry API·Context·Common 1.66.0 JAR을 클래스 경로 `CP`에 넣는다. 위 절차로 설치했다면 앱 프로젝트 루트에서 `CP=$(cat jjamtong-otel/classpath.txt)`를 실행하면 된다. 아래 코드를 `FirstJob.java`로 저장한다.
+
+```java
+import io.jjamtong.otelcontext.OperationObservation.LocalScope;
+import io.jjamtong.otelcontext.OperationObservation.TelemetryConfiguration;
+import io.jjamtong.otelcontext.OtelContextAdapter;
+import io.jjamtong.otelcontext.OtelContextAdapter.Completion;
+import io.jjamtong.otelcontext.OtelContextAdapter.OperationInput;
+import java.util.Optional;
+import java.util.Set;
+
+public class FirstJob {
+    public static void main(String[] args) {
+        var scope = new LocalScope(Set.of("nightly-report"), 8);
+        var input = new OperationInput("nightly-report", Optional.empty(), Optional.empty(),
+                new TelemetryConfiguration(Optional.empty(), Optional.empty()),
+                Optional.empty(), Completion.SYNCHRONOUS);
+        OtelContextAdapter.observeOperation(input, Optional.of(scope), FirstJob::runBatch);
+        var result = scope.observations().get(0);
+        System.out.printf("%s %s %d ns analysis=%s%n", result.operationId(),
+                result.outcome(), result.elapsedNanos().orElseThrow(), result.analysisLink().status());
+    }
+
+    private static int runBatch() {
+        return 12;
+    }
+}
+```
+
+```sh
+"$JDK17_HOME/bin/javac" -cp "$CP" FirstJob.java
+"$JDK17_HOME/bin/java" -cp ".:$CP" FirstJob
+```
+
+JDK 17.0.19에서 예제를 실행해 아래 한 줄을 얻었다. `20834 ns`는 그 실행에서 잰 경과 시간이다. 빌드와 계측 설정을 넘기지 않아 분석본 연결은 `UNKNOWN`(미확인)으로 남았다. JDK 21.0.11에서도 `COMPLETED`와 `analysis=UNKNOWN`을 확인했다.
+
+```text
+nightly-report COMPLETED 20834 ns analysis=UNKNOWN
+```
+
+### 선택한 분석본과 실행 근거 대조하기
+
+분석본을 확인하려면 `OperationInput`에 선택한 분석본의 식별 정보(`AnalysisIdentity`)와 작업 클래스를 로드한 JAR의 `EvidenceLinker.startup` 결과를 넣는다. 계측 설정에는 선택한 설정과 앱이 실제로 적용한 설정의 SHA-256 지문을 각각 넘긴다. 빌드 확인에 성공하면 `APPROVED_MANIFEST`는 빌드 식별 정보의 출처, `ENTRY_CLASS_JAR`는 확인한 JAR 지문의 출처다. 설정 출처인 `SELECTED_CONFIGURATION`과 `APPLICATION_CONFIGURATION`은 앱이 넘긴 두 지문의 역할을 가리킨다. 설정 확인 상태는 두 지문을 대조한 결과다. [시작 시 JAR 확인 절차](../../../../docs/contracts/LOCAL-JAVA-STARTUP-BUILD.md)
+
+| 앱에서 읽는 값 | 의미 |
+| --- | --- |
+| `COMPLETED`, `FAILED` | 호출이 반환했거나 예외를 던졌다. `elapsedNanos`는 작업 호출 전후로 잰 나노초다. |
+| `PARTIAL` | 호출이 시작되었고 종료는 아직 확인되지 않았다. 종료를 확인하면 같은 항목을 갱신한다. 그전에는 경과 시간이 비어 있다. |
+| `UNSUPPORTED` | 비동기 완료는 이 범위에서 추적하지 않는다. `Future`, `CompletionStage`, `Flow.Publisher`는 그대로 반환한다. 그 밖의 비동기 형식은 앱이 `ASYNCHRONOUS`를 지정한다. |
+| 분석본 연결 `MATCH`, `MISMATCH`, `UNKNOWN` | 확인한 빌드와 계측 설정이 모두 일치하면 `MATCH`와 선택한 분석 색인의 지문을 읽을 수 있다. 차이가 확인되면 `MISMATCH`와 차이 항목이 남는다. 차이가 확인되지 않았고 필수 정보가 빠졌거나 읽을 수 없으면 `UNKNOWN`이다. |
+| 문맥 `PROPAGATION_ONLY` | 앱이 전달한 기록 기능 없는 OpenTelemetry 문맥에서 전파 식별자와 플래그를 읽었다. 작업 결과는 감싼 호출에서 별도로 확인한다. |
+
+필요하면 문맥에 `Optional.of(Span::current)`를 전달한다. OpenTelemetry의 문맥 저장소 초기화나 문맥 읽기에서 오류가 나면 문맥 상태에 `READ_FAILED`를 남기고 작업을 한 번 실행한다. 가상 머신 오류(`VirtualMachineError`)와 스레드 종료 신호(`ThreadDeath`)는 호출자에게 그대로 전파한다. 작업을 시작한 뒤 이런 오류가 발생하면 관측은 `PARTIAL`로 남는다.
+
+결과를 받으려면 작업 이름이 허용 목록에 있고 여유가 있는 `LocalScope`를 넘긴다. 범위를 넘기지 않았거나 새 관측이 거절되면 작업 호출만 이루어진다. 예제의 콘솔 출력은 앱의 `printf`에서 나온다. 어댑터가 관측을 전달하는 곳은 `LocalScope`의 메모리뿐이다. 관측 결과에 작업의 인수, 반환값, 예외 본문, 원본 경로는 담기지 않는다. 작업 ID에는 앱이 정한 짧은 고정 이름을 쓴다.
+
+### 실제 실행에서 완료·실패와 불일치 재현하기
+
+`JDK17_HOME`, `JDK21_HOME`에 로컬 JDK 경로를 지정하고 `OTEL_API`, `OTEL_CONTEXT`, `OTEL_COMMON`에 OpenTelemetry 1.66.0 JAR의 경로를 넣는다. 저장소 루트에서 아래 명령을 실행하면 임시 디렉터리에 단일 JAR 앱(`weekly-export`)과 작업 코드가 별도 JAR인 앱(`reorder-stock`)을 만든다. 두 JDK에서 같은 제품 JAR을 사용하며, 소비자 앱은 빌드 캐시 없이 컴파일하고 실행한다. [재현 시험](../../../../tests/test_sdk_local_operation.py)
+
+```sh
+JJAMTONG_REQUIRE_LOCAL_OPERATION=1 python3 -B -m unittest -v tests.test_sdk_local_operation
+```
+
+아래는 JDK 17.0.19에서 `weekly-export`를 실행해 얻은 출력이다. 시나리오마다 한 번 반환하는 작업과 한 번 예외를 던지는 작업을 호출했다. 경과 시간은 실행마다 달라진다.
+
+```text
+JDK 17 weekly-export matched
+  COMPLETED 2626708 ns
+  FAILED 3791 ns
+  build=MATCH identity=APPROVED_MANIFEST digest=ENTRY_CLASS_JAR
+  config=MATCH selected=SELECTED_CONFIGURATION runtime=APPLICATION_CONFIGURATION
+  analysis=MATCH context=PROPAGATION_ONLY
+JDK 17 weekly-export wrong-build
+  COMPLETED 2596666 ns
+  FAILED 4209 ns
+  build=MATCH identity=APPROVED_MANIFEST digest=ENTRY_CLASS_JAR
+  config=MATCH selected=SELECTED_CONFIGURATION runtime=APPLICATION_CONFIGURATION
+  analysis=MISMATCH context=PROPAGATION_ONLY
+JDK 17 weekly-export wrong-config
+  COMPLETED 2592625 ns
+  FAILED 4083 ns
+  build=MATCH identity=APPROVED_MANIFEST digest=ENTRY_CLASS_JAR
+  config=MISMATCH selected=SELECTED_CONFIGURATION runtime=APPLICATION_CONFIGURATION
+  analysis=MISMATCH context=NOT_SUPPLIED
+```
+
+`wrong-build`에서는 버전명이 같은 교체 JAR의 지문을 시작 시 확인했으므로 `build=MATCH`가 나왔다. 선택한 분석본은 원래 JAR에 해당해 `analysis=MISMATCH`였다. `wrong-config`에서는 같은 JAR에서 앱이 전파 문맥을 끄는 설정을 적용해 `config=MISMATCH`와 `context=NOT_SUPPLIED`가 함께 나왔다. 두 실행 모두 앱에서 `COMPLETED`와 `FAILED`를 읽을 수 있었다.
+
+`context-init-return`과 `context-init-throw`는 각각 새 JVM에서 `Span::current`를 처음 호출할 때 문맥 저장소 초기화가 실패하는 경우를 시험한다. 두 경우 모두 `context=READ_FAILED`를 읽고 각각 `COMPLETED`와 `FAILED`를 확인한다.
+
 ## Not implemented
 
-This module does not implement a Reactor bridge, Kafka propagation, recorded parent/link retrieval, automatic method instrumentation, OTLP ingestion, storage, or a UI. It provides context semantics only and must never be treated as proof of observed application execution.
+This module does not implement a Reactor bridge, Kafka propagation, recorded parent/link retrieval, automatic method instrumentation, OTLP ingestion, persistent storage, or a UI.
