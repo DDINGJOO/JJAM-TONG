@@ -11,7 +11,7 @@ class _SafeParser(argparse.ArgumentParser):
         self.exit(2, 'catalog input rejected\n')
 
 def _args(argv=None):
-    parser = _SafeParser()
+    parser = _SafeParser(epilog='Use register --help to publish an approved local source export.')
     parser.add_argument('snapshot')
     parser.add_argument('--snapshot-id', required=True)
     parser.add_argument('--sha256', required=True)
@@ -46,9 +46,31 @@ def _text(result):
         else:
             (link, repository) = (item, item['repository'])
             lines.append(f"repository {repository['repositoryId']} {repository['displayName']} link={link['serviceRepositoryLinkId']} role={link['role']} path={link['pathScope']} trust={link['trust']} linkState={link['status']['state']} repositoryState={repository['status']['state']}")
+            provenance = link['provenance']
+            version = provenance['version']
+            if 'modulePath' in version and 'revision' in version:
+                lines.append(f"module={version['modulePath']} revision={version['revision']} declaration={provenance['origin']}")
     return '\n'.join(lines) + '\n'
 
+def _register(argv):
+    from .catalog_registration import register
+
+    parser = _SafeParser(description='Publish one locally approved source registration.', allow_abbrev=False)
+    parser.add_argument('--directory', required=True, help='trusted private directory for all files')
+    parser.add_argument('--approval', required=True, help='approval filename in that directory')
+    parser.add_argument('--source-export', required=True, help='source export filename in that directory')
+    parser.add_argument('--export-sha256', required=True, help='independently supplied whole-export digest')
+    parser.add_argument('--tenant-id', required=True)
+    parser.add_argument('--snapshot-id', required=True)
+    parser.add_argument('--output', required=True, help='unused snapshot filename in that directory')
+    result = register(**vars(parser.parse_args(argv)))
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 0 if result['status'] == 'REGISTERED' else 2
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ['register']:
+        return _register(argv[1:])
     try:
         args = _args(argv)
         snapshot = CatalogSnapshot(_read(args.snapshot), args.snapshot_id, args.sha256, args.tenant_id)
