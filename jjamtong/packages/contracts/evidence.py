@@ -103,3 +103,18 @@ def require_exact_bridge(bridge: V1Bridge, build_identity: dict, index_sha256: s
     if bridge.index_sha256 != index_sha256 or bridge.config_sha256 != config_sha256:
         raise ValueError("exact analysis or configuration hash mismatch")
     return bridge
+
+
+@dataclass(frozen=True, order=True)
+class NodeIdentity:
+    """A node identifier is local to a cluster and a single incarnation."""
+    cluster: str
+    native_id: str
+    incarnation: str
+
+    def __post_init__(self):
+        for field in ("cluster", "native_id", "incarnation"):
+            validate_reference_text(getattr(self, field), field)
+
+    def to_dict(self):
+        return dict(cluster=self.cluster, nativeId=self.native_id, incarnation=self.incarnation)
