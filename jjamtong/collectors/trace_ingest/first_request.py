@@ -10,6 +10,7 @@ import re
 import secrets
 import stat
 import subprocess
+import sys
 import tempfile
 import threading
 import zipfile
@@ -90,6 +91,21 @@ def approved(args):
         raise Stop("UNKNOWN", "approval")
     if record.get("format") != "java-http-pair-v1":
         raise Stop("UNSUPPORTED", "capture-format")
+    library = None
+    if "native" in record or args.native_library is not None:
+        native = record.pop("native", None)
+        if (not isinstance(native, dict) or set(native) != {"sha256", "symbol"}
+                or not all(isinstance(v, str) for v in native.values())
+                or not re.fullmatch(r"[0-9a-f]{64}", native["sha256"])
+                or not re.fullmatch(r"Java_[A-Za-z0-9_]{1,251}", native["symbol"])
+                or not args.native_library):
+            raise Stop("UNKNOWN", "native-approval")
+        suffix = {"darwin": ".dylib", "linux": ".so"}.get(sys.platform)
+        if not suffix:
+            raise Stop("UNSUPPORTED", "native-platform")
+        library = read(local(args.native_library, suffix), 32 * 1024 * 1024)
+        if hashlib.sha256(library).hexdigest() != native["sha256"]:
+            raise Stop("MISMATCH", "native-build")
     linked = "registration" in record or args.snapshot is not None
     selection = record.pop("registration", None)
     fields = {"format", "buildId", "buildFingerprint", "handler", "route"}
@@ -119,7 +135,9 @@ def approved(args):
                 raise Stop("UNSUPPORTED", "load-source")
     except (zipfile.BadZipFile, RuntimeError, zlib.error, EOFError):
         raise Stop("UNSUPPORTED", "jar") from None
-    return record, jar
+    if library is not None:
+        record["native"] = native
+    return record, jar, library
 
 
 def frame(pipe, tag, length):
@@ -128,6 +146,8 @@ def frame(pipe, tag, length):
         raise Stop("PARTIAL", "incomplete-channel")
     if data.strip() == b"LISTENER_UNAVAILABLE":
         raise Stop("PARTIAL", "loopback-unavailable")
+    if data.strip() == b"NATIVE_REQUIRED":
+        raise Stop("UNKNOWN", "native-approval")
     if data.strip() == b"UNSUPPORTED":
         raise Stop("UNSUPPORTED", "load-source")
     parts = data.decode("ascii").rstrip("\r\n").split("\t")
@@ -138,6 +158,9 @@ def frame(pipe, tag, length):
 
 def observe(proc, record, session, request_ids):
     pipe = proc.stdout
+    native = record.get("native")
+    if native and frame(pipe, "LOADED", 2) != [native["sha256"]]:
+        raise Stop("MISMATCH", "native-load")
     sid, digest, handler, port = frame(pipe, "READY", 5)
     if (sid, digest, handler) != (session, record["buildFingerprint"], record["handler"]):
         raise Stop("MISMATCH", "loaded-handler")
@@ -158,6 +181,14 @@ def observe(proc, record, session, request_ids):
                 status = response.status
         finally:
             client.close()
+        if native:
+            if frame(pipe, "JNI", 2) != [request]:
+                raise Stop("MISMATCH", "native-parent")
+            rust_session, rust_id, symbol, nanos = frame(pipe, "RUST", 5)
+            if (rust_session, rust_id, symbol) != (session, request, native["symbol"]):
+                raise Stop("MISMATCH", "native-binding")
+            if not re.fullmatch(r"[0-9]{1,12}", nanos):
+                raise Stop("UNKNOWN", "native-timing")
         sid, digest, observed, code, duration, offset, child = frame(pipe, "SPAN", 8)
         expected = dict(sessionId=session, buildFingerprint=record["buildFingerprint"], requestId=request)
         binding = compare_session_binding(approved=expected, observed=dict(
@@ -170,6 +201,10 @@ def observe(proc, record, session, request_ids):
             raise Stop("MISMATCH", "child-timing")
         spans.append(dict(**expected, httpStatus=status, durationNs=int(duration),
                           childOffsetNs=int(offset), childDurationNs=int(child)))
+        if native:
+            if int(nanos) > int(child):
+                raise Stop("MISMATCH", "native-timing")
+            spans[-1]["native"] = dict(native, durationNs=int(nanos), origin="dladdr")
     if pipe.read(1):
         raise Stop("MISMATCH", "extra-record")
     if proc.wait(timeout=2):
@@ -178,7 +213,7 @@ def observe(proc, record, session, request_ids):
 
 
 def launch(args):
-    record, jar = approved(args)
+    record, jar, library = approved(args)
     home = os.environ.get("JAVA_HOME")
     if not home or not Path(home).is_absolute():
         raise Stop("RESTRICTED", "java-home")
@@ -191,6 +226,10 @@ def launch(args):
     env.update(JJAM_SESSION=session, JJAM_ROUTE=record["route"])
     with tempfile.TemporaryDirectory(dir=".") as temp:
         (Path(temp) / "run.jar").write_bytes(jar)
+        if library is not None:
+            staged = Path(temp) / "probe.native"
+            staged.write_bytes(library)
+            env["JJAM_NATIVE"] = record["native"]["sha256"]
         with subprocess.Popen([java, "-Xmx128m", "-jar", "run.jar"], cwd=temp, env=env,
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL) as proc:
@@ -203,6 +242,8 @@ def launch(args):
                 if proc.poll() is None:
                     proc.kill()
                 watchdog.join()
+        if library is not None and read(staged, len(library)) != library:
+            raise Stop("MISMATCH", "native-changed")
     return {**record, **spans[args.select - 1], "status": "MATCHED", "selected": args.select,
             "source": "child-stdout", "approvalSha256": args.sha256}
 
@@ -222,6 +263,7 @@ def main(argv):
     parser = Parser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--report", required=True, help="Dedicated report filename in the private working directory")
     parser.add_argument("--jar")
+    parser.add_argument("--native-library")
     parser.add_argument("--snapshot")
     parser.add_argument("--approval")
     parser.add_argument("--sha256")

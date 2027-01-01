@@ -21,6 +21,11 @@ public final class RequestCapture {
         void handle(Child child) throws Exception;
     }
 
+    @FunctionalInterface
+    public interface NativeCall {
+        void invoke(long high, long low);
+    }
+
     public static final class Child {
         private final Thread owner = Thread.currentThread();
         private long start;
@@ -28,7 +33,25 @@ public final class RequestCapture {
         private int calls;
         private boolean completed;
 
-        private Child() {}
+        private final String request;
+        private final PrintStream channel;
+
+        private Child(String request, PrintStream channel) {
+            this.request = request;
+            this.channel = channel;
+        }
+
+        public void runNative(NativeCall operation) {
+            if (System.getenv("JJAM_NATIVE") == null) {
+                channel.println("NATIVE_REQUIRED");
+                throw new IllegalStateException();
+            }
+            run(() -> {
+                channel.println("JNI\t" + request);
+                operation.invoke(Long.parseUnsignedLong(request.substring(0, 16), 16),
+                        Long.parseUnsignedLong(request.substring(16), 16));
+            });
+        }
 
         public void run(Runnable operation) {
             if (Thread.currentThread() != owner || ++calls != 1) {
@@ -72,7 +95,18 @@ public final class RequestCapture {
         String digest;
         try {
             digest = fingerprint(handler);
-        } catch (Exception unsupported) {
+            String approved = System.getenv("JJAM_NATIVE");
+            if (approved != null) {
+                Path library = Path.of("probe.native").toRealPath();
+                String actual = HexFormat.of().formatHex(
+                        MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(library)));
+                if (!approved.equals(actual)) {
+                    throw new IllegalArgumentException();
+                }
+                System.load(library.toString());
+                channel.println("LOADED\t" + actual);
+            }
+        } catch (Exception | UnsatisfiedLinkError unsupported) {
             channel.println("UNSUPPORTED");
             return;
         }
@@ -95,7 +129,7 @@ public final class RequestCapture {
                     request.sendResponseHeaders(404, -1);
                     return;
                 }
-                Child child = new Child();
+                Child child = new Child(id, channel);
                 long start = System.nanoTime();
                 int status = 204;
                 try {

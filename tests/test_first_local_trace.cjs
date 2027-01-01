@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 
-async function check(chrome, good, missing) {
+async function check(chrome, good, missing, symbol, digest) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'request-chrome-'));
   const cdp = new DevTools({chrome, profile, spki: ''});
   try {
@@ -43,7 +43,12 @@ async function check(chrome, good, missing) {
           assert.match(text, /JVM 세션/);
           assert.match(text, /child-stdout/);
           assert.match(text, /하위 작업/);
+          if (symbol) {
+            assert.ok(text.includes(symbol) && text.includes(digest));
+            assert.match(text, /하위 작업에서 호출한 Rust 함수/);
+          }
         } else {
+          if (symbol) assert.ok(!text.includes(symbol) && !text.includes(digest));
           assert.match(text, /UNKNOWN/);
           assert.match(text, /approval-missing/);
           assert.doesNotMatch(text, /MATCHED|JVM 세션|child-stdout/);
