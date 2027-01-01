@@ -21,6 +21,11 @@ from jjamtong.tools.service_analysis.catalog import CatalogSnapshot, ServiceRepo
 from jjamtong.tools.service_analysis.session_binding import compare_session_binding
 
 
+# Match the Rust SDK limits so the handler can write before HTTP headers are read.
+MAX_NATIVE_SPANS = 8
+FUNCTION_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*")
+
+
 class Stop(Exception):
     def __init__(self, status, reason):
         self.result = {"status": status, "reason": reason}
@@ -94,12 +99,20 @@ def approved(args):
     library = None
     if "native" in record or args.native_library is not None:
         native = record.pop("native", None)
-        if (not isinstance(native, dict) or set(native) != {"sha256", "symbol"}
-                or not all(isinstance(v, str) for v in native.values())
+        if (not isinstance(native, dict) or set(native) not in (
+                {"sha256", "symbol"}, {"sha256", "symbol", "functions"})
+                or not isinstance(native["sha256"], str) or not isinstance(native["symbol"], str)
                 or not re.fullmatch(r"[0-9a-f]{64}", native["sha256"])
                 or not re.fullmatch(r"Java_[A-Za-z0-9_]{1,251}", native["symbol"])
                 or not args.native_library):
             raise Stop("UNKNOWN", "native-approval")
+        if "functions" in native:
+            functions = native["functions"]
+            if (not isinstance(functions, list) or not 1 <= len(functions) <= MAX_NATIVE_SPANS
+                    or not all(isinstance(name, str) and len(name) <= 64 and FUNCTION_NAME.fullmatch(name)
+                               for name in functions)
+                    or len(set(functions)) != len(functions)):
+                raise Stop("UNKNOWN", "native-functions-approval")
         suffix = {"darwin": ".dylib", "linux": ".so"}.get(sys.platform)
         if not suffix:
             raise Stop("UNSUPPORTED", "native-platform")
@@ -146,14 +159,56 @@ def frame(pipe, tag, length):
         raise Stop("PARTIAL", "incomplete-channel")
     if data.strip() == b"LISTENER_UNAVAILABLE":
         raise Stop("PARTIAL", "loopback-unavailable")
+    if data.strip() == b"FUNCTIONS_PARTIAL":
+        raise Stop("PARTIAL", "native-functions-incomplete")
     if data.strip() == b"NATIVE_REQUIRED":
         raise Stop("UNKNOWN", "native-approval")
     if data.strip() == b"UNSUPPORTED":
         raise Stop("UNSUPPORTED", "load-source")
-    parts = data.decode("ascii").rstrip("\r\n").split("\t")
+    try:
+        parts = data.decode("ascii").rstrip("\r\n").split("\t")
+    except UnicodeDecodeError:
+        raise Stop("UNKNOWN", "channel-fields") from None
     if len(parts) != length or parts[0] != tag or not all(field.strip() for field in parts):
         raise Stop("UNKNOWN", "channel-fields")
     return parts[1:]
+
+
+def native_functions(pipe, session, request, allowed, duration):
+    sid, rid, count, payload = frame(pipe, "FUNCTIONS", 5)
+    if (sid, rid) != (session, request):
+        raise Stop("MISMATCH", "native-functions-binding")
+    if not re.fullmatch(r"[0-9]{1,2}", count):
+        raise Stop("UNKNOWN", "native-functions-count")
+    rows = payload.split(";")
+    if not 1 <= int(count) <= MAX_NATIVE_SPANS or len(rows) != int(count):
+        raise Stop("PARTIAL", "native-functions-count")
+
+    spans = []
+    # Stack entries hold a span ID and its inclusive timing bounds within Rust.
+    stack = [(0, 0, duration)]
+    for index, row in enumerate(rows, 1):
+        match = re.fullmatch(r"([0-9]),([0-9]),([0-9]{1,12}),([0-9]{1,12}),([^,]+)", row)
+        if not match:
+            raise Stop("UNKNOWN", "native-functions-fields")
+        span_id, parent, offset, elapsed = map(int, match.groups()[:4])
+        name = match[5]
+        if span_id != index:
+            raise Stop("MISMATCH", "native-functions-order")
+        if name not in allowed:
+            raise Stop("MISMATCH", "native-functions-name")
+        earliest = 0
+        while len(stack) > 1 and stack[-1][0] != parent:
+            _, _, earliest = stack.pop()
+        active, start, end = stack[-1]
+        if parent != active:
+            raise Stop("MISMATCH", "native-functions-parent")
+        if offset < max(start, earliest) or offset + elapsed > end:
+            raise Stop("MISMATCH", "native-functions-timing")
+        spans.append(dict(spanId=span_id, parentSpanId=parent, function=name,
+                          offsetNs=offset, durationNs=elapsed))
+        stack.append((span_id, offset, offset + elapsed))
+    return spans
 
 
 def observe(proc, record, session, request_ids):
@@ -189,6 +244,9 @@ def observe(proc, record, session, request_ids):
                 raise Stop("MISMATCH", "native-binding")
             if not re.fullmatch(r"[0-9]{1,12}", nanos):
                 raise Stop("UNKNOWN", "native-timing")
+            rust = dict(sha256=native["sha256"], symbol=symbol, durationNs=int(nanos), origin="dladdr")
+            if "functions" in native:
+                rust["spans"] = native_functions(pipe, session, request, native["functions"], rust["durationNs"])
         sid, digest, observed, code, duration, offset, child = frame(pipe, "SPAN", 8)
         expected = dict(sessionId=session, buildFingerprint=record["buildFingerprint"], requestId=request)
         binding = compare_session_binding(approved=expected, observed=dict(
@@ -202,9 +260,9 @@ def observe(proc, record, session, request_ids):
         spans.append(dict(**expected, httpStatus=status, durationNs=int(duration),
                           childOffsetNs=int(offset), childDurationNs=int(child)))
         if native:
-            if int(nanos) > int(child):
+            if rust["durationNs"] > int(child):
                 raise Stop("MISMATCH", "native-timing")
-            spans[-1]["native"] = dict(native, durationNs=int(nanos), origin="dladdr")
+            spans[-1]["native"] = rust
     if pipe.read(1):
         raise Stop("MISMATCH", "extra-record")
     if proc.wait(timeout=2):
@@ -230,6 +288,8 @@ def launch(args):
             staged = Path(temp) / "probe.native"
             staged.write_bytes(library)
             env["JJAM_NATIVE"] = record["native"]["sha256"]
+            if "functions" in record["native"]:
+                env["JJAM_NATIVE_FUNCTIONS"] = ",".join(record["native"]["functions"])
         with subprocess.Popen([java, "-Xmx128m", "-jar", "run.jar"], cwd=temp, env=env,
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL) as proc:
@@ -283,11 +343,14 @@ def main(argv):
                 if current.read(len(MARKER)) != MARKER.encode():
                     raise Stop("RESTRICTED", "unmanaged-report")
         publish(path, dict(status="PARTIAL", reason="unfinished"))
+        selected = None
         try:
             args = parser.parse_args(argv)
             if args.select not in ("1", "2"):
                 raise Stop("UNKNOWN", "selection")
             args.select = int(args.select)
+            if args.native_library:
+                selected = args.select
             result = launch(args)
         except Stop as failure:
             result = failure.result
@@ -297,6 +360,8 @@ def main(argv):
             result = dict(status="RESTRICTED", reason="access")
         except (OSError, http.client.HTTPException, subprocess.SubprocessError, KeyboardInterrupt):
             result = dict(status="PARTIAL", reason="interrupted")
+        if selected is not None and result["status"] != "MATCHED":
+            result["selected"] = selected
         publish(path, result)
     except Stop as failure:
         result = failure.result
