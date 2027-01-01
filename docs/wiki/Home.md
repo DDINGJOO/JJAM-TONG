@@ -11,6 +11,7 @@
 ## 분야별 문서
 
 - [Java 요청에서 실행된 Rust 함수 확인](Java-Rust-Trace.md)
+- [Java에서 Rust로 보낸 HTTP 요청과 두 빌드 확인](Distributed-Trace.md)
 
 | 분야 | 이 페이지에서 찾을 것 |
 | --- | --- |
