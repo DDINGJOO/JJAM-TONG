@@ -1,4 +1,4 @@
-"""Read startup-pinned, trace-selected integrity reports without raw capture access."""
+"""Read trace-selected integrity reports without raw capture access."""
 from __future__ import annotations
 
 import hashlib
@@ -9,7 +9,7 @@ import re
 import stat
 from pathlib import Path
 
-from jjamtong.tools.trace_integrity.compare import _descriptor, _scope_matches
+from jjamtong.tools.trace_integrity.compare import _descriptor, _scope_matches, _valid_text
 
 MAX_REGISTRY_BYTES = 64 * 1024
 MAX_REPORT_BYTES = 256 * 1024
@@ -20,9 +20,11 @@ MAX_JSON_NODES = 4096
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
 _TRACE = re.compile(r"[0-9a-f]{32}\Z")
+_REPORT_VERSION = re.compile(r"trace-integrity-v[1-9][0-9]*\Z")
 _RESULTS = frozenset(("MATCHED_INPUTS", "MISMATCH", "PARTIAL_INPUTS", "UNAVAILABLE_INPUTS", "INVALID_COMPARISON"))
-_REASONS = frozenset(("INVALID_BUDGET", "INVALID_DESCRIPTOR", "INVALID_DESCRIPTOR_FIELDS",
-    "INVALID_SNAPSHOT", "INVALID_WINDOW", "INVALID_DESCRIPTOR_VALUE", "INVALID_WINDOW_INTERVAL",
+_DESCRIPTOR_FAILURES = frozenset(("INVALID_DESCRIPTOR", "INVALID_DESCRIPTOR_FIELDS", "INVALID_SNAPSHOT",
+    "INVALID_WINDOW", "INVALID_DESCRIPTOR_VALUE", "INVALID_WINDOW_INTERVAL"))
+_REASONS = _DESCRIPTOR_FAILURES | frozenset(("INVALID_BUDGET",
     "PROVENANCE_SCOPE_MISMATCH", "GENERATION_NOT_DISTINCT", "SYMLINK_INPUT", "NONREGULAR_INPUT",
     "UNAVAILABLE_INPUT", "TIMEOUT", "FILE_BYTE_LIMIT", "LINE_BYTE_LIMIT", "PARTIAL_FINAL_LINE",
     "SPAN_LIMIT", "INVALID_RESOURCE_SPANS_JSON", "INVALID_RESOURCE_SPANS_SHAPE", "INVALID_SCOPE_SPANS",
@@ -33,6 +35,7 @@ _POLICY = {"mode": "READ_ONLY_COMPARISON", "automaticAdoption": False, "original
 _LIMITATIONS = ["This comparison covers only the exact selected trace in the supplied inputs.",
                 "Upstream capture completeness and source authentication are not independently verified.",
                 "This read-only comparison does not repair database evidence or establish historical retention."]
+_HISTORY_FIELDS = {"limit", "cursor", "report_id"}
 
 
 class _UnsupportedReport(ValueError):
@@ -98,14 +101,39 @@ def _read_pinned(path, limit):
 
 
 def _scope(value):
-    parsed, error = _descriptor(value)
+    try:
+        parsed, error = _descriptor(value)
+    except OverflowError as error:
+        raise ValueError("invalid descriptor") from error
     if error:
         raise ValueError("invalid descriptor")
     return parsed
 
 
+def _scope_key(scope):
+    if not isinstance(scope, dict) or set(scope) != {"tenant", "sourceId", "snapshot"}:
+        raise ValueError("Invalid trace history scope")
+    if not _valid_text(scope["tenant"]) or not _valid_text(scope["sourceId"]):
+        raise ValueError("Invalid trace history source")
+    snapshot = scope["snapshot"]
+    if (not isinstance(snapshot, dict) or set(snapshot) != {"runId", "indexSha256"}
+            or not _valid_text(snapshot["runId"]) or not isinstance(snapshot["indexSha256"], str)
+            or not _SHA256.fullmatch(snapshot["indexSha256"])):
+        raise ValueError("Invalid trace history snapshot")
+    return scope["tenant"], scope["sourceId"], snapshot["runId"], snapshot["indexSha256"]
+
+
 def _nonnegative(value):
     return type(value) is int and value >= 0
+
+
+def _positive_timeout(value):
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value) and value > 0
+    except OverflowError:
+        return False
 
 
 def _input(value):
@@ -122,30 +150,44 @@ def _input(value):
     return {key: value[key] for key in expected}
 
 
-def _report(raw, expected_sha):
+def _report(raw, expected_sha, *, diagnostic_scope=None):
     if hashlib.sha256(raw).hexdigest() != expected_sha:
         raise ValueError("report digest differs")
     value = _json(raw)
-    if not isinstance(value, dict) or not isinstance(value.get("version"), str):
+    if (not isinstance(value, dict) or not isinstance(value.get("version"), str)
+            or not _REPORT_VERSION.fullmatch(value["version"])):
         raise ValueError("invalid report version")
     if value["version"] != "trace-integrity-v2":
-        if value["version"] == "trace-integrity-v1":
-            raise _UnsupportedReport("unsupported report")
-        raise ValueError("unsupported report")
-    expected = {"version", "selection", "selectedSpanCounts", "limits", "result", "reasons", "provenance", "inputs", "differences"}
-    if not isinstance(value, dict) or set(value) != expected:
+        raise _UnsupportedReport("unsupported report")
+    expected = {"version", "selection", "limits", "result", "reasons", "provenance", "inputs", "differences"}
+    if set(value) not in (expected, expected | {"selectedSpanCounts"}):
         raise ValueError("invalid report")
     selection = value["selection"]
     if not isinstance(selection, dict) or set(selection) != {"kind", "traceId"} or selection.get("kind") != "TRACE_ID" or not isinstance(selection.get("traceId"), str) or not _TRACE.fullmatch(selection["traceId"]) or selection["traceId"] == "0" * 32:
         raise ValueError("invalid selection")
-    counts = value["selectedSpanCounts"]
-    if not isinstance(counts, dict) or set(counts) != {"original", "candidate"} or not all(_nonnegative(counts.get(key)) for key in counts):
-        raise ValueError("invalid selected counts")
     limits = value["limits"]
     if (not isinstance(limits, dict) or set(limits) != {"maxBytes", "maxLineBytes", "maxSpans", "timeoutSeconds", "sampleLimit"}
             or not all(type(limits[key]) is int and limits[key] > 0 for key in ("maxBytes", "maxLineBytes", "maxSpans", "sampleLimit"))
-            or not isinstance(limits["timeoutSeconds"], (int, float)) or isinstance(limits["timeoutSeconds"], bool) or not math.isfinite(limits["timeoutSeconds"]) or limits["timeoutSeconds"] <= 0):
+            or not _positive_timeout(limits["timeoutSeconds"])):
         raise ValueError("invalid limits")
+    result, reasons = value["result"], value["reasons"]
+    if (not isinstance(result, str) or result not in _RESULTS or not isinstance(reasons, list)
+            or not all(isinstance(item, str) for item in reasons) or len(set(reasons)) != len(reasons)
+            or any(item not in _REASONS for item in reasons)):
+        raise ValueError("invalid result")
+    if "selectedSpanCounts" not in value:
+        # The comparator stops before reading either input when it cannot validate
+        # a descriptor. The operator's binding controls who can see this reason.
+        if (diagnostic_scope is None or result != "INVALID_COMPARISON" or not reasons
+                or not _DESCRIPTOR_FAILURES.issuperset(reasons)
+                or any(value[key] != {} for key in ("provenance", "inputs", "differences"))):
+            raise ValueError("invalid comparison diagnostic")
+        _scope_key(diagnostic_scope)
+        return {"comparisonVersion": value["version"], "result": result, "selection": selection,
+                "reasons": reasons, "provenanceStatus": "UNVERIFIED", "scopeBinding": "OPERATOR_DECLARED"}
+    counts = value["selectedSpanCounts"]
+    if not isinstance(counts, dict) or set(counts) != {"original", "candidate"} or not all(_nonnegative(counts.get(key)) for key in counts):
+        raise ValueError("invalid selected counts")
     provenance = value["provenance"]
     if not isinstance(provenance, dict) or set(provenance) != {"original", "candidate"}:
         raise ValueError("invalid provenance")
@@ -181,12 +223,6 @@ def _report(raw, expected_sha):
             or difference_counts["changed"] > shared_original
             or difference_counts["duplicateCountChanged"] > shared_original):
         raise ValueError("inconsistent selected differences")
-    result = value["result"]
-    reasons = value["reasons"]
-    if (not isinstance(result, str) or result not in _RESULTS or not isinstance(reasons, list)
-            or not all(isinstance(item, str) for item in reasons) or len(set(reasons)) != len(reasons)
-            or any(item not in _REASONS for item in reasons)):
-        raise ValueError("invalid result")
     zero = all(differences["counts"][key] == 0 for key in count_keys)
     complete = all(item["contentComplete"] and item["observedBytes"] > 0 and not item["reasons"] and not item["conflictingDuplicates"] for item in safe_inputs.values())
     if result == "MATCHED_INPUTS" and (not complete or not zero or not all(counts.values()) or reasons):
@@ -204,11 +240,44 @@ def _report(raw, expected_sha):
             "counts": differences["counts"], "selectedSpanCounts": counts, "reasons": reasons}
 
 
+def _matches_report(report, trace_id, scope, *, diagnostic_scope=None):
+    if report["selection"]["traceId"] != trace_id:
+        return False
+    if "provenanceStatus" in report:
+        return diagnostic_scope is not None and diagnostic_scope == scope
+    return all(all(provenance[key] == scope[key] for key in scope)
+               for provenance in report["provenance"].values())
+
+
+def _comparison_page(matches, cursor=None, *, unsupported=False):
+    reports, diagnostics = [], []
+    for match in matches:
+        (diagnostics if "provenanceStatus" in match else reports).append(match)
+    status = "AVAILABLE" if reports else "UNAVAILABLE" if diagnostics else "NOT_FOUND"
+    page = {"status": status, "reports": reports, "nextCursor": cursor}
+    if diagnostics:
+        page["comparisonDiagnostics"] = diagnostics
+    if unsupported:
+        page["reasonCodes"] = ["UNSUPPORTED_REPORT_VERSION"]
+        if status == "NOT_FOUND":
+            page["status"] = "UNSUPPORTED"
+    return page
+
+
+def _history_limit(limit):
+    if type(limit) is not int or not 1 <= limit <= MAX_REPORTS:
+        raise ValueError("Invalid trace history page limit")
+    return limit
+
+
 class TraceIntegrityWorkspace:
     """A safe projection over immutable report bytes and verified runtime scope."""
-    def __init__(self, workspace, config_path=None):
+    def __init__(self, workspace, config_path=None, *, history=None):
+        if config_path is not None and history is not None:
+            raise ValueError("Choose one trace integrity report source")
         self.workspace = workspace
-        self._status, self._reports = self._load(config_path)
+        self._history = None if history is None else dict(history)
+        self._status, self._reports, self._has_unsupported_reports = self._load(config_path)
 
     def __getattr__(self, name):
         return getattr(self.workspace, name)
@@ -216,7 +285,7 @@ class TraceIntegrityWorkspace:
     @staticmethod
     def _load(config_path):
         if config_path is None:
-            return "NOT_CONFIGURED", ()
+            return "NOT_CONFIGURED", (), False
         try:
             path = Path(config_path)
             raw = _read_pinned(path, MAX_REGISTRY_BYTES)
@@ -225,7 +294,11 @@ class TraceIntegrityWorkspace:
                 raise ValueError("invalid registry")
             entries, total, ids, unsupported = [], 0, set(), False
             for item in config["reports"]:
-                if not isinstance(item, dict) or set(item) != {"id", "path", "sha256"} or not isinstance(item.get("id"), str) or not _ID.fullmatch(item["id"]) or item["id"] in ids or not isinstance(item.get("path"), str) or not item["path"] or not isinstance(item.get("sha256"), str) or not _SHA256.fullmatch(item["sha256"]):
+                fields = {"id", "path", "sha256"}
+                if (not isinstance(item, dict) or set(item) not in (fields, fields | {"diagnosticScope"})
+                        or not isinstance(item["id"], str) or not _ID.fullmatch(item["id"]) or item["id"] in ids
+                        or not isinstance(item["path"], str) or not item["path"]
+                        or not isinstance(item["sha256"], str) or not _SHA256.fullmatch(item["sha256"])):
                     raise ValueError("invalid registry")
                 ids.add(item["id"])
                 report_path = Path(item["path"])
@@ -233,22 +306,47 @@ class TraceIntegrityWorkspace:
                 report_raw = _read_pinned(report_path, MAX_REPORT_BYTES)
                 total += len(report_raw)
                 if total > MAX_TOTAL_REPORT_BYTES: raise ValueError("report budget exceeded")
+                diagnostic_scope = item.get("diagnosticScope")
+                if "diagnosticScope" in item:
+                    _scope_key(diagnostic_scope)
                 try:
-                    parsed = _report(report_raw, item["sha256"])
+                    parsed = _report(report_raw, item["sha256"], diagnostic_scope=diagnostic_scope)
                 except _UnsupportedReport:
                     unsupported = True
                     continue
-                entries.append({"id": item["id"], "sha256": item["sha256"], "report": parsed})
-            return ("AVAILABLE" if entries else "UNSUPPORTED" if unsupported else "UNAVAILABLE"), tuple(entries)
+                if "diagnosticScope" in item and "provenanceStatus" not in parsed:
+                    raise ValueError("invalid diagnostic binding")
+                entries.append({"id": item["id"], "sha256": item["sha256"], "report": parsed,
+                                "diagnosticScope": diagnostic_scope})
+            return "AVAILABLE", tuple(entries), unsupported
         except (TypeError, ValueError):
-            return "UNAVAILABLE", ()
+            return "UNAVAILABLE", (), False
 
     def trace_integrity(self, params):
         if not isinstance(params, dict): raise ValueError("Invalid query")
         allowed = {"endpoint_id", "method_id", "trace_id", "version", "match", "workspace_generation"}
+        if self._history is not None:
+            allowed |= _HISTORY_FIELDS
         if set(params) - allowed or not isinstance(params.get("trace_id"), str) or not _TRACE.fullmatch(params["trace_id"]) or params["trace_id"] == "0" * 32:
             raise ValueError("Unsupported query field")
-        runtime = self.workspace.runtime_trace_bounded(dict(params), max_spans=1)
+        options = {}
+        if "report_id" in params:
+            report_id = params["report_id"]
+            if not isinstance(report_id, str) or not _ID.fullmatch(report_id) or {"limit", "cursor"} & params.keys():
+                raise ValueError("Invalid trace history detail query")
+            options["report_id"] = report_id
+        if "limit" in params:
+            limit = params["limit"]
+            if isinstance(limit, str) and re.fullmatch(r"[1-9][0-9]?", limit):
+                limit = int(limit)
+            options["limit"] = _history_limit(limit)
+        if "cursor" in params:
+            cursor = params["cursor"]
+            if not isinstance(cursor, str) or not cursor or len(cursor) > 256:
+                raise ValueError("Invalid trace history cursor")
+            options["cursor"] = cursor
+        runtime_params = {key: value for key, value in params.items() if key not in _HISTORY_FIELDS}
+        runtime = self.workspace.runtime_trace_bounded(runtime_params, max_spans=1)
         trace_id = params["trace_id"]
         base = {"schema": "jjamtong.trace-integrity-query.v1", "status": "UNRESOLVED", "selectedTraceId": trace_id,
                 "reports": [], "policy": dict(_POLICY), "limitations": list(_LIMITATIONS)}
@@ -259,17 +357,29 @@ class TraceIntegrityWorkspace:
                 or set(ref) != {"runId", "indexSha256"} or "trace" not in runtime):
             return base
         base["scope"] = {"tenant": scope["tenant"], "sourceId": scope["sourceId"], "snapshot": dict(ref)}
+        if self._history is not None:
+            history = self._history.get((scope["tenant"], scope["sourceId"]))
+            if history is None:
+                base["status"] = "NOT_CONFIGURED"
+            else:
+                result = history.query(trace_id, base["scope"], **options)
+                base.update(status=result["status"], reports=result["reports"], nextCursor=result["nextCursor"])
+                for field in ("comparisonDiagnostics", "reasonCodes"):
+                    if field in result:
+                        base[field] = result[field]
+            return base
         if self._status != "AVAILABLE":
             base["status"] = self._status
             return base
         matches = []
-        wanted = {"tenant": scope["tenant"], "sourceId": scope["sourceId"], "snapshot": dict(ref)}
         for item in self._reports:
             report = item["report"]
-            if report["selection"]["traceId"] != trace_id: continue
-            original, candidate = report["provenance"]["original"], report["provenance"]["candidate"]
-            if all(original[key] == wanted[key] and candidate[key] == wanted[key] for key in wanted):
+            if _matches_report(report, trace_id, base["scope"], diagnostic_scope=item["diagnosticScope"]):
                 matches.append({"id": item["id"], "sha256": item["sha256"], **report})
-        base["reports"] = matches
-        base["status"] = "AVAILABLE" if matches else "NOT_FOUND"
+        # A file with an unknown version has no verified Trace binding. Report
+        # the registry limitation alongside scoped results or in an unsupported-only registry.
+        unsupported = self._has_unsupported_reports and (bool(matches) or not self._reports)
+        page = _comparison_page(matches, unsupported=unsupported)
+        del page["nextCursor"]
+        base.update(page)
         return base

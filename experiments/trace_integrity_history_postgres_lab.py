@@ -5,6 +5,9 @@ This is a disposable local experiment, not a product storage decision or an
 operational history service.  ``--with-postgres`` starts only a labelled,
 randomly named local ``postgres:17.11`` container with ``--pull=never`` and
 removes only that verified container and its verified named volume afterwards.
+``--with-unix-socket`` runs the same checks in a throwaway schema on a freshly
+initialized private PostgreSQL 17.11 cluster selected by PGHOST. Use the
+synthetic runner login and the postgres database. It starts no Docker objects.
 The aggregate JSON contains neither report bytes, paths, credentials, nor a
 connection string.
 
@@ -14,9 +17,12 @@ https://www.postgresql.org/docs/current/transaction-iso.html
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
+import os
 import secrets
+import stat
 import subprocess
 import sys
 import tempfile
@@ -25,6 +31,7 @@ from pathlib import Path
 
 try:
     import psycopg
+    from psycopg import sql
 except ImportError as error:  # pragma: no cover - depends on local lab venv
     raise SystemExit("run with .local/storage-lab/venv/bin/python (psycopg is required)") from error
 
@@ -251,6 +258,41 @@ class _LocalPostgres:
             raise RuntimeError("isolated PostgreSQL cleanup failed: " + "; ".join(failures))
 
 
+class _UnixSocketPostgres:
+    """Owns one scratch schema in an explicitly supplied synthetic cluster."""
+
+    def __init__(self):
+        host = Path(os.environ.get("PGHOST", ""))
+        if (not host.is_absolute() or "," in str(host) or not host.is_dir()
+                or stat.S_IMODE(host.stat().st_mode) & 0o077 or os.environ.get("PGHOSTADDR")
+                or os.environ.get("PGSERVICE") or os.environ.get("PGUSER") != "runner"
+                or os.environ.get("PGDATABASE") != "postgres"):
+            raise ValueError("Use a private PGHOST Unix socket with PGUSER=runner and PGDATABASE=postgres")
+        if psycopg.__version__ != "3.2.12":
+            raise ValueError("Unix socket replay requires Psycopg 3.2.12")
+        self.options = {"host": str(host), "hostaddr": "", "user": "runner", "dbname": "postgres",
+                        "autocommit": True, "connect_timeout": 3}
+        self.namespace = "trace_history_lab_" + secrets.token_hex(12)
+        self.created = False
+
+    def start(self):
+        with psycopg.connect(**self.options, options="-c search_path=pg_catalog") as conn:
+            environment = conn.execute("SELECT current_setting('server_version_num'), inet_server_addr() IS NULL,"
+                                       " current_user, current_database()").fetchone()
+            if environment != ("170011", True, "runner", "postgres"):
+                raise ValueError("Unix socket replay requires isolated PostgreSQL 17.11")
+            conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(self.namespace)))
+            self.created = True
+
+    def connect(self):
+        return psycopg.connect(**self.options, options=f"-c search_path={self.namespace},pg_catalog")
+
+    def cleanup(self):
+        if self.created:
+            with psycopg.connect(**self.options, options="-c search_path=pg_catalog") as conn:
+                conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(self.namespace)))
+
+
 def _validate_inputs(common_count, large_counts, page_size):
     if not 2 <= common_count <= MAX_REPORTS:
         raise ValueError("common_count must be 2..32 for the two-page snapshot case")
@@ -261,13 +303,15 @@ def _validate_inputs(common_count, large_counts, page_size):
         raise ValueError("large counts must be 1..8 distinct values in 33..512")
 
 
-def run_experiment(common_count=32, large_counts=(128, 512), page_size=DEFAULT_PAGE_SIZE, measure=False):
+def run_experiment(common_count=32, large_counts=(128, 512), page_size=DEFAULT_PAGE_SIZE, measure=False,
+                   *, unix_socket=False):
     """Run a real local PostgreSQL comparison and return aggregate evidence only."""
     _validate_inputs(common_count, large_counts, page_size)
-    local = _LocalPostgres()
+    local = _UnixSocketPostgres() if unix_socket else _LocalPostgres()
     try:
         local.start()
-        with tempfile.TemporaryDirectory(prefix="jjamtong-trace-history-postgres-") as temporary:
+        with (tempfile.TemporaryDirectory(prefix="jjamtong-trace-history-postgres-") as temporary,
+              ExitStack() as connections):
             root = Path(temporary)
             common_entries = _entries(common_count, "common")
             common_ids = [entry[0] for entry in common_entries]
@@ -277,8 +321,10 @@ def run_experiment(common_count=32, large_counts=(128, 512), page_size=DEFAULT_P
             existing_common = {"status": existing_result["status"],
                                "ids": [item["id"] for item in existing_result["reports"]]}
             sqlite = _IndexedReports(root / "history.sqlite", common_registry)
+            connections.callback(sqlite.close)
             postgres_started = time.perf_counter_ns() if measure else None
             postgres = _PostgresReports(local.connect, common_entries)
+            connections.callback(postgres.close)
             postgres_build_ns = time.perf_counter_ns() - postgres_started if measure else None
             try:
                 sqlite_common = _page_all(sqlite, common_ids, page_size)
@@ -290,6 +336,7 @@ def run_experiment(common_count=32, large_counts=(128, 512), page_size=DEFAULT_P
                 postgres.close()
                 postgres_fresh = _PostgresReports.__new__(_PostgresReports)
                 postgres_fresh._connect, postgres_fresh.status, postgres_fresh.connection = local.connect, "AVAILABLE", local.connect()
+                connections.callback(postgres_fresh.close)
                 postgres_fresh.table = postgres.table
                 fresh_detail = postgres_fresh.detail(common_ids[0], TRACE_ID, SCOPE)
 
@@ -393,7 +440,8 @@ def run_experiment(common_count=32, large_counts=(128, 512), page_size=DEFAULT_P
     return {"schema": "jjamtong.trace-integrity-history-postgres-lab.v1", "mode": "EXPERIMENT_ONLY",
             "storage": "isolated-disposable-local-postgres", "automaticAdoption": False,
             "publicOutput": "aggregate-only-no-report-bytes-paths-or-credentials",
-            "postgres": {"image": POSTGRES_IMAGE, "schemaChoice": "metadata columns plus digest-pinned BYTEA reread; composite scope/list index", "isolationReference": POSTGRES_ISOLATION_DOC},
+            "postgres": {**({"transport": "unix-socket", "version": "17.11"} if unix_socket else {"image": POSTGRES_IMAGE}),
+                         "schemaChoice": "metadata columns plus digest-pinned BYTEA reread; composite scope/list index", "isolationReference": POSTGRES_ISOLATION_DOC},
             "workloads": {"common": common_count, "large": list(large_counts), "pageSize": page_size},
             "common": {"existing": existing_common, "sqlite": sqlite_common, "postgres": postgres_common},
             "large": {count: {"registryBytes": value["registryBytes"], "existing": value["existing"], "sqlite": {"count": len(value["sqlite"]["ids"]), "pages": value["sqlite"]["pages"]}, "postgres": {"count": len(value["postgres"]["ids"]), "pages": value["postgres"]["pages"]}} for count, value in large.items()},
@@ -403,18 +451,21 @@ def run_experiment(common_count=32, large_counts=(128, 512), page_size=DEFAULT_P
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--with-postgres", action="store_true", help="run the disposable local Docker experiment")
+    location = parser.add_mutually_exclusive_group(required=True)
+    location.add_argument("--with-postgres", action="store_true", help="run the disposable local Docker experiment")
+    location.add_argument("--with-unix-socket", action="store_true", help="use a private synthetic cluster over PGHOST")
     parser.add_argument("--common-count", type=int, default=32)
     parser.add_argument("--large-counts", default="128,512")
     parser.add_argument("--page-size", type=int, default=DEFAULT_PAGE_SIZE)
     parser.add_argument("--measure", action="store_true")
     args = parser.parse_args(argv)
-    if not args.with_postgres:
-        parser.error("--with-postgres is required; Docker is never started implicitly")
     try:
         large_counts = tuple(int(value) for value in args.large_counts.split(",") if value)
-        print(json.dumps(run_experiment(args.common_count, large_counts, args.page_size, args.measure), sort_keys=True))
-    except (ValueError, subprocess.CalledProcessError, RuntimeError, psycopg.Error) as error:
+        print(json.dumps(run_experiment(args.common_count, large_counts, args.page_size, args.measure,
+                                        unix_socket=args.with_unix_socket), sort_keys=True))
+    except psycopg.Error:
+        parser.error("PostgreSQL connection, query or cleanup failed during isolated comparison")
+    except (ValueError, subprocess.CalledProcessError, RuntimeError) as error:
         parser.error(str(error))
 
 
