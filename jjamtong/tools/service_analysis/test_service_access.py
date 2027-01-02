@@ -48,6 +48,8 @@ class ServiceAccessTest(unittest.TestCase):
         self.assertIsNone(self.access.query_for("operator", "unexpected_route"))
         self.assertIsNone(self.access.query_for("source", "trace_integrity"))
         self.assertIsNone(self.access.query_for("reader", "collection_status"))
+        self.assertIsNone(self.access.query_for("source", "summary"))
+        self.path.write_text(json.dumps(self.data))
         self.assertIsNotNone(self.access.query_for("source", "summary"))
         with self.assertRaises(ValueError):
             WorkspaceServer(self.access, 0, query_for=self.access.query_for)

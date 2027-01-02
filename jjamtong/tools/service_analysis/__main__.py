@@ -10,6 +10,15 @@ from .collection_status import CollectionStatusWorkspace
 from .trace_integrity import TraceIntegrityWorkspace
 from .presentation_workspace import APIPresentationWorkspace
 
+SERVICE_ASSETS = {k: v for k, v in ASSETS.items()
+                  if k in ("/demo", "/demo-entry.js", "/prototype.js", "/prototype.css", "/app.css")}
+SERVICE_ASSETS.update({"/": ("service.html", "text/html; charset=utf-8"),
+                       "/service-analysis": ("service.html", "text/html; charset=utf-8"),
+                       **TRACE_GRAPH_ASSETS,
+                       "/service.js": ("service.js", "text/javascript; charset=utf-8"),
+                       "/service-presentation.js": ("service-presentation.js", "text/javascript; charset=utf-8"),
+                       "/federation-view.js": ("federation-view.js", "text/javascript; charset=utf-8"),
+                       "/service.css": ("service.css", "text/css; charset=utf-8")})
 SERVICE_ROUTES = {"/api/service/" + name: name.replace("-", "_") for name in (
     "summary", "comparison", "endpoints", "methods", "classes", "applications", "method", "graph",
     "runtime", "runtime-trace", "runtime-context", "evidence-inputs", "pipeline-status", "collection-status", "trace-integrity")}
@@ -43,20 +52,11 @@ def main():
     parser.add_argument("--accounts", type=Path, help="local user registry outside the repository")
     parser.add_argument("--tls-cert", type=Path)
     parser.add_argument("--tls-key", type=Path)
-    parser.add_argument("--service-access", type=Path, help="fixed per-user service read grants")
+    parser.add_argument("--service-access", type=Path, help="per-user read grants, rechecked on each query")
     args = parser.parse_args()
     auth = (args.accounts, args.tls_cert, args.tls_key, args.service_access)
     if any(auth) and not (all(auth) and args.snapshot and args.runtime_config):
         parser.error("Scoped HTTPS requires --snapshot, --runtime-config, --accounts, --tls-cert, --tls-key and --service-access")
-    assets = {k: v for k, v in ASSETS.items()
-              if k in ("/demo", "/demo-entry.js", "/prototype.js", "/prototype.css", "/app.css")}
-    assets.update({"/": ("service.html", "text/html; charset=utf-8"),
-                   "/service-analysis": ("service.html", "text/html; charset=utf-8"),
-                   **TRACE_GRAPH_ASSETS,
-                   "/service.js": ("service.js", "text/javascript; charset=utf-8"),
-                   "/service-presentation.js": ("service-presentation.js", "text/javascript; charset=utf-8"),
-                   "/federation-view.js": ("federation-view.js", "text/javascript; charset=utf-8"),
-                   "/service.css": ("service.css", "text/css; charset=utf-8")})
     if args.workspace_pointer and (args.baseline or args.runtime_config):
         parser.error("workspace-pointer owns baseline and runtime configuration")
     runtime_store = None
@@ -76,7 +76,7 @@ def main():
     routes = SERVICE_ROUTES if args.workspace_pointer else {k:v for k,v in SERVICE_ROUTES.items() if v != "pipeline_status"}
     if not args.federation_config:
         routes = {key: value for key, value in routes.items() if not value.startswith("federated_")}
-    accounts = tls = query_for = None
+    accounts = tls = scoped_query = None
     if args.service_access:
         import ssl
         from jjamtong.tools.evidence_web.accounts import Accounts
@@ -85,9 +85,9 @@ def main():
         accounts = Accounts(args.accounts, workspace.tenant)
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(args.tls_cert, args.tls_key)
-        query_for = workspace.query_for
-    with WorkspaceServer(workspace, args.port, assets=assets, routes=routes,
-                         accounts=accounts, tls_context=tls, query_for=query_for,
+        scoped_query = workspace.authorize
+    with WorkspaceServer(workspace, args.port, assets=SERVICE_ASSETS, routes=routes,
+                         accounts=accounts, tls_context=tls, scoped_query=scoped_query,
                          inline_styles=("/", "/service-analysis"), query_contract=QUERY_CONTRACT) as server:
         print("Source analysis: %s://127.0.0.1:%s/service-analysis" % (server.scheme, server.server_port), flush=True)
         try:

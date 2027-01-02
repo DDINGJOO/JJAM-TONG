@@ -25,6 +25,16 @@
     edges.slice(0, 30).forEach(edge => relations.append(node('li', labels.get(edge.source) + ' → ' + labels.get(edge.target))));
     target.append(relations, node('p', '선언 ' + visible.length + '/' + methods.length + '개 · 직접 후보 ' + Math.min(edges.length, 30) + '개 표시 · 조회 상태 ' + (graph.status || 'UNKNOWN'), 'helper'));
   }
+  function reattachGraph(target, memberKey, detail, restoreFocus) {
+    const fold = [...target.querySelectorAll('.federated-member')].find(item => item.dataset.memberKey === memberKey);
+    const list = fold?.querySelector('.federated-methods');
+    if (!list || list.querySelector('.federated-code')) return;
+    const button = [...list.querySelectorAll('button')].find(item => item.dataset.methodId === detail.dataset.methodId);
+    if (!button) return;
+    list.append(detail);
+    fold.open = true;
+    if (restoreFocus) button.focus();
+  }
   function render(target, federation, navigate) {
     const previous = new Map();
     target.querySelectorAll('.federated-member').forEach(fold => previous.set(fold.dataset.memberKey, {
@@ -67,18 +77,28 @@
       (member.sourceMethods || []).forEach(method => {
         const button = node('button', (method.className || '').split('.').pop() + '.' + (method.name || method.methodId), 'btn');
         button.type = 'button';
+        button.dataset.methodId = method.methodId;
         button.addEventListener('click', async () => {
           const detail = node('div', '정확한 버전의 코드 후보를 조회하는 중…', 'federated-code');
           detail.dataset.methodId = method.methodId;
+          // Every activation revalidates access. A newer activation removes its predecessor's detail.
           list.querySelector('.federated-code')?.remove();
           list.append(detail);
-          button.disabled = true;
+          const activation = {
+            button,
+            current: () => detail.parentNode !== null,
+            show(result, restoreFocus) {
+              if (!detail.isConnected && result.graph)
+                reattachGraph(target, fold.dataset.memberKey, detail, restoreFocus);
+              if (detail.isConnected) graphView(detail, result);
+            }
+          };
           try {
-            const result = await navigate(member.id, method.methodId);
-            if (detail.isConnected) graphView(detail, result);
+            await navigate(member.id, method.methodId, activation);
           } catch (error) {
-            if (detail.isConnected) detail.replaceChildren(node('p', error.message || '코드 조회 실패', 'list-state error'));
-          } finally { button.disabled = false; }
+            if (detail.isConnected && error.name !== 'AbortError')
+              detail.replaceChildren(node('p', error.message || '코드 조회 실패', 'list-state error'));
+          }
         });
         list.append(button);
       });

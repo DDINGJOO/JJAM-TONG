@@ -48,8 +48,11 @@ ROUTES = {"/api/context": "context", "/api/snapshots": "snapshots", "/api/snapsh
           "/api/methods": "methods", "/api/graph": "graph", "/api/method-traces": "method_traces",
           "/api/traces": "traces", "/api/trace": "trace"}
 QUERY_CONTRACT_HEADER = "X-JJAM-TONG-Query-Contract"
+ACCESS_SCOPE_HEADER = "X-JJAM-TONG-Access-Scope"
+ACCESS_REVISION_HEADER = "X-JJAM-TONG-Access-Revision"
 QUERY_CONTRACT_ERROR = "QUERY_CONTRACT_MISMATCH"
 QUERY_CONTRACT_MESSAGE = "화면과 조회 서버의 계약 버전이 호환되지 않습니다. 같은 버전의 화면과 서버를 사용하세요."
+ACCESS_DENIED_MESSAGE = "근거를 조회할 권한이 없어요. 조회 계정의 권한을 확인해 주세요."
 
 
 MAX_CONCURRENT_REQUESTS = 16
@@ -70,15 +73,17 @@ class WorkspaceServer(ThreadingHTTPServer):
     request_queue_size = 2 * MAX_CONCURRENT_REQUESTS
 
     def __init__(self, workspace, port=28740, *, assets=None, routes=None, inline_styles=(), query_contract=None,
-                 max_concurrent_requests=MAX_CONCURRENT_REQUESTS, accounts=None, tls_context=None, history_hook=None, query_for=None):
+                 max_concurrent_requests=MAX_CONCURRENT_REQUESTS, accounts=None, tls_context=None,
+                 history_hook=None, query_for=None, scoped_query=None):
         if (accounts is None) != (tls_context is None):
             raise ValueError("Local user authentication and TLS must be enabled together")
         if accounts is not None and (accounts.tenant != workspace.tenant
                                      or not isinstance(tls_context, ssl.SSLContext)):
             raise ValueError("Expected the workspace tenant and a server TLS context")
-        if query_for is not None and (accounts is None or history_hook is not None):
+        if ((query_for is not None and scoped_query is not None)
+                or ((query_for is not None or scoped_query is not None) and (accounts is None or history_hook is not None))):
             raise ValueError("Scoped queries require authenticated route dispatch")
-        self.query_for = query_for
+        self.query_for, self.scoped_query = query_for, scoped_query
         self.accounts, self.tls_context = accounts, tls_context
         self.scheme = "https" if tls_context is not None else "http"
         if type(max_concurrent_requests) is not int or not 1 <= max_concurrent_requests <= MAX_CONCURRENT_REQUESTS:
@@ -154,11 +159,31 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def _send(self, code, body, content_type="application/json; charset=utf-8", demo=False, inline_style=False):
+        scope = None
+        scoped_request = getattr(self, "_scoped_request", None)
+        if scoped_request is not None:
+            username, operation, initial_grant = scoped_request
+            # Recheck after the work and JSON encoding, including budget errors.
+            scope, revision, grant, _ = self.server.scoped_query(username, operation)
+            if scope == "unconfirmed":
+                code, error = 403, ("ACCESS_SCOPE_UNCONFIRMED", "현재 조회 권한을 확인할 수 없어요.")
+            elif grant is None:
+                code, error = 403, ("ACCESS_DENIED", ACCESS_DENIED_MESSAGE)
+            elif grant != initial_grant:
+                code, error = 409, ("ACCESS_SCOPE_CHANGED", "조회 권한이 바뀌었어요. 현재 범위에서 다시 조회해 주세요.")
+            else:
+                error = None
+            if error is not None:
+                kind, message = error
+                body = json.dumps({"error": kind, "message": message}, ensure_ascii=False).encode()
         self.send_response(code)
         if code == 401 and self.server.accounts is not None:
             self.send_header("WWW-Authenticate", 'Basic realm="JJAM-TONG", charset="UTF-8"')
         if self.server.query_contract:
             self.send_header(QUERY_CONTRACT_HEADER, self.server.query_contract)
+        if scope is not None:
+            self.send_header(ACCESS_SCOPE_HEADER, scope)
+            self.send_header(ACCESS_REVISION_HEADER, str(revision))
         mode = _evidence_mode(self.server.workspace)
         if mode:
             self.send_header("X-JJAM-TONG-Evidence-Mode", mode)
@@ -191,6 +216,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json(code, {"error": kind, "message": message})
 
     def do_GET(self):
+        self._scoped_request = None
         authority = self.headers.get("Host", "").lower()
         origin = self.server.scheme + "://" + authority
         if (authority not in self.server.authorities or len(self.headers.get_all("Host", [])) != 1
@@ -235,10 +261,15 @@ class Handler(BaseHTTPRequestHandler):
             if url.path not in self.server.routes:
                 return self._error(404, "NOT_FOUND", "조회 경로를 찾을 수 없어요.")
             operation = self.server.routes[url.path]
-            query = (self.server.query_for(username, operation) if self.server.query_for is not None
-                     else getattr(self.server.workspace, operation))
+            scoped_query = getattr(self.server, "scoped_query", None)
+            if scoped_query is not None:
+                _, _, grant, query = scoped_query(username, operation)
+                self._scoped_request = (username, operation, grant)
+            else:
+                query = (self.server.query_for(username, operation) if self.server.query_for is not None
+                         else getattr(self.server.workspace, operation))
             if query is None:
-                return self._error(403, "ACCESS_DENIED", "근거를 조회할 권한이 없어요. 조회 계정의 권한을 확인해 주세요.")
+                return self._error(403, "ACCESS_DENIED", ACCESS_DENIED_MESSAGE)
             result = query(params)
             if url.path == "/api/context" and username:
                 result = dict(result, authenticatedUser=username)
@@ -250,7 +281,7 @@ class Handler(BaseHTTPRequestHandler):
         except TIMEOUT_ERRORS:
             self._error(504, "TIME_BUDGET", "DB 조회 시간 상한에 도달했어요. 범위를 줄이거나 다시 조회해주세요.")
         except ACCESS_ERRORS:
-            self._error(403, "ACCESS_DENIED", "근거를 조회할 권한이 없어요. 조회 계정의 권한을 확인해 주세요.")
+            self._error(403, "ACCESS_DENIED", ACCESS_DENIED_MESSAGE)
         except REPLICA_ERRORS:
             self._error(503, "REPLICA_NOT_READY", "복제본의 출처나 갱신 상태를 확인하지 못했어요. 잠시 후 다시 조회해 주세요.")
         except DATABASE_ERRORS:
