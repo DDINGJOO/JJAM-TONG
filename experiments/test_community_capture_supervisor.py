@@ -94,6 +94,10 @@ if args == ["context", "inspect", "--format", "{{json .Endpoints.docker.Host}}"]
     print(json.dumps(host))
     sys.exit(0)
 
+if args == ["info", "--format", "{{json .ID}}"]:
+    print(json.dumps("synthetic-supervisor-engine"))
+    sys.exit(0)
+
 if args[:2] == ["compose", "-f"]:
     if "config" in args and os.environ.get("JJAMTONG_TEST_COMPOSE"):
         executable = os.environ["JJAMTONG_TEST_COMPOSE"]
@@ -488,7 +492,8 @@ class CommunityCaptureSupervisorTests(unittest.TestCase):
         self.env["DOCKER_HOST"] = host
         (self.fixture / "reject-compose-ps").touch()
         process = self.supervise("--max-restarts", "0")
-        state = self.wait_for(self.capture_state, lambda state: state["modules"][self.module]["lastStatus"] == "FAILED")
+        state = self.wait_for(self.capture_state, lambda state: (
+            state["modules"].get(self.module, {}).get("lastStatus") == "FAILED"))
         self.assertEqual("DOCKER_CONTAINER_LOOKUP_FAILED", state["modules"][self.module]["lastReason"])
         result = self.collection_status()
         self.assertEqual("FAILED", result["status"])
@@ -652,8 +657,8 @@ class CommunityCaptureSupervisorTests(unittest.TestCase):
         raw = {path: path.read_bytes() for path in self.output.glob("*.jsonl")}
         self.assertTrue(raw)
         (self.fixture / "reject-logs").touch()
-        failed_capture = self.wait_for(
-            self.capture_state, lambda state: state["modules"][self.module]["lastStatus"] == "FAILED")
+        failed_capture = self.wait_for(self.capture_state, lambda state: (
+            state["modules"].get(self.module, {}).get("lastStatus") == "FAILED"))
         self.assertEqual("DOCKER_LOG_FAILED", failed_capture["modules"][self.module]["lastReason"])
         (self.fixture / "reject-init").touch()
         os.kill(owner["childPid"], signal.SIGTERM)

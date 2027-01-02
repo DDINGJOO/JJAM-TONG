@@ -2,6 +2,7 @@
 
 관련 이슈: [수집 복구 #183](https://github.com/DDINGJOO/JJAM-TONG/issues/183),
 [미처리 구간 분할 #184](https://github.com/DDINGJOO/JJAM-TONG/issues/184),
+[로컬 보관과 수집기 감독 #185](https://github.com/DDINGJOO/JJAM-TONG/issues/185),
 [과거 Trace 무결성 #189](https://github.com/DDINGJOO/JJAM-TONG/issues/189),
 [로컬 MSA 통합 #178](https://github.com/DDINGJOO/JJAM-TONG/issues/178).
 
@@ -38,10 +39,134 @@ DB의 확인된 오프셋이 파일 끝과 일치하는지 먼저 검사했다. 
 | 예전 미처리 파일 | 최대 800 spans·10 MiB의 완전 레코드 앞부분만 저장하고, 저장한 바이트까지 커서를 확정한다. 남은 범위는 다음 반복에서 처리하며 원시 파일은 보존한다. 한 레코드의 상한 초과는 커서를 넘기지 않는 실패다. |
 | 재시도 | 모듈별 실패를 기록하며 다음 반복에서도 다른 모듈을 처리한다. 반복 간 대기는 최대 60초다. |
 
-수집기의 재시작과 호스트 재부팅 뒤의 자동 기동은 다른 요구사항이다. 이번 검증은 소유한
-수집 프로세스를 종료하고 다시 실행한 경우이며, 운영체제 서비스나 외부 감독 프로세스는
-구성하지 않았다. 분할 재생의 구현·판별 근거는 #184로 추적한다.
-장기 보관·아카이브와 중단 감지·외부 재기동은 [#185](https://github.com/DDINGJOO/JJAM-TONG/issues/185)에 남긴다.
+#183에서는 소유한 수집 프로세스를 종료한 뒤 직접 실행했다. 분할 재생은 #184에서, 별도의
+로컬 감독 프로세스와 보관 정책은 #185에서 검증한다.
+
+## 로컬 감독과 재생 검증
+
+[#185](https://github.com/DDINGJOO/JJAM-TONG/issues/185)의 독립 검토에서는 재시작 전에 보류한 줄만
+메모리에 고정해 적재하는 경로를 확인했다. 재생 중 새로 덧붙인 13번 줄을 같은 길이의 99번 줄로
+바꾸자, 이전 수집기는 바뀐 줄을 적재하고 Docker와 저장소의 읽기 위치를 모두 옮겼다. 보류한 12번
+줄을 적재할 바이트로 준비한 직후 원시 파일을 바꿨을 때는 Docker 읽기 위치와 체크포인트가 남았지만
+저장소의 읽기 위치는 12번 줄 끝까지 옮겨 갔다.
+
+이제 재생 요청 전에 기존 보류분을 읽어 두고, 응답이 오면 전체 응답의 해시와 보류 줄의 순서를
+대조한다. 재생 중 새로 덧붙이는 줄도 같은 검증에 포함한다. 창 하나에서 보류할 원시 파일 분량은
+32 MiB와 마지막 줄바꿈 1바이트까지다. 적재 직전에 원시 파일의 식별자, 크기, 변경 시각과 실제
+바이트를 다시 확인한다. `TraceIngest`에는 원래 파일의 경로와 읽기 위치를 유지하면서 검증한
+바이트를 전달한다. 경로만 받는 저장소도 같은 사전 검사를 거친 뒤 기존 방식으로 파일을 읽으므로,
+수집 중 다른 프로그램이 원시 파일에 쓰지 않도록 소유자가 관리해야 한다. 보류한 줄이 있는 동안
+컨테이너가 바뀌면 원래 컨테이너에서 같은 시간 구간을 확인해야 재개할 수 있다.
+
+적재 전에 재생을 거부하면 로컬 `capture-state.json`의 `lastReason`에서 원인을 확인한다.
+
+| 실패 코드 | 판단 근거 |
+| --- | --- |
+| `CAPTURE_REPLAY_UNVERIFIED` | 보류 파일의 식별자·바이트·크기나 재생 체크포인트를 검증할 수 없다. |
+| `CAPTURE_REPLAY_INPUT_MISSING` | Docker 응답에서 보류 줄이 빠졌거나 순서가 일치하지 않는다. |
+| `CAPTURE_REPLAY_INPUT_CHANGED` | 보류 줄은 순서대로 찾았으나 Docker 응답 전체의 해시가 달라졌다. |
+| `CAPTURE_SEGMENT_CHANGED` | 세그먼트의 파일 식별자나 바이트가 저장 전에 기록한 근거와 다르다. |
+| `CAPTURE_SEGMENT_PROOF_MISSING` | 이미 적재한 범위를 뒷받침할 저장 전 근거가 없거나 새 바이트의 출처를 확인할 수 없다. |
+| `CAPTURE_SEGMENT_PROOF_LIMIT` | 파일이 무결성 대조 상한인 8 GiB를 넘었다. |
+
+이미 적재한 배치의 저장소 읽기 위치는 유지하고 Docker 읽기 위치는 재생 창을 모두 확인할 때까지
+보류한다. 적재 중 뒤늦게 파일이 바뀌어도 재생 체크포인트와 과거 `PARTIAL` 상태는 남으며, 이미
+적재한 검증 바이트는 저장소에 남는다. Docker 읽기 위치와 저장소 읽기 위치는 각각 확정된다.
+
+저장소 읽기 위치가 파일 끝에 있으면 해당 파일의 어느 바이트 위치까지 처리했는지 알 수 있다.
+그 뒤 같은 파일에서 길이가 같은 줄로 바꾸면 읽기 위치와 파일 크기는 그대로다. 실제로 마지막
+배치가 확정된 직후 수집기를 종료하고 기존 파일의 마지막 줄과 활성 파일의 앞부분을 각각 바꾸자,
+독립 검토에서 변경된 파일이 확인 상태로 바뀌는 결함을 발견했다.
+
+수집기는 저장소에 배치를 넘기기 전에 파일 식별자, 바이트 수, 파일 전체의 SHA-256 해시를
+`capture-state.json`에 저장한다. 새 줄을 붙인 뒤에는 앞부분을 기존 해시와 대조한 후 늘어난
+범위의 해시를 기록한다. 확인이 필요한 파일은 최대 8 GiB까지 1 MiB씩 읽는다. 재시작 때는
+확정한 읽기 위치, 저장 전 해시, 열려 있는 Docker 재생 구간의 원래 응답을 함께 확인한다.
+모두 일치하면 이미 적재한 배치를 다시 쓰지 않고 보류 표시를 지운다. 저장 전 해시가 없는
+이전 체크포인트와 바뀐 파일은 확인을 거부하고 읽기 위치를 보존한다. 원래 바이트를 같은
+파일에 복구할 수 있으면 다시 대조하고, 근거를 확보할 수 없으면 기존 기록을 보존한 채
+별도 출력 디렉터리와 새 수집 출처 ID를 사용한다.
+
+읽기 위치와 함께 확정된 부분 수집 사유도 복구한다. 같은 출처와 파일에서 확인한 사유를 기존
+부분 수집 사유와 합쳐 `capture-state.json`의 `partialReasons`에 남긴다. 공개 상태 조회는 `lastStatus`를
+`PARTIAL`로 표시하고 `COLLECTION_INPUT_PARTIAL`을 반환한다. 이후 새 입력이 없어도 이 상태를
+유지한다. 사유 목록을 확인할 수 없으면 `SEGMENT_NOT_CONFIRMED`로 중단하고 Docker 읽기 위치를
+보존한다.
+
+Docker 소켓 주소를 유지한 채 Engine ID(서버 식별자)를 바꾼 경우도 시험했다. 수집기는 소켓 주소,
+Engine ID, 해석된 Compose 설정을 같은 출처로 확인한다. 감독기는 기동 전에 확인하고 실행 중인
+수집기는 로그를 읽기 전후에 다시 확인한다. ID가 다르면 `CAPTURE_CONFIGURATION_CHANGED`, 확인할 수
+없으면 `CAPTURE_CONFIGURATION_UNAVAILABLE`로 실패한다. 예전 체크포인트에 Engine ID 근거가 없으면
+`CAPTURE_CONFIGURATION_UNVERIFIED`로 재사용을 거부한다. 이 확인은 로컬 Docker가 보고한 ID에 의존한다.
+
+| 상태 | 로컬에서 확인할 항목과 복구 방법 |
+| --- | --- |
+| `NEAR_LIMIT` 또는 `AT_LIMIT` | 남은 보관 예산이 0보다 크고 32 MiB 이하이면 `NEAR_LIMIT`, 0이면 `AT_LIMIT`다. `RAW_RETENTION_LIMIT`는 다음 쓰기가 실제로 거부됐다는 뜻이다. 데이터 소유자가 디스크 여유를 확인해 `--retained-bytes`를 조정할 수 있다. |
+| 적재 전 재생 거부 | `capture-state.json`과 원시 파일을 보존한다. 보관 상한을 해결하고 원래 파일의 보류 바이트와 시간 구간을 확인한 뒤 재시도한다. 원래 파일 식별자나 출처를 확인할 수 없거나 새 엔진을 사용해야 하면 별도 출력 디렉터리와 새 수집 출처 ID를 사용한다. |
+| 수집기 종료 또는 상태 갱신 중단 | `capture-supervisor.json`에서 프로세스 기동과 재시도 결과를 확인한다. `GET /api/service/collection-status`에서 마지막 갱신 시각, 마지막 수집 결과, 확인한 Docker 읽기 위치와 `PARTIAL` 여부를 확인한다. |
+
+보관 공간을 비워야 한다면 데이터 소유자가 확인된 세그먼트를 별도 보관 디렉터리에 복사한다.
+아카이브 함수는 소유자가 승인한 해시와 배치 저장 전에 기록한 해시가 같은지 확인한 뒤, 원본과
+사본의 바이트를 각각 대조한다. 바뀐 파일에서 다시 계산한 해시를 넘겨도 복사가 거부된다.
+보류 상태이거나 이전 체크포인트에 저장 전 해시가 없으면 `SEGMENT_NOT_CONFIRMED`가 반환된다.
+사본을 확인한 뒤 데이터 소유자가 쓰기가 끝난 파일의 정리 여부를 결정한다. 활성 파일과 보류
+구간에서 참조하는 파일은 보존한다. 수집기와 감독기는 파일을 자동으로 삭제하지 않는다.
+
+두 디렉터리를 미리 만들고, 확인할 모듈과 세그먼트의 상대 경로, 승인한 원본 해시와 복사할
+최대 바이트 수를 설정한다. 저장소 루트에서 아래 명령을 실행하면 복사 결과를 JSON으로 확인할 수 있다.
+
+```sh
+python3 -B - "$CAPTURE_OUTPUT" "$CAPTURE_ARCHIVE" "$CAPTURE_MODULE" \
+  "$CAPTURE_SEGMENT" "$CAPTURE_APPROVED_SHA256" "$CAPTURE_MAX_BYTES" <<'PY'
+import json
+import sys
+from experiments.community_capture_archive_lab import archive_segment
+
+capture, archive, module, segment, approved, limit = sys.argv[1:]
+print(json.dumps(archive_segment(capture, archive, module=module, segment_path=segment,
+                                 expected_sha256=approved, max_bytes=int(limit))))
+PY
+```
+
+기존 연동 출력 디렉터리를 `CAPTURE_OUTPUT`에, 로컬 저장소 접속 정보를 `JJAMTONG_EVIDENCE_DSN`에
+설정한 소유자는 아래 명령으로 수집기를 감독할 수 있다. 수집 프로세스가 실패로 종료되면 두 번까지
+다시 기동한다. 재생 실패의 상세 사유는 로컬 `capture-state.json`에서 확인한다.
+
+```sh
+python3 -B -m experiments.community_capture_supervisor --output "$CAPTURE_OUTPUT" --max-restarts 2
+```
+
+다음 명령은 임시 디렉터리에서 실제 수집기·감독기 명령과 공개 HTTP 처리기를 실행한다. Docker와
+저장소는 시험용으로 대체한다. Docker 응답을 기다리는 중, 적재할 바이트를 준비한 직후, 새 줄을
+덧붙인 직후에 각각 같은 길이의 줄로 바꿔 거부 시점과 두 읽기 위치를 확인한다. 저장소가 검증한
+바이트를 받은 뒤 바뀐 경우도 따로 확인한다. 원래 바이트를 복구하면 적재 순서와 과거 `PARTIAL`
+상태를 다시 확인한다. 다른 시험은 경로 기반 저장소의 호환성, 쓰기 거부, 프로세스 종료와 재시도
+소진, 오래된 상태를 다룬다. 아카이브 회귀는 기존 파일과 활성 세그먼트 각각에서 마지막 배치의
+저장소 읽기 위치를 기록한 직후 수집기를 종료한다. 파일 앞부분과 마지막 줄을 같은 길이로
+바꿔도 확인과 복사가 거부되고 두 읽기 위치가 그대로인지 검사한다. 원래 바이트를 복구하면
+공개 상태 응답의 과거 `PARTIAL`이 유지되며, 별도 디렉터리에 만든 사본의 바이트와 해시가
+원본과 일치하는지 확인한다.
+
+부분 수집 회귀는 실제 `TraceIngest`에 정상 입력과 잘못된 입력을 각각 넣고, 임시 시험 저장소가
+읽기 위치를 확정한 직후 수집기 프로세스를 종료한다. 재기동 뒤 새 입력 없이 다시 수집을 시도해도
+`INVALID_RESOURCE`와 이어서 확정한 `INVALID_SPAN_ID`가 남는지 확인한다. 별도 출처와 정상 입력은
+공개 상태 조회에서도 `CURRENT`여야 한다.
+사유 목록을 읽을 수 없을 때는 읽기 위치를 유지하고 실패하는지도 확인한다. 이 두 시험만
+실행하려면 첫 명령을 사용한다.
+
+```sh
+python3 -B -m unittest -v experiments.test_community_capture_continuity -k committed_ingest
+python3 -B -m unittest -v experiments.test_community_capture \
+  experiments.test_community_capture_supervisor \
+  experiments.test_community_capture_continuity \
+  experiments.test_community_capture_archive_lab \
+  jjamtong.tools.service_analysis.test_collection_status
+```
+
+호스트 재부팅을 검증할 때는 Docker가 준비된 뒤 소유자가 기존 출력 디렉터리에 같은 감독 명령을
+실행한다. 재생 전후의 읽기 위치와 부분 수집 상태는 `capture-state.json`과 공개 상태 조회에서 확인한다.
+실제 Docker 로그와 PostgreSQL을 사용한 재생, 파일시스템 공간 고갈(`ENOSPC`), 감독기 자체의 강제
+종료와 프로세스 그룹 밖에 남은 프로세스, 호스트 재부팅 뒤 자동 기동, 수정 후 독립 재검은 남아 있다.
 
 ## 11월 26일: Docker 미처리 구간과 바이트 경계 보완
 

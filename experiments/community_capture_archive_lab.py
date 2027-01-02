@@ -1,12 +1,13 @@
 """Verify one archived segment from an isolated synthetic capture on POSIX.
 
-Replay from the repository root with
-    python3 -B -m unittest experiments.test_community_capture_archive_lab -v
+Replay archive approval from a collector checkpoint with
+    python3 -B -m unittest -v experiments.test_community_capture_continuity
 
 Pass separate, existing capture and archive roots and a lowercase SHA-256
-recorded before archiving. The capture checkpoint supplies the confirmed byte
-count. Use caller-owned temporary roots on a filesystem that supports hard
-links. The experiment verifies bytes at publication time.
+approved from the original capture. The checkpoint supplies the pre-commit
+SHA-256 and confirmed byte count. Use caller-owned temporary roots on a
+filesystem that supports hard links. The experiment verifies bytes at
+publication time.
 """
 
 from contextlib import ExitStack, contextmanager
@@ -18,6 +19,8 @@ from pathlib import Path
 import re
 import stat
 from uuid import uuid4
+
+from experiments.community_capture import _saved_ingest_proof
 
 
 _STATE_NAME = "capture-state.json"
@@ -97,13 +100,15 @@ def _confirmed_stamp(capture_fd, module, segment_path):
     segment = matches[0]
     pending = segment.get("pendingSpans")
     stamp = segment.get("acknowledgedStat")
+    proof = _saved_ingest_proof(segment)
     if (segment.get("confirmed") is not True or segment.get("acknowledged") is not True
             or type(pending) is not int or pending != 0
             or segment.get("appendPending", False) is not False or "backlog" in segment
-            or not isinstance(stamp, list) or len(stamp) != 4
-            or any(type(value) is not int for value in stamp) or stamp[2] < 0):
+            or not isinstance(stamp, list) or len(stamp) != 5
+            or any(type(value) is not int for value in stamp)
+            or proof is None or proof[0][:3] != stamp[:3]):
         raise ArchiveError("SEGMENT_NOT_CONFIRMED")
-    return tuple(stamp), state_identity
+    return tuple(stamp), proof[1], state_identity
 
 
 def _measure(stream, limit, overflow, copy=None):
@@ -155,7 +160,9 @@ def _copy_segment(capture, archive, parts, module, expected_sha256, max_bytes):
     relative_path = "/".join(parts)
     with ExitStack() as stack:
         capture_fd = stack.enter_context(_directory(capture))
-        stamp, state_identity = _confirmed_stamp(capture_fd, module, relative_path)
+        stamp, original_sha256, state_identity = _confirmed_stamp(capture_fd, module, relative_path)
+        if expected_sha256 != original_sha256:
+            raise ArchiveError("SOURCE_CHANGED")
         expected_bytes = stamp[2]
         if expected_bytes > max_bytes:
             raise ArchiveError("ARCHIVE_LIMIT_EXCEEDED")
@@ -165,12 +172,12 @@ def _copy_segment(capture, archive, parts, module, expected_sha256, max_bytes):
         source_identity = _identity(source_stat)
         if source_identity[:2] == state_identity[:2]:
             raise ArchiveError("UNSAFE_PATH")
-        if source_identity[:4] != stamp:
+        if source_identity != stamp:
             raise ArchiveError("SOURCE_CHANGED")
 
         archive_fd = stack.enter_context(_directory(archive))
         temporary, copy_identity, observed, verified = stack.enter_context(
-            _verified_temporary(archive_fd, source, (expected_sha256, expected_bytes)))
+            _verified_temporary(archive_fd, source, (original_sha256, expected_bytes)))
 
         with _directory(archive, parents, create=True) as destination_fd:
             with _directory(capture, parents) as current_source_fd:

@@ -19,8 +19,9 @@ class Store:
     def source_position(self, tenant, source, path, ref):
         key, stat = (tenant, source, ref.run_id, ref.index_sha256), Path(path).stat()
         cursor = self.cursors.get(key)
-        if cursor is None: return {"offset": 0, "observedSize": 0, "sameSource": True}
-        return {"offset": cursor[2], "observedSize": cursor[3], "sameSource": cursor[:2] == (stat.st_dev, stat.st_ino)}
+        if cursor is None: return {"offset": 0, "observedSize": 0, "sameSource": False}
+        return {"offset": cursor[2], "observedSize": cursor[3], "sameSource": cursor[:2] == (stat.st_dev, stat.st_ino),
+                "reasons": []}
     def ingest(self, tenant, source, path, ref, config, max_batch_spans=1000):
         self.calls.append(Path(path))
         if self.fail: raise RuntimeError("database unavailable")
@@ -361,11 +362,17 @@ class CommunityCaptureTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'database unavailable'):
                 capture.poll_module(name, page)
             self.assertEqual(start.isoformat(), capture._module(name)['dockerCursor'])
+            self.assertEqual({}, store.cursors)
+            path = self.output / (name + '-resource-spans-000001.jsonl')
+            stat = path.stat()
             store.fail = False
             restarted = CaptureForTest(self.output, self.state, store, telemetry, payload=b't ' + message())
             result = restarted.poll_module(name, page)
         self.assertEqual((start + datetime.timedelta(hours=1)).isoformat(), result['dockerCursor'])
-        self.assertEqual(1, len((self.output / (name + '-resource-spans-000001.jsonl')).read_bytes().splitlines()))
+        self.assertEqual(1, len(path.read_bytes().splitlines()))
+        self.assertEqual(message() + b'\n', path.read_bytes())
+        self.assertEqual([path, path], store.calls)
+        self.assertEqual((stat.st_dev, stat.st_ino, stat.st_size, stat.st_size), next(iter(store.cursors.values())))
 
     def test_explicit_retention_budget_is_validated_and_used_without_deletion(self):
         for value in [0, -1, True, 9 * 1024 ** 3]:
@@ -400,7 +407,7 @@ class CommunityCaptureTests(unittest.TestCase):
         self.assertEqual(payload, path.read_bytes())
         self.assertIn('BATCH_BYTE_LIMIT', capture._module('community-command')['partialReasons'])
 
-    def test_large_acknowledged_legacy_switches_once_and_is_not_replayed(self):
+    def test_legacy_cursor_without_precommit_proof_cannot_confirm_or_replay(self):
         legacy = self.output / 'community-command-resource-spans.jsonl'
         legacy.write_bytes((message() + b'\n') * 900)
         store = Store()
@@ -408,11 +415,15 @@ class CommunityCaptureTests(unittest.TestCase):
         ref = SnapshotRef(self.page['tenant'], self.page['ref']['runId'], self.page['ref']['indexSha256'])
         store.ingest(self.page['tenant'], self.page['sourceId'], legacy, ref, 'b' * 64)
         before = legacy.read_bytes()
-        self.capture(store, b't ' + message()).poll_module('community-command', self.page)
-        self.capture(store, b't ' + message().replace(b'{}', b'{"new":1}', 1)).poll_module('community-command', self.page)
+        positions = dict(store.cursors)
+        capture = self.capture(store, b't ' + message())
+        with self.assertRaisesRegex(RuntimeError, "^CAPTURE_SEGMENT_PROOF_MISSING$"):
+            capture.poll_module('community-command', self.page)
         self.assertEqual(before, legacy.read_bytes())
-        self.assertEqual(1, store.calls.count(legacy))
-        self.assertEqual(2, len((self.output / 'community-command-resource-spans-000001.jsonl').read_bytes().splitlines()))
+        self.assertEqual([legacy], store.calls)
+        self.assertEqual(positions, store.cursors)
+        self.assertIsNone(capture._module('community-command').get("dockerCursor"))
+        self.assertFalse(capture._segment('community-command', legacy)["confirmed"])
 
     def test_rotation_partial_reason_survives_quiet_poll(self):
         store = RotatedStore()
@@ -523,6 +534,50 @@ class CommunityCaptureTests(unittest.TestCase):
         self.assertFalse(second.get("backlog", False))
         self.assertEqual(2, store.calls.count(legacy))
         self.assertEqual((message() + b"\n") * 801, legacy.read_bytes())
+
+    def test_stale_backlog_on_acknowledged_segment_is_repaired_after_cursor_switch(self):
+        module = "community-command"
+        legacy = self.output / f"{module}-resource-spans.jsonl"
+        raw = (message() + b"\n") * 801
+        legacy.write_bytes(raw)
+        store = Store()
+        capture = self.capture(store, payload=message())
+        capture.poll_module(module, self.page)
+        backlog = capture.data["modules"][module]["segments"][0]["backlog"]
+        capture.poll_module(module, self.page)
+        self.assertNotEqual(legacy.stat().st_ino, next(iter(store.cursors.values()))[1])
+
+        # Recreate the old checkpoint containing both confirmation and backlog.
+        capture.data["modules"][module]["segments"][0]["backlog"] = backlog
+        capture._persist()
+        calls = list(store.calls)
+        self.capture(store).poll_module(module, self.page)
+        checkpoint = json.loads(capture.path.read_text())["modules"][module]["segments"][0]
+        self.assertTrue(checkpoint["confirmed"])
+        self.assertNotIn("backlog", checkpoint)
+        self.assertEqual(calls, store.calls)
+        self.assertEqual(raw, legacy.read_bytes())
+
+    def test_missing_source_evidence_does_not_confirm_legacy_segment(self):
+        module = "community-command"
+        legacy = self.output / f"{module}-resource-spans.jsonl"
+        raw = message() + b"\n"
+        legacy.write_bytes(raw)
+
+        class IncompleteStore(Store):
+            def source_position(self, *args):
+                return {"offset": len(raw), "observedSize": len(raw)}
+
+            def ingest(self, *args, **kwargs):
+                return {"status": "INGESTED"}
+
+        capture = self.capture(IncompleteStore())
+        with self.assertRaisesRegex(RuntimeError, "^SEGMENT_NOT_CONFIRMED$"):
+            capture.poll_module(module, self.page)
+        state = json.loads(capture.path.read_text())["modules"][module]
+        self.assertFalse(state["segments"][0]["confirmed"])
+        self.assertIsNone(state.get("dockerCursor"))
+        self.assertEqual(raw, legacy.read_bytes())
 
     def test_oversized_single_record_remains_unconfirmed_without_cursor_advance(self):
         legacy = self.output / "community-command-resource-spans.jsonl"

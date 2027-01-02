@@ -8,18 +8,35 @@ its Docker CLI calls. Processes that leave the group are outside this boundary.
 Nonzero child exits consume this invocation's restart budget. A zero exit ends
 supervision. Restarts require the original capture settings from integration.json,
 telemetry.json and compose.json, including the resolved Compose project, watched
-services and Docker Unix socket address. Before each launch the supervisor
-resolves the effective Docker context again. Each child rechecks and pins the
-address for Compose and Docker logs. This binds a local socket address, so a
-daemon replacement at that same address can still change the server.
+services, Docker Unix socket address and Engine ID. Before each launch the
+supervisor verifies the effective Docker context and Engine ID. Each child pins
+the address and checks the Engine ID around log reads. The checkpoint retains this binding
+across supervisor invocations. Use a separate output and source ID for a changed
+configuration. Preserve older checkpoints with unverified sources for read-only
+inspection or owner-approved archival.
 Log lookups use the verified project name and still resolve live containers.
 External Compose inputs can still affect lookup availability.
 The collector handles its own polling errors.
 Read OUTPUT/capture-supervisor.json for process state. RUNNING means spawned.
 The collection-status API describes the collector's last heartbeat and coverage.
+Capture reads up to 32 MiB per Docker window and rotates at 128 MiB per segment.
+The default module limit is 512 MiB. Retention warns within 32 MiB of that limit
+and rejects writes beyond it. An owner can raise --retained-bytes within the
+configured range or verify a confirmed segment's copy with
+experiments.community_capture_archive_lab before deciding on cleanup. Keep raw
+files referenced by an unconfirmed window. A torn append, changed Docker input,
+or a legacy open window without an input fingerprint leaves the cursor in place.
+For changed input, the owner can retry with the original response bytes after
+restoring capacity. A legacy open window needs manual review of the evidence.
+If the watched container changes while a window has durable records, replay
+must validate them against the original container. An abandoned empty window
+stays unverified.
+After a host reboot, the owner runs the same command against the original output
+to resume the checkpoint.
 
 Offline reproduction from the repository root:
     python3 -B -m unittest -v experiments.test_community_capture_supervisor
+    python3 -B -m unittest -v experiments.test_community_capture_continuity
 Set JJAMTONG_TEST_COMPOSE to the absolute path of an installed docker-compose
 executable to use its offline config parser in the same tests.
 """
@@ -36,7 +53,8 @@ import time
 
 from experiments.community_capture import (
     CAPTURE_CONFIGURATION, CAPTURE_LOCK_FD, CAPTURE_WORK_FD, _CaptureConfigurationChanged,
-    _capture_lock, _checked_configuration, _now, _save, _stamp,
+    _CaptureConfigurationUnverified, _capture_lock, _checked_configuration, _load, _now,
+    _recorded_configuration, _save, _stamp,
 )
 
 
@@ -125,8 +143,11 @@ def _read_configuration(output, env):
     if not isinstance(pages, dict):
         raise ValueError("CAPTURE_PAGES_INVALID")
     compose = (state / "compose.json").read_bytes()
-    configuration, _, _ = _checked_configuration(state, pages, telemetry, compose,
-                                                 env.get(CAPTURE_CONFIGURATION), env=env)
+    recorded = _recorded_configuration(output, _load(output / "capture-state.json"))
+    expected = env.get(CAPTURE_CONFIGURATION)
+    if expected is not None and recorded is not None and expected != recorded:
+        raise _CaptureConfigurationChanged()
+    configuration, _, _, _ = _checked_configuration(state, pages, telemetry, compose, expected or recorded, env=env)
     return configuration
 
 
@@ -155,7 +176,7 @@ def _supervise(output, command, max_restarts, lock_fd, stopping):
     while not stopping():
         try:
             env[CAPTURE_CONFIGURATION] = _read_configuration(output, env)
-        except _CaptureConfigurationChanged as error:
+        except (_CaptureConfigurationChanged, _CaptureConfigurationUnverified) as error:
             last_failure = str(error)
             break
         except (OSError, ValueError, KeyError, TypeError, RuntimeError):
