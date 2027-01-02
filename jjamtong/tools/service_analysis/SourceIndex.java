@@ -25,6 +25,7 @@ public final class SourceIndex {
   static final Gson JSON=new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
   static final Map<String,Map<String,Object>> METHODS=new TreeMap<>();
   static final Map<String,List<String>> DECLARATIONS=new HashMap<>();
+  static final Map<String,List<String>> GETTER_DELEGATES=new HashMap<>();
   static final Map<String,Map<String,Integer>> DIAG_COUNTS=new TreeMap<>();
   static final Map<String,Integer> LIMIT_COUNTS=new TreeMap<>(), MODULE_FILES=new TreeMap<>();
   static final Map<String,Integer> RESOLUTION_COUNTS=new TreeMap<>();
@@ -90,6 +91,7 @@ public final class SourceIndex {
     Map<String,Object> springInjection=springInjection(units);
     discoverApplications(units);
     for(Unit u:units) calls(u);
+    markDelegatingGetters();
     List<Path> postFiles=files(roots(source,layout),layout!=null); String post=digest(postFiles); GitIdentity gitAfter=gitIdentity();
     if(!samePaths(java,postFiles)||!pre.equals(post)||!gitBefore.equals(gitAfter))
       throw new IllegalStateException("selected source or git revision changed during collection; no exact snapshot published");
@@ -517,8 +519,9 @@ public final class SourceIndex {
   static void calls(Unit u) { for(CallableDeclaration<?> d:u.cu.findAll(CallableDeclaration.class)) {
     String src=CALLABLE_IDS.get(d);
     if(!METHODS.containsKey(src)||(d instanceof MethodDeclaration m&&m.getBody().isEmpty()))continue;
-    for(MethodCallExpr call:d.findAll(MethodCallExpr.class))if(ownedBy(d,call,src))edge(src,call);
-    for(ObjectCreationExpr call:d.findAll(ObjectCreationExpr.class))if(ownedBy(d,call,src))edge(src,call);
+    MethodCallExpr delegation=delegatingGetterCall(d);
+    for(MethodCallExpr call:d.findAll(MethodCallExpr.class))if(ownedBy(d,call,src))edge(src,call,call==delegation);
+    for(ObjectCreationExpr call:d.findAll(ObjectCreationExpr.class))if(ownedBy(d,call,src))edge(src,call,false);
   }}
   static boolean ownedBy(CallableDeclaration<?> owner,Node n,String src) {
     if(n.findAncestor(CallableDeclaration.class).orElse(null)!=owner)return false;
@@ -537,7 +540,7 @@ public final class SourceIndex {
   static void ambiguousCall(String src,Map<String,Object> record) {
     unresolved++;diag(src,"AMBIGUOUS_SOURCE_DECLARATION");resolution(record,"AMBIGUOUS","AMBIGUOUS_SOURCE_DECLARATION");
   }
-  static void edge(String src,Expression call) {
+  static void edge(String src,Expression call,boolean getterDelegation) {
     Map<String,Object> record=callRecord(src,call,"UNRESOLVED");CALLS.add(record);
     String target; try {
       ResolvedMethodLikeDeclaration r=call instanceof MethodCallExpr?((MethodCallExpr)call).resolve():((ObjectCreationExpr)call).resolve();
@@ -559,7 +562,11 @@ public final class SourceIndex {
     } catch(Exception e) { unresolved++;diag(src,"UNRESOLVED_CALL");resolution(record,"UNRESOLVED","ANALYZER_EXCEPTION");return; }
     resolution(record,"SOURCE_DECLARATION","SOURCE_DECLARATION");record.put("target",target);
     EDGES.add(obj("source",src,"target",target,"kind","source-resolved","sites",List.of(obj("line",record.get("line"),"conditions",record.get("conditions")))));
-    METHODS.get(src).put("outgoing",((Number)METHODS.get(src).get("outgoing")).intValue()+1); METHODS.get(target).put("incoming",((Number)METHODS.get(target).get("incoming")).intValue()+1);
+    Map<String,Object> targetMethod=METHODS.get(target);
+    METHODS.get(src).put("outgoing",((Number)METHODS.get(src).get("outgoing")).intValue()+1);
+    targetMethod.put("incoming",((Number)targetMethod.get("incoming")).intValue()+1);
+    if(getterDelegation&&"()".equals(targetMethod.get("signature"))&&Boolean.FALSE.equals(targetMethod.get("static")))
+      GETTER_DELEGATES.computeIfAbsent(target,k->new ArrayList<>()).add(src);
   }
   static Map<String,Object> callRecord(String src,Expression call,String resolution) {
     String expression;
@@ -732,7 +739,66 @@ public final class SourceIndex {
   static String clazz(Node n){List<String> names=new ArrayList<>();for(Node p=n;p!=null;p=p.getParentNode().orElse(null))if(p instanceof TypeDeclaration<?> t)names.add(t.getNameAsString());Collections.reverse(names);String pkg=n.findCompilationUnit().flatMap(CompilationUnit::getPackageDeclaration).map(x->x.getNameAsString()).orElse("");return pkg+(pkg.isEmpty()?"":".")+String.join(".",names);}
   static String signature(CallableDeclaration<?> d){try{ResolvedMethodLikeDeclaration r=d instanceof MethodDeclaration m?m.resolve():((ConstructorDeclaration)d).resolve();return "("+IntStream.range(0,r.getNumberOfParams()).mapToObj(i->r.getParam(i).getType().describe()).collect(Collectors.joining(","))+")";}catch(Exception|StackOverflowError ignored){return "("+d.getParameters().stream().map(x->x.getType().asString()).collect(Collectors.joining(","))+")";}}
   static String key(String c,String n,String s){return c+"#"+n+s;}static int line(Node n){return n.getRange().map(x->x.begin.line).orElse(0);}
-  static boolean accessor(CallableDeclaration<?> d){if(!(d instanceof MethodDeclaration m)||m.getBody().isEmpty())return false;List<Statement>s=m.getBody().get().getStatements();if(s.size()!=1)return false;Statement one=s.get(0);String n=m.getNameAsString();if(one.isReturnStmt())return one.asReturnStmt().getExpression().map(e->e.isFieldAccessExpr()&&(n.startsWith("get")||n.startsWith("is"))).orElse(false);if(one.isExpressionStmt()&&one.asExpressionStmt().getExpression().isAssignExpr()){AssignExpr a=one.asExpressionStmt().getExpression().asAssignExpr();return n.startsWith("set")&&a.getTarget().isFieldAccessExpr()&&m.getParameters().size()==1;}return false;}
+  static boolean getterName(String name) { return name.startsWith("get")||name.startsWith("is"); }
+  static boolean accessor(CallableDeclaration<?> d) {
+    if(!(d instanceof MethodDeclaration method)||method.getBody().isEmpty())return false;
+    List<Statement> statements=method.getBody().orElseThrow().getStatements();
+    if(statements.size()!=1)return false;
+    Statement statement=statements.get(0);
+    String name=method.getNameAsString();
+    if(statement.isReturnStmt()&&getterName(name)&&method.getParameters().isEmpty()) {
+      return statement.asReturnStmt().getExpression().map(SourceIndex::fieldReference).orElse(false);
+    }
+    if(name.startsWith("set")&&method.getParameters().size()==1&&statement.isExpressionStmt()
+        &&statement.asExpressionStmt().getExpression() instanceof AssignExpr assignment) {
+      return assignment.getOperator()==AssignExpr.Operator.ASSIGN
+          &&withoutParentheses(assignment.getValue()) instanceof NameExpr value
+          &&value.getNameAsString().equals(method.getParameter(0).getNameAsString())
+          &&fieldReference(assignment.getTarget());
+    }
+    return false;
+  }
+  static Expression withoutParentheses(Expression expression) {
+    while(expression instanceof EnclosedExpr enclosed)expression=enclosed.getInner();
+    return expression;
+  }
+  static boolean fieldReference(Expression expression) {
+    expression=withoutParentheses(expression);
+    if(expression.isFieldAccessExpr()) {
+      Expression scope=expression;
+      while(scope instanceof FieldAccessExpr field)scope=withoutParentheses(field.getScope());
+      return scope.isNameExpr()||scope.isThisExpr()||scope.isSuperExpr();
+    }
+    if(expression instanceof NameExpr name) {
+      try { return name.resolve().isField(); }
+      catch(RuntimeException|StackOverflowError ignored) { return false; }
+    }
+    return false;
+  }
+  static MethodCallExpr delegatingGetterCall(CallableDeclaration<?> declaration) {
+    if(!(declaration instanceof MethodDeclaration method)||!method.getParameters().isEmpty()
+        ||!getterName(method.getNameAsString())||method.getBody().isEmpty())return null;
+    List<Statement> statements=method.getBody().orElseThrow().getStatements();
+    if(statements.size()!=1||!(statements.get(0) instanceof ReturnStmt statement))return null;
+    Expression returned=statement.getExpression().map(SourceIndex::withoutParentheses).orElse(null);
+    if(!(returned instanceof MethodCallExpr call))return null;
+    // A same-name super call binds directly to a superclass implementation.
+    if(!call.getArguments().isEmpty()||!call.getNameAsString().equals(method.getNameAsString())
+        ||!(call.getScope().orElse(null) instanceof SuperExpr scope)||scope.getTypeName().isPresent())return null;
+    return call;
+  }
+  static void markDelegatingGetters() {
+    // Propagate from field getters along resolved calls independently of source order.
+    Deque<String> getters=new ArrayDeque<>();
+    for(String target:GETTER_DELEGATES.keySet())
+      if(((List<?>)METHODS.get(target).get("noiseReasons")).contains("simple-accessor"))getters.addLast(target);
+    while(!getters.isEmpty()) {
+      for(String delegate:GETTER_DELEGATES.getOrDefault(getters.removeFirst(),List.of())) {
+        METHODS.get(delegate).put("noiseReasons",List.of("simple-accessor"));
+        getters.addLast(delegate);
+      }
+    }
+  }
   static String join(String a,String b){String x=(a+"/"+b).replaceAll("/+","/");return x.startsWith("/")?x:"/"+x;}
   static void diag(String id,String code){DIAG_COUNTS.computeIfAbsent(id,k->new TreeMap<>()).merge(code,1,Integer::sum);}static void limit(String code){LIMIT_COUNTS.merge(code,1,Integer::sum);}
   static Map<String,List<Map<String,Object>>> diagnostics(){Map<String,List<Map<String,Object>>> r=new TreeMap<>();DIAG_COUNTS.forEach((id,counts)->r.put(id,counts.entrySet().stream().map(e->obj("code",e.getKey(),"count",e.getValue(),"message",diagnosticMessage(e.getKey()))).toList()));return r;}

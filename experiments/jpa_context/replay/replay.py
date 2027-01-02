@@ -49,13 +49,16 @@ def checked_copy(path, target, expected):
     return target
 
 
-def stage_dependencies(work):
+def stage_dependencies(work, *, consumer=False):
     cache = Path(os.environ.get("GRADLE_USER_HOME", str(Path.home() / ".gradle")))
     modules = cache / "caches/modules-2/files-2.1"
     work.mkdir()
     jars = []
     digests = {}
-    for line in (HERE / "runtime.sha256").read_text(encoding="utf-8").splitlines():
+    pins = (HERE / "runtime.sha256").read_text(encoding="utf-8").splitlines()
+    if consumer:
+        pins += (HERE / "consumer.sha256").read_text(encoding="utf-8").splitlines()
+    for line in pins:
         digest, coordinate = line.split()
         _, artifact, version = coordinate.split("/")
         name = f"{artifact}-{version}.jar"
@@ -71,7 +74,7 @@ def stage_dependencies(work):
 def run(*args, cwd):
     env = os.environ.copy()
     env["TMPDIR"] = str(cwd)
-    for key in ("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "JDK_JAVAC_OPTIONS"):
+    for key in ("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "JDK_JAVAC_OPTIONS", "CLASSPATH"):
         env.pop(key, None)
     result = subprocess.run(args, cwd=cwd, env=env, text=True, encoding="utf-8",
                             capture_output=True, timeout=TIMEOUT)
@@ -86,9 +89,12 @@ def classpath(*paths):
     return os.pathsep.join(map(str, paths))
 
 
-def stage_sources(work, variant):
+def stage_sources(work, variant, *, consumer=False):
     sources = {}
-    for tree in (HERE / "shared", HERE / variant):
+    trees = [HERE / "shared", HERE / variant]
+    if consumer:
+        trees.append(HERE / "consumer")
+    for tree in trees:
         for path in sorted(tree.rglob("*.java")):
             name = path.relative_to(tree).as_posix()
             require(name not in sources, f"duplicate source path: {name}")
@@ -204,11 +210,12 @@ def collect(source_output, runtime_output, control_output, work, variant, identi
                         for phase, prepared, completed in counts})
 
 
-def replay(work, jdk, jars, lombok, inputs, variant):
-    sources = stage_sources(work / "src", variant)
-    source_paths = [work / "src" / name for name in sources]
+def replay(work, jdk, jars, lombok, inputs, variant, *, consumer_root=None):
+    source_root = work / (consumer_root or "src")
+    sources = stage_sources(source_root, variant, consumer=consumer_root is not None)
+    source_paths = [source_root / name for name in sources]
     config = (HERE / "lombok.config").read_bytes()
-    (work / "src/lombok.config").write_bytes(config)
+    (source_root / "lombok.config").write_bytes(config)
     logging_config = work / "logging.properties"
     logging_config.write_text(".level=WARNING\n", encoding="utf-8")
     classes = work / "classes"
@@ -228,11 +235,16 @@ def replay(work, jdk, jars, lombok, inputs, variant):
     entries = class_entries(classes)
     require(entries, "fixture produced no classes")
     artifact = work / "fixture.jar"
-    # ZipInfo's fixed timestamp makes identical class bytes produce the same JAR.
+    if consumer_root is not None:
+        entries_in_jar = {f"BOOT-INF/classes/{name}": data for name, data in entries.items()}
+        entries_in_jar.update({f"BOOT-INF/lib/{jar.name}": jar.read_bytes() for jar in jars})
+    else:
+        entries_in_jar = entries
+    # ZipInfo's fixed timestamp makes identical inputs produce the same JAR.
     with ZipFile(artifact, "w") as jar:
-        for name, data in entries.items():
+        for name, data in entries_in_jar.items():
             jar.writestr(ZipInfo(name), data)
-    verify_jar(artifact, entries)
+    verify_jar(artifact, entries_in_jar)
     artifact_hash = sha256(artifact.read_bytes())
     source_hash = fingerprint(sources)
     build = dict(inputs, compilerOptions=["--release", "21", "-encoding", "UTF-8", "-parameters"],
@@ -243,30 +255,35 @@ def replay(work, jdk, jars, lombok, inputs, variant):
 
     tool_sources = []
     tool_digests = {}
-    for path in (HERE / "Evidence.java", HERE / "Run.java", HERE.parent / "ContextProbe.java"):
+    probes = [HERE / "Evidence.java", HERE / "Run.java", HERE.parent / "ContextProbe.java"]
+    if consumer_root is not None:
+        probes.append(HERE / "BootLayoutRun.java")
+    for path in probes:
         target = work / path.name
         data = path.read_bytes()
         target.write_bytes(data)
         tool_digests[path.name] = sha256(data)
         tool_sources.append(target)
-    run(*javac, "-proc:none", "-cp", classpath(artifact, *jars), "-d", runner, *tool_sources, cwd=work)
+    run(*javac, "-proc:none", "-cp", classpath(classes, *jars), "-d", runner, *tool_sources, cwd=work)
     source = run(*java, "-cp", runner, "Evidence", *source_paths, cwd=work)
 
-    # Compile only the entity hierarchy for the control. Lookup uses the generated
-    # getter and therefore cannot compile without processing in the generated case.
+    # The processor-off control compiles the entity without the caller of getId.
     model = [path for path in source_paths if path.name not in ("Lookup.java", "ShelfStore.java")]
     run(*javac, "-proc:none", "-cp", classpath(lombok, *jars), "-d", control, *model, cwd=work)
     control_output = run(*java, "-cp", classpath(runner, control, *jars),
                          "Evidence", "classes", "archive.Shelf", cwd=work)
 
-    verify_jar(artifact, entries)
+    verify_jar(artifact, entries_in_jar)
     require(sha256(artifact.read_bytes()) == artifact_hash, "JAR changed before execution")
     class_names = [name[:-len(".class")].replace("/", ".") for name in entries]
+    launch = ("-cp", classpath(runner, artifact, *jars), "Run", artifact)
+    if consumer_root is not None:
+        launch = ("-cp", runner, "BootLayoutRun", artifact, classpath(runner, *jars))
     start = time.perf_counter()
-    output = run(*java, "-cp", classpath(runner, artifact, *jars), "Run", artifact, *class_names, cwd=work)
+    output = run(*java, *launch, *class_names, cwd=work)
     run_seconds = time.perf_counter() - start
     require(sha256(artifact.read_bytes()) == artifact_hash, "JAR changed during execution")
-    require(all(sha256((work / "src" / name).read_bytes()) == digest for name, digest in sources.items()),
+    require(all(sha256((source_root / name).read_bytes()) == digest for name, digest in sources.items()),
             "source bytes changed during replay")
     return dict(collect(source, output, control_output, work, variant, identity), identity=identity,
                 sourceFiles=sources, classFiles={name: sha256(data) for name, data in entries.items()},

@@ -23,6 +23,10 @@ public final class Lookup {
         return store.findBySection(section);
     }
 
+    public boolean hasSection(Shelf shelf, String section) {
+        return Objects.equals(shelf.getSection(), section);
+    }
+
     public boolean sameId(Shelf left, Shelf right) {
         return matches(left.getId(), right.getId());
     }
