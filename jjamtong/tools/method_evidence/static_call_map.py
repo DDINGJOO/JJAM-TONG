@@ -38,7 +38,7 @@ from .declaration_lookup import (
     lookup_declaration_from_source,
 )
 from .evidence import (
-    BUILD_FIELDS, HEX64, MAX_BYTES, _SOURCE_PATH_POLICY, _record_key, _valid_source_module,
+    BUILD_FIELDS, HEX64, MAX_BYTES, _SOURCE_PATH_POLICY, _record_key, _valid_source_module, digest,
 )
 
 
@@ -61,6 +61,8 @@ _EXCLUDED_CALL_REASONS = {reason + "-call" for reason in _PACKAGE_REASONS} | {"n
 _DIAGNOSTIC_IDENTITIES = {"caller", "method", "target"}
 _UNRECORDED_VERSIONS = {"unknown", "unspecified", "unavailable", "n/a", "none", "null"}
 _SUPPORTED_LANGUAGE_LEVELS = frozenset(level for _, _, level in _WALA_JAVA_MODES.values())
+_OFFLINE_DEPENDENCY_MODE = "offline-supplied-runtime-jars"
+_OFFLINE_ADAPTER_VERSION = "0.2.4-offline.2"
 
 _DESCRIPTOR_CLASS = re.compile(r"L([^;]+);")
 
@@ -385,10 +387,37 @@ def _direct_calls(index, parser, entry, lookup, declaration, source_file, displa
     return calls, reasons
 
 
+def _valid_offline_provenance(index):
+    reason = "INVALID_INDEX_PROVENANCE"
+    runtime, inputs, config = index["provenance"], index["input"], index["config"]
+    _require_source_fields(runtime, reason, offlineApproval=dict, offlineConfig=dict)
+    _require_source_fields(inputs, reason, configSha256=str)
+    approval, offline_config = runtime["offlineApproval"], runtime["offlineConfig"]
+    fingerprints = ("manifestSha256", "launcherSha256", "analyzerSha256")
+    _require_source_fields(approval, reason, release=str, **dict.fromkeys(fingerprints, str))
+    _require_source_fields(offline_config, reason, artifactFormat=str, entrypointPolicy=str,
+                           scope=dict, module=str, entrypoint=str)
+    module, entrypoint = offline_config["module"], offline_config["entrypoint"]
+    # The launcher records the supplied entrypoint. WALA uses its binary name.
+    main = {"module": module, "class": entrypoint.replace("/", "."), "name": "main",
+            "descriptor": "([Ljava/lang/String;)V"}
+    return (bool(approval["release"].strip())
+            and all(HEX64.fullmatch(approval[field]) for field in fingerprints)
+            and offline_config["artifactFormat"] == "plain" and offline_config["entrypointPolicy"] == "main"
+            and module == index["buildIdentity"]["module"] and offline_config["scope"] == config["scope"]
+            and _method_key(main) is not None and config["tools"]["wala"]["entrypoints"] == [main]
+            and inputs["configSha256"] == digest(offline_config))
+
+
 def _valid_runtime_provenance(index, parser):
     runtime, inputs = index["provenance"], index["input"]
     dependency_mode = _known_text_setting(runtime.get("dependencyMode"))
-    mode = _WALA_ENTRYPOINT_POLICIES.get(dependency_mode)
+    offline = dependency_mode == _OFFLINE_DEPENDENCY_MODE
+    if offline != (runtime["adapterVersion"] == _OFFLINE_ADAPTER_VERSION):
+        return False
+    if not offline and ("offlineApproval" in runtime or "offlineConfig" in runtime):
+        return False
+    mode = _WALA_EXPLICIT_ROOT if offline else _WALA_ENTRYPOINT_POLICIES.get(dependency_mode)
     if mode is None or any(len(runtime[field]) > 4096 for field in ("javaVersion", "javaVendor")):
         return False
     # The Java producer selects all three settings from the same input mode.
@@ -407,7 +436,8 @@ def _valid_runtime_provenance(index, parser):
     if not HEX64.fullmatch(class_input) or not HEX64.fullmatch(metadata_input):
         return False
     if mode == _WALA_EXPLICIT_ROOT:
-        return class_input == inputs["artifactSha256"] and "dependencyArtifacts" not in inputs
+        return (class_input == inputs["artifactSha256"] and "dependencyArtifacts" not in inputs
+                and (not offline or _valid_offline_provenance(index)))
     dependencies = inputs.get("dependencyArtifacts")
     _, _, complete = _boot_dependencies(dependencies)
     return class_input != inputs["artifactSha256"] and (dependencies == [] or complete)

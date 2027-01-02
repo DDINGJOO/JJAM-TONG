@@ -40,15 +40,19 @@ final class JavaParserAnalysis {
         return run(config, List.of());
     }
     static Map<String, Object> run(Config config, List<Path> dependencies) throws Exception {
+        return run(config, dependencies, false);
+    }
+
+    static Map<String, Object> run(Config config, List<Path> dependencies, boolean offline) throws Exception {
         if (!Files.isRegularFile(config.artifact())) throw new IllegalArgumentException("missing JavaParser JAR input");
-        return analyzeSources(config, dependencies);
+        return analyzeSources(config, dependencies, offline);
     }
 
     static Map<String, Object> runSourceOnly(Config config) throws Exception {
-        return analyzeSources(config, List.of());
+        return analyzeSources(config, List.of(), false);
     }
 
-    private static Map<String, Object> analyzeSources(Config config, List<Path> dependencies) throws Exception {
+    private static Map<String, Object> analyzeSources(Config config, List<Path> dependencies, boolean offline) throws Exception {
         var scope = Main.PackageScope.from(config);
         Path sourceRoot = config.sourceRoot().toAbsolutePath().normalize();
         var parserConfig = new ParserConfiguration().setLanguageLevel(config.boot() ? ParserConfiguration.LanguageLevel.JAVA_21 : ParserConfiguration.LanguageLevel.JAVA_17);
@@ -68,7 +72,11 @@ final class JavaParserAnalysis {
                     .sorted().collect(Collectors.toCollection(LinkedHashSet::new));
             for (Path source : sourceFiles) {
                 var parse = parser.parse(source);
-                if (!parse.isSuccessful() || parse.getResult().isEmpty()) throw new IllegalArgumentException("JavaParser source parse failed: " + sourceRoot.relativize(source));
+                if (!parse.isSuccessful() || parse.getResult().isEmpty()) {
+                    String message = "JavaParser source parse failed: " + sourceRoot.relativize(source);
+                    if (offline) throw new OfflineInputCheck.UnsupportedInput(message);
+                    throw new IllegalArgumentException(message);
+                }
                 var unit = parse.getResult().orElseThrow();
                 String relative = Model.sourceName(sourceRoot, source);
                 Map<Node, Map<String, Object>> owners = new IdentityHashMap<>();
@@ -134,7 +142,7 @@ final class JavaParserAnalysis {
                 }
             }
         }
-        if (methods.isEmpty() || calls.isEmpty()) throw new IllegalStateException("JavaParser produced no included methods or calls");
+        if (methods.isEmpty() || (!offline && calls.isEmpty())) throw new IllegalStateException("JavaParser produced no included methods or calls");
         return Model.obj("version", "3.28.2", "kind", "declaration-resolution", "languageLevel", config.boot() ? "JAVA_21" : "JAVA_17", "methods", Model.sorted(methods), "calls", Model.sorted(calls), "unresolved", Model.sorted(unresolved), "excluded", Model.sorted(excluded));
     }
 
