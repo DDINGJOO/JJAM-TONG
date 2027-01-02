@@ -35,9 +35,11 @@ class ArchiveConsumerTests(unittest.TestCase):
         source.parent.mkdir(parents=True, exist_ok=True)
         source.write_bytes(content)
         info = source.stat()
+        stamp = [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
         record = {"path": path, "kind": "active", "pendingSpans": 0, "confirmed": True,
                   "acknowledged": True, "appendPending": False,
-                  "acknowledgedStat": [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns]}
+                  "acknowledgedStat": stamp,
+                  "ingestProof": {"stat": stamp.copy(), "sha256": hashlib.sha256(content).hexdigest()}}
         self.state["modules"].setdefault(module, {"segments": []})["segments"].append(record)
         self.write_state()
         return source, record
@@ -60,6 +62,14 @@ class ArchiveConsumerTests(unittest.TestCase):
         if original_state is not None:
             self.assertEqual(original_state, self.state_path.read_bytes())
         self.assertEqual([], list(self.archive.iterdir()))
+
+    def test_confirmed_checkpoint_without_ingest_proof_cannot_authorize_archive(self):
+        del self.record["ingestProof"]
+        self.write_state()
+        self.assert_rejected("SEGMENT_NOT_CONFIRMED")
+        self.record["acknowledgedStat"].pop()
+        self.write_state()
+        self.assert_rejected("SEGMENT_NOT_CONFIRMED")
 
     def test_consumer_reads_verified_copies_for_two_module_layouts(self):
         path = "shards/partition-7/retired-stream.ndjson"
@@ -148,8 +158,9 @@ class ArchiveConsumerTests(unittest.TestCase):
         info = raw.stat()
         for path in ("leaf.ndjson", "moved/remote.ndjson"):
             with self.subTest(path=path):
-                self.record.update(path=path, acknowledgedStat=[
-                    info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns])
+                stamp = [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+                self.record.update(path=path, acknowledgedStat=stamp)
+                self.record["ingestProof"]["stat"] = stamp.copy()
                 self.write_state()
                 self.assert_rejected("UNSAFE_PATH", segment_path=path)
         self.assertEqual(_LINE, raw.read_bytes())
