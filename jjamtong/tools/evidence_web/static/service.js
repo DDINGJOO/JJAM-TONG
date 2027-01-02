@@ -3,6 +3,8 @@
   const $=id=>document.getElementById(id),SVG='http://www.w3.org/2000/svg';
   const state={module:'',q:'',tab:'endpoints',focus:'connected',includePrivate:true,impact:'all',apiRole:'all',snapshotVersion:'current',endpoints:[],classes:[],methods:[],endpointOffset:0,classOffset:0,methodOffset:0,methodSnapshot:null,endpointMore:false,classMore:false,methodMore:false,className:'',selected:null,graph:null,graphMethodId:null,selectedEdge:null,scale:1,revisions:{},controllers:{},didAutoSelect:false,selectedRoute:null,comparison:null,changedMethodIds:new Map(),runtimeContext:null,runtimeSelection:null,runtimeTraces:[],runtimeOffset:0,runtimeMore:false,selectedTrace:null,workspaceGeneration:null,polling:false,runtimeMatch:'route',pipelineStatus:null,applicationOffset:0,applicationLoaded:false,evidenceLogs:[],evidenceLogOffset:0,evidenceLogMore:false,evidenceSelectionKey:'',sbomItems:[],sbomOffset:0,sbomMore:false,sbomQuery:'',sbomComponentId:'',sbomRelationshipOffset:0,sbomRelationshipMore:false,sbomDetail:null,endpointPresentationCounts:null,endpointPresentationHiddenReasons:null};
   const integrityRequests=JjamPresentation.integrityRequestState();
+  const responseScopes=new WeakMap();
+  const displacedFederationFocus=new WeakSet();
   let searchTimer;
   const text=v=>v==null?'—':String(v),short=v=>String(v||'').split('.').pop();
   function sourceLocation(file, line) {
@@ -14,7 +16,12 @@
   function el(tag,props={},children=[]){const n=document.createElement(tag);Object.entries(props).forEach(([k,v])=>k==='text'?n.textContent=text(v):k==='class'?n.className=v:n.setAttribute(k,v));n.append(...children);return n;}
   function svgPath(props){const n=document.createElementNS(SVG,'path');Object.entries(props).forEach(([k,v])=>n.setAttribute(k,v));return n;}
   function setState(id,message,type=''){const n=$(id);n.className='list-state '+type;n.textContent=message;}
-  function begin(slot){state.revisions[slot]=(state.revisions[slot]||0)+1;state.controllers[slot]?.abort();return state.revisions[slot];}
+  function begin(slot){
+    state.revisions[slot]=(state.revisions[slot]||0)+1;
+    // Scoped replies can carry a newer revocation even if their view was superseded.
+    if(!state.accessScope)state.controllers[slot]?.abort();
+    return state.revisions[slot];
+  }
   function current(slot,revision){return state.revisions[slot]===revision;}
   class QueryContractError extends Error {
     constructor(serverContract) {
@@ -23,30 +30,105 @@
     }
   }
   class AccessError extends Error {
-    constructor(status) {
-      super(status===401?'인증이 필요합니다. 로그인 상태를 확인하세요.':'조회 권한이 제한되어 근거를 표시할 수 없습니다.');
+    constructor(status,scope) {
+      super(status===401?'인증이 필요합니다. 로그인 상태를 확인하세요.':scope==='unconfirmed'?
+        '현재 조회 권한을 확인할 수 없습니다.':'조회 권한이 제한되어 근거를 표시할 수 없습니다.');
+    }
+  }
+  class UnverifiedAccessError extends AccessError {
+    constructor() { super(undefined,'unconfirmed'); }
+  }
+  function failUnverifiedAccess(){
+    // No server revision was confirmed. Reject older requests using a local epoch.
+    state.authRevision=(state.authRevision||0)+1;
+    const error=new UnverifiedAccessError();
+    discardRuntimeEvidence();
+    setState('runtimeState',error.message,'error');
+    throw error;
+  }
+  function updateAccessScope(scope,status){
+    if(scope===state.accessScope)return;
+    const previous=state.accessScope;
+    state.accessScope=scope;
+    if(!previous)return;
+    const [runtime,inputs,peers]=scope.split('.');
+    const [,previousInputs,previousPeers]=previous.split('.');
+    const error=new AccessError(status,scope);
+    if(runtime!=='1'){
+      discardRuntimeEvidence();
+      setState('runtimeState',error.message,'error');
+    }else{
+      if(inputs!=='1'&&previousInputs==='1')discardAdditionalEvidence(error);
+      if(peers!==previousPeers){
+        discardFederation(true);
+        const panel=$('federationPanel');
+        if(state.selectedTrace){
+          panel.hidden=false;
+          panel.append(el('p',{class:'list-state',text:'조회 범위가 바뀌었습니다. 현재 Trace를 다시 열어 확인하세요.'}));
+        }
+      }
+    }
+    if(['unconfirmed','denied'].includes(scope)){
+      clearSelection();
+      invalidateApplications();
+      Object.assign(state,{endpoints:[],methods:[],classes:[],methodSnapshot:null,comparison:null});
+      for(const id of ['endpointList','methodList','classList','detailList','identifier',
+        'comparisonContext','sourceDetails','metrics','limitations','wholeCauseSummary','wholeCauseDetails'])
+        $(id).replaceChildren();
+      $('workspace').hidden=true;
+      showPageError(error,'access');
+      $('retryAll').focus();
     }
   }
   async function api(route, params, slot) {
     const queryContractHeader='X-JJAM-TONG-Query-Contract', queryContract='jjamtong.service-query.v2';
+    const requestAuthRevision=state.authRevision;
     const generation=slot==='summary'?params.workspace_generation:state.workspaceGeneration;
     if (generation&&route!=='/api/service/summary'&&route!=='/api/service/pipeline-status')
       params={workspace_generation:generation,...params};
     const controller=new AbortController();
     state.controllers[slot]=controller;
     const query=new URLSearchParams(Object.entries(params).filter(([,value])=>value!==''&&value!=null));
-    const response=await fetch(route+(query.size?'?'+query:''),{
-      headers:{Accept:'application/json',[queryContractHeader]:queryContract},signal:controller.signal,
-    });
+    let response;
+    try {
+      response=await fetch(route+(query.size?'?'+query:''),{
+        headers:{Accept:'application/json',[queryContractHeader]:queryContract},signal:controller.signal,
+      });
+    } catch(error) {
+      if(requestAuthRevision!==state.authRevision)throw new DOMException('', 'AbortError');
+      if(state.accessScope&&error.name!=='AbortError')failUnverifiedAccess();
+      throw error;
+    }
     const serverContract=response.headers?.get(queryContractHeader);
-    if ([401,403].includes(response.status)) throw new AccessError(response.status);
+    if(requestAuthRevision!==state.authRevision)throw new DOMException('', 'AbortError');
+    const scope=response.headers?.get('X-JJAM-TONG-Access-Scope');
+    const revisionHeader=response.headers?.get('X-JJAM-TONG-Access-Revision');
+    if(response.status===401&&state.accessScope){
+      state.authRevision=(state.authRevision||0)+1;
+      updateAccessScope('denied',401);
+    }else if(state.accessScope||scope!=null||revisionHeader!=null){
+      const revision=Number(revisionHeader);
+      const validScope=/^(?:unconfirmed|denied|(?:0\.0|1\.[01])\.[a-f0-9]{64})$/.test(scope);
+      const validRevision=/^[1-9][0-9]*$/.test(revisionHeader)&&Number.isSafeInteger(revision);
+      if(serverContract!==queryContract||!validScope||!validRevision){
+        if(state.accessScope)failUnverifiedAccess();
+        throw new QueryContractError(serverContract);
+      }
+      if(revision<(state.accessRevision||0))throw new DOMException('', 'AbortError');
+      state.accessRevision=revision;
+      updateAccessScope(scope,response.status);
+    }
+    const responseRevision=state.accessRevision;
+    if ([401,403].includes(response.status)) throw new AccessError(response.status,state.accessScope);
     if (serverContract!==queryContract) throw new QueryContractError(serverContract);
     let data;
     try { data=await response.json(); } catch { throw new Error('서버 응답을 읽을 수 없습니다.'); }
+    if(responseRevision!==state.accessRevision||requestAuthRevision!==state.authRevision)throw new DOMException('', 'AbortError');
     if (!response.ok) {
       if (data.error==='QUERY_CONTRACT_MISMATCH') throw new QueryContractError(serverContract);
       throw new Error(data.message||data.error||'조회에 실패했습니다.');
     }
+    if(scope&&data&&typeof data==='object')responseScopes.set(data,responseRevision);
     return data;
   }
   function showPageError(error, slot) {
@@ -100,7 +182,7 @@
       await loadList(tab,true,undefined,{data,revision,comparison,context});
     } catch (error) {
       if (!current('summary',revision)||error.name==='AbortError'||(!loadingList&&!viewUnchanged())) return;
-      if (!(error instanceof QueryContractError)) {
+      if (!(error instanceof QueryContractError||error instanceof UnverifiedAccessError)) {
         clearSelection();
         $('workspace').hidden=true;
       }
@@ -329,19 +411,64 @@
   function selectClass(item){state.module=item.module;state.className=item.className;state.q='';$('moduleFilter').value=item.module;$('search').value='';state.focus='all';document.querySelectorAll('[data-focus]').forEach(c=>c.setAttribute('aria-pressed',String(c.dataset.focus==='all')));$('methodsHeading').textContent=short(item.className)+' 메서드';activateTab('methods');}
   function methodLabel(method,fallback='변경 대상'){return method?short(method.className)+'.'+method.name:fallback;}
   async function loadCollectionStatus(){const rev=begin('collectionHealth');try{const data=await api('/api/service/collection-status',{},'collectionHealth');if(!current('collectionHealth',rev))return;const panel=$('collectionState');panel.hidden=data.status==='NOT_CONFIGURED';const view=JjamPresentation.collectionHealth(data);const wasOpen=!!panel.querySelector('details')?.open;const details=el('details',{},[el('summary',{text:'무결성·수집 출처 확인'}),...view.details.map(item=>el('p',{text:item.module+' · '+item.text}))]);details.open=wasOpen;panel.replaceChildren(el('span',{text:view.text}),details);panel.className='helper '+(view.warning?'error':'');}catch(error){if(current('collectionHealth',rev)&&error.name!=='AbortError'){const panel=$('collectionState');panel.hidden=false;panel.textContent='Trace 수집 상태를 확인할 수 없습니다. 저장된 Trace의 존재와 별개입니다.';}}}
-  function renderFederation(data,selection){const traceId=data.trace?.traceId,panel=$('federationPanel'),key=JSON.stringify({selection,traceId,generation:state.workspaceGeneration,federation:data.federation&&{...data.federation,members:(data.federation.members||[]).map(member=>({...member,trace:member.trace&&{...member.trace,source:undefined}}))}});if(!panel.hidden&&renderFederation.lastKey===key)return;renderFederation.lastKey=key;JjamFederation.render(panel,data.federation,async(memberId,methodId)=>{if(state.runtimeSelection!==selection||state.selectedTrace?.traceId!==traceId)throw new Error('선택이 바뀌었습니다. 현재 Trace에서 다시 조회하세요.');const result=await api('/api/service/federated-graph',{...runtimeDetailParams(selection,traceId),target_member_id:memberId,target_method_id:methodId},'federatedGraph');if(state.runtimeSelection!==selection||state.selectedTrace?.traceId!==traceId)throw new Error('선택이 바뀌었습니다. 현재 Trace에서 다시 조회하세요.');return result;});}
+  function focusSourceFrom(panel){
+    const focused=document.activeElement;
+    if(focused&&panel.contains(focused)&&!$('detailBody').hidden){
+      $('navigateMethod').focus();
+      if(document.activeElement!==focused)return focused;
+    }
+  }
+  function discardFederation(restoreFocus=false){
+    const panel=$('federationPanel');
+    const displaced=restoreFocus&&focusSourceFrom(panel);
+    if(displaced)displacedFederationFocus.add(displaced);
+    renderFederation.lastKey=null;
+    panel.replaceChildren();
+    panel.hidden=true;
+  }
+  function renderFederation(data,selection){
+    if(responseScopes.has(data)&&responseScopes.get(data)!==state.accessRevision)return;
+    const traceId=state.selectedTrace?.traceId,panel=$('federationPanel');
+    const federation=data.federation;
+    const key=JSON.stringify({selection,traceId,generation:state.workspaceGeneration,
+      federation:federation&&{...federation,members:(federation.members||[]).map(
+        member=>({...member,trace:member.trace&&{...member.trace,source:undefined}}))}});
+    if(!panel.hidden&&renderFederation.lastKey===key)return;
+    renderFederation.lastKey=key;
+    JjamFederation.render(panel,federation,async(memberId,methodId,activation)=>{
+      if(state.runtimeSelection!==selection||state.selectedTrace?.traceId!==traceId)return;
+      const trace=state.selectedTrace;
+      const scope=state.accessScope;
+      const result=await api('/api/service/federated-graph',
+        {...runtimeDetailParams(selection,traceId),target_member_id:memberId,target_method_id:methodId},'federatedGraph');
+      if(state.runtimeSelection!==selection||state.selectedTrace!==trace||!activation.current())return;
+      if(responseScopes.has(result)&&responseScopes.get(result)!==state.accessRevision)return;
+      if(scope!==state.accessScope||!result.graph)renderFederation(result,selection);
+      const restoreFocus=displacedFederationFocus.has(activation.button)&&document.activeElement===$('navigateMethod');
+      activation.show(result,restoreFocus);
+    });
+  }
   function runtimeAvailability(value){return {LINKED:'같은 버전 연결됨',NOT_CONFIGURED:'연결 설정 없음',MISMATCH:'빌드·소스 불일치',UNRESOLVED:'선택 심볼 미해결'}[value]||text(value||'상태 미확인');}
   function runtimeBasis(value){return value==='HTTP_ROUTE_OBSERVED'?'HTTP 메서드·경로를 직접 관측한 SERVER Trace':value==='HANDLER_EXECUTION_CANDIDATE'?'handler 실행 기반 Trace 후보 (API URL 직접 관측 아님)':value==='METHOD_EXECUTION_CANDIDATE'?'메서드 실행 기반 Trace 후보':text(value||'선택별 저장 Trace 조회');}
-  function resetAdditionalEvidence(){
+  function resetAdditionalEvidence(close=false){
+    if(close)for(const id of ['logEvidenceDetails','logEvidenceReasons','sbomEvidenceDetails','sbomEvidenceReasons'])$(id).open=false;
     Object.assign(state,{evidenceLogs:[],evidenceLogOffset:0,evidenceLogMore:false,evidenceLogData:null,evidenceSelectionKey:'',sbomItems:[],sbomOffset:0,sbomMore:false,sbomQuery:'',sbomComponentId:'',sbomRelationshipOffset:0,sbomRelationshipMore:false,sbomRelationships:[],sbomDetail:null,sbomData:null,evidenceRequest:null});
     $('additionalEvidenceSummary').textContent='선택한 API 또는 메서드를 확인하면 같은 선택·버전의 추가 근거 입력을 조회합니다.';
     setState('additionalEvidenceState','');$('retryAdditionalEvidence').hidden=true;
     $('logEvidenceSummary').textContent='로그 메타데이터';$('sbomEvidenceSummary').textContent='SBOM 구성요소 목록';
     for(const id of ['logEvidenceList','sbomEvidenceList','sbomRelationshipList','logEvidenceReasonList','sbomEvidenceReasonList'])$(id).replaceChildren();
     $('moreLogEvidence').hidden=true;$('moreSbomEvidence').hidden=true;$('moreSbomRelationships').hidden=true;$('sbomComponentDetail').hidden=true;$('sbomEvidenceSearch').value='';$('sbomEvidencePage').textContent='';
+    $('sbomComponentSummary').textContent='';
+    for(const id of ['moreLogEvidence','moreSbomEvidence','moreSbomRelationships'])$(id).disabled=false;
+  }
+  function discardAdditionalEvidence(error){
+    focusSourceFrom($('additionalEvidence'));
+    begin('evidenceInputs');
+    resetAdditionalEvidence(true);
+    setState('additionalEvidenceState',error.message,'error');
   }
   function resetIntegrityPanel(){begin('traceIntegrity');integrityRequests.clear();const panel=$('traceIntegrityPanel'),retry=$('retryTraceIntegrity');delete panel.dataset.querySignature;panel.hidden=true;panel.replaceChildren();retry.hidden=true;if(!retry.dataset.bound){retry.dataset.bound='true';retry.addEventListener('click',()=>state.selectedTrace&&state.runtimeSelection&&loadTraceIntegrity(state.runtimeSelection,state.selectedTrace.traceId));}}
-  function resetRuntimePanel(){const panel=$('runtimePanel');panel.hidden=true;$('runtimeContext').replaceChildren();$('runtimeSummary').textContent='API는 직접 관측한 경로와 handler 실행 후보를 구분합니다. 자동 확인은 수집기가 저장한 결과를 주기적으로 조회합니다.';resetAdditionalEvidence();resetIntegrityPanel();setState('runtimeState','');$('runtimeList').replaceChildren();$('moreRuntime').hidden=true;$('retryRuntime').hidden=true;$('traceDetail').hidden=true;$('traceSpans').replaceChildren();$('federationPanel').hidden=true;$('retryTrace').hidden=true;}
+  function resetRuntimePanel(closeEvidence=false){const panel=$('runtimePanel');panel.hidden=true;$('runtimeContext').replaceChildren();$('runtimeSummary').textContent='API는 직접 관측한 경로와 handler 실행 후보를 구분합니다. 자동 확인은 수집기가 저장한 결과를 주기적으로 조회합니다.';resetAdditionalEvidence(closeEvidence);resetIntegrityPanel();setState('runtimeState','');$('runtimeList').replaceChildren();$('moreRuntime').hidden=true;$('retryRuntime').hidden=true;$('traceDetail').hidden=true;$('traceSpans').replaceChildren();discardFederation();$('retryTrace').hidden=true;}
   function runtimeSelectionFor(item,method){const snapshot=method?.snapshotVersion||version(item);return item?.httpMethod&&item.handlerId?{endpoint_id:item.id,version:snapshot,label:item.httpMethod+' '+item.path}:{method_id:method?.id||item?.id,version:snapshot,label:methodLabel(method,'선택한 메서드')};}
   function runtimeSelectionParams(selection){return {...versionParams(selection.version),...(selection.endpoint_id?{endpoint_id:selection.endpoint_id,match:state.runtimeMatch}:{method_id:selection.method_id})};}
   function runtimeParams(selection,offset=0){return {...runtimeSelectionParams(selection),limit:30,offset};}
@@ -352,6 +479,28 @@
   }
   function bindAdditionalEvidence(){
     const retry=$('retryAdditionalEvidence'),traceId=()=>state.evidenceSelectionKey.split('|').slice(-2,-1)[0];if(retry.dataset.bound)return;retry.dataset.bound='true';
+    const panel=$('additionalEvidence');
+    panel.addEventListener('click',async event=>{
+      const details=event.target.closest('summary')?.parentElement;
+      const selection=state.runtimeSelection, selectedTrace=state.selectedTrace?.traceId;
+      if(details?.tagName!=='DETAILS'||!state.accessScope||details.open||!selection)return;
+      event.preventDefault();
+      if(details.parentElement===panel){
+        if(await loadAdditionalEvidence(selection,true,selectedTrace))details.open=true;
+        return;
+      }
+      // Revalidate nested disclosures without replacing the focused summary or cached page.
+      const key=state.evidenceSelectionKey;
+      const active=()=>details.isConnected&&state.evidenceSelectionKey===key&&state.runtimeSelection===selection;
+      try{
+        await api('/api/service/evidence-inputs',evidenceParams(selection,selectedTrace),'evidenceDisclosure');
+        if(active())details.open=true;
+      }catch(error){
+        if(!active()||error.name==='AbortError')return;
+        if(error instanceof AccessError)discardAdditionalEvidence(error);
+        else setState('additionalEvidenceState',error.message,'error');
+      }
+    });
     retry.addEventListener('click',()=>{const request=state.evidenceRequest;if(request&&request.selection===state.runtimeSelection)void loadAdditionalEvidence(request.selection,false,request.traceId,request.action);});
     $('moreLogEvidence').addEventListener('click',()=>state.runtimeSelection&&loadAdditionalEvidence(state.runtimeSelection,false,traceId(),'logs'));
     $('moreSbomEvidence').addEventListener('click',()=>state.runtimeSelection&&loadAdditionalEvidence(state.runtimeSelection,false,traceId(),'components'));
@@ -416,11 +565,9 @@
       if(!['MATCHED','PARTIAL'].includes(logs.status))Object.assign(state,{evidenceLogData:logs,evidenceLogs:[],evidenceLogOffset:0,evidenceLogMore:false});
       if(!['MATCHED','PARTIAL'].includes(sbom.status))Object.assign(state,{sbomData:sbom,sbomItems:[],sbomOffset:0,sbomMore:false,sbomRelationships:[],sbomRelationshipOffset:0,sbomRelationshipMore:false,sbomDetail:state.sbomComponentId?{status:'UNRESOLVED',reasons:sbom.reasons||[],component:null}:null});
       renderAdditionalEvidence(data,selection);
+      return true;
     }catch(error){if(current('evidenceInputs',rev)&&state.runtimeSelection===selection&&state.evidenceSelectionKey===key&&error.name!=='AbortError'){if(error instanceof AccessError){
-        resetAdditionalEvidence();
-        $('sbomComponentSummary').textContent='';
-        $('additionalEvidenceSummary').textContent=error.message;
-        setState('additionalEvidenceState',error.message,'error');
+        discardAdditionalEvidence(error);
         return;
       }
       setState('additionalEvidenceState',error.message+' 선택·검색·구성요소를 유지합니다. 다시 시도하세요.','error');$('retryAdditionalEvidence').hidden=false;}}
@@ -435,15 +582,13 @@
   function renderRuntimeScope(context){if(context?.error){$('runtimeScope').textContent=context.error;return;}const binding=runtimeBinding(context),availability=binding?.availability||'NOT_CONFIGURED',scope=state.snapshotVersion==='baseline'?'기준 스냅샷':'현재 스냅샷';$('runtimeScope').textContent=availability==='LINKED'?scope+' · 같은 버전의 저장 Trace 연결':availability==='MISMATCH'?scope+'의 런타임 연결은 있으나 빌드·소스 일치가 확인되지 않았습니다.':scope+'의 런타임 Trace 연결은 설정되지 않았습니다. 소스 탐색은 계속 사용할 수 있습니다.';}
   async function loadRuntimeContext(){const rev=begin('runtimeContext');try{const data=await api('/api/service/runtime-context',{},'runtimeContext');if(current('runtimeContext',rev)){state.runtimeContext=data;renderRuntimeScope(data);}return data;}catch(error){if(current('runtimeContext',rev)&&error.name!=='AbortError'){state.runtimeContext={bindings:[],error:message(error)};renderRuntimeScope(state.runtimeContext);}return state.runtimeContext;}}
   function discardRuntimeEvidence() {
-    begin('runtimeTrace'); begin('evidenceInputs');
+    focusSourceFrom($('runtimePanel'));
+    for(const slot of ['runtimeList','runtimeTrace','runtimeContext','runtimePoll','runtimeDetailPoll','evidenceInputs'])begin(slot);
     state.runtimeTraces=[]; state.runtimeOffset=0; state.runtimeMore=false;
     state.selectedTrace=null; state.requestedTrace=null; state.runtimeResponse=null;
     state.runtimeContext={bindings:[],error:'조회 권한을 확인하세요.'};
     renderRuntimeScope(state.runtimeContext);
-    resetRuntimePanel();
-    $('federationPanel').replaceChildren();
-    $('traceIntegrityPanel').replaceChildren();
-    $('sbomComponentSummary').textContent='';
+    resetRuntimePanel(true);
     setState('traceState','');
     $('traceTitle').textContent=''; $('traceSummary').textContent='';
     $('traceCheckedAt').textContent=''; $('runtimePanel').hidden=false;
@@ -468,7 +613,7 @@
         begin('runtimeTrace'); resetIntegrityPanel();
         state.runtimeTraces=[]; state.selectedTrace=null;
         $('traceDetail').hidden=true; $('traceSpans').replaceChildren();
-        $('federationPanel').hidden=true;
+        discardFederation();
         void loadAdditionalEvidence(selection,true);
       }
       state.runtimeResponse=data; state.confirmedMatch=state.runtimeMatch;
@@ -790,7 +935,17 @@
       const detail=await api('/api/service/runtime-trace',runtimeDetailParams(selection,opened.traceId),'runtimeDetailPoll');
       if(state.runtimeSelection!==selection||state.selectedTrace!==opened||!current('runtimeTrace',traceRevision)||mode!==state.runtimeMatch)return;
       renderRuntimeContext(detail,selection);renderTrace({traceId:opened.traceId,...(detail.trace||{})},detail);renderFederation(detail,selection);if(detail.availability==='LINKED'&&detail.trace)void loadTraceIntegrity(selection,opened.traceId,true);else resetIntegrityPanel();
-    }catch(error){if(error.name!=='AbortError'){$('pipelineState').hidden=false;if(error instanceof AccessError){discardRuntimeEvidence();$('pipelineState').textContent=error.message;return;}$('pipelineState').textContent=error.message+' 자동 확인 실패 · 현재 결과를 유지합니다. 마지막 성공 확인은 Trace 상세에 표시합니다. 다시 불러오기로 재시도할 수 있습니다.';}}
+    }catch(error){
+      if(error.name==='AbortError')return;
+      const panel=$('pipelineState');
+      panel.hidden=false;
+      if(error instanceof AccessError){
+        if(!(error instanceof UnverifiedAccessError))discardRuntimeEvidence();
+        panel.textContent=error.message;
+        return;
+      }
+      panel.textContent=error.message+' 자동 확인 실패 · 현재 결과를 유지합니다. 마지막 성공 확인은 Trace 상세에 표시합니다. 다시 불러오기로 재시도할 수 있습니다.';
+    }
     finally{state.polling=false;}
   }
   function bind(){$('applicationPanel').addEventListener('toggle',()=>{if($('applicationPanel').open&&!state.applicationLoaded&&!$('workspace').hidden)void loadApplications(true);});$('retryApplications').addEventListener('click',()=>loadApplications(true));$('moreApplications').addEventListener('click',()=>loadApplications(false));$('retryAll').addEventListener('click',loadSummary);$('retryEndpoints').addEventListener('click',()=>loadList('endpoints',true));$('retryClasses').addEventListener('click',()=>loadList('classes',true));$('retryMethods').addEventListener('click',()=>loadList('methods',true));$('retryGraph').addEventListener('click',()=>state.graphMethodId&&loadGraph(state.graphMethodId,state.selected?.snapshotVersion||'current'));$('retryRuntime').addEventListener('click',()=>state.runtimeSelection&&loadRuntime(state.runtimeSelection,true));$('refreshRuntime').addEventListener('click',()=>state.runtimeSelection&&loadRuntime(state.runtimeSelection,true));$('moreRuntime').addEventListener('click',()=>state.runtimeSelection&&loadRuntime(state.runtimeSelection,false));$('retryTrace').addEventListener('click',()=>state.requestedTrace&&loadRuntimeTrace(state.requestedTrace));$('moduleFilter').addEventListener('change',e=>{state.module=e.target.value;state.className='';reset('모듈 범위가 바뀌었습니다. 목록에서 다시 선택하세요.');refreshApplications();});$('impactFilter').addEventListener('change',e=>{state.impact=e.target.value;clearSelection('변경 영향 범위가 바뀌었습니다. 목록에서 다시 선택하세요.');loadList('endpoints',true);});$('apiRoleFilter').addEventListener('change',e=>{state.apiRole=e.target.value;renderList('endpoints');});$('search').addEventListener('input',queueSearch);$('includePrivate').addEventListener('change',e=>{state.includePrivate=e.target.checked;if(state.graph)renderGraph(state.graph);if(state.tab==='methods')loadList('methods',true);});document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>activateTab(b.dataset.tab)));document.querySelectorAll('[data-focus]').forEach(b=>b.addEventListener('click',()=>{state.focus=b.dataset.focus;state.className='';$('methodsHeading').textContent='메서드';document.querySelectorAll('[data-focus]').forEach(c=>c.setAttribute('aria-pressed',String(c===b)));clearSelection('메서드 범위가 바뀌었습니다. 목록에서 다시 선택하세요.');loadList('methods',true);}));$('moreEndpoints').addEventListener('click',()=>loadList('endpoints',false));$('moreClasses').addEventListener('click',()=>loadList('classes',false));$('moreMethods').addEventListener('click',()=>loadList('methods',false));$('zoomIn').addEventListener('click',()=>applyScale(state.scale+.1));$('zoomOut').addEventListener('click',()=>applyScale(state.scale-.1));$('fitGraph').addEventListener('click',fitGraph);$('rootGraph').addEventListener('click',()=>document.querySelector('.graph-node.root')?.scrollIntoView({behavior:'smooth',block:'center',inline:'center'}));$('navigateMethod').addEventListener('click',()=>{$('graphViewport').focus();$('graphViewport').scrollIntoView({behavior:'smooth',block:'center'});});$('navigateRuntime').addEventListener('click',()=>{$('runtimePanel').scrollIntoView({behavior:'smooth',block:'start'});$('refreshRuntime').focus();});$('runtimeMatch').addEventListener('change',e=>{state.runtimeMatch=e.target.value;if(state.runtimeSelection)void loadRuntime(state.runtimeSelection,true);});const v=$('graphViewport');let drag;const stop=()=>{drag=null;v.classList.remove('dragging');};v.addEventListener('pointerdown',e=>{if(e.target!==v&&e.target!==$('graphPlane')&&e.target!==$('graphEdges'))return;drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:v.scrollLeft,top:v.scrollTop};v.classList.add('dragging');v.setPointerCapture(e.pointerId);});v.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;v.scrollLeft=drag.left-(e.clientX-drag.x);v.scrollTop=drag.top-(e.clientY-drag.y);});v.addEventListener('pointerup',stop);v.addEventListener('pointercancel',stop);}
