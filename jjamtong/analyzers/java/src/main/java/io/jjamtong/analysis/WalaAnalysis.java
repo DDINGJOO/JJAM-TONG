@@ -22,6 +22,10 @@ final class WalaAnalysis {
         return run(config, List.of());
     }
     static Map<String, Object> run(Config config, List<Path> dependencies) throws Exception {
+        return run(config, dependencies, false);
+    }
+
+    static Map<String, Object> run(Config config, List<Path> dependencies, boolean offline) throws Exception {
         var packageScope = Main.PackageScope.from(config);
         var scope = AnalysisScopeReader.instance.makeJavaBinaryAnalysisScope(config.artifact().toString(), null);
         List<JarFile> libraries = new ArrayList<>();
@@ -100,7 +104,7 @@ final class WalaAnalysis {
                     if (method.isNative()) unresolved.add(Model.obj("method", methodKey, "reason", "native-body-unavailable"));
                 }
             }
-            if (methods.isEmpty() || calls.isEmpty()) throw new IllegalStateException("WALA produced no included methods or calls");
+            if (methods.isEmpty() || (!offline && calls.isEmpty())) throw new IllegalStateException("WALA produced no included methods or calls");
             return Model.obj("version", "1.9.0", "algorithm", "CHA", "kind", "static-possible-call", "applicationOnly", true, "entrypoints", Model.sorted(entrypointKeys), "reflectionPolicy", "not-inferred", "reachability", config.allMethods() ? "all-included-concrete-methods-as-synthetic-roots" : "entrypoint-reachable-call-edges-only", "methods", Model.sorted(methods), "calls", Model.sorted(calls), "unresolved", Model.sorted(unresolved), "excluded", Model.sorted(excluded));
         } finally {
             for (JarFile library : libraries) library.close();

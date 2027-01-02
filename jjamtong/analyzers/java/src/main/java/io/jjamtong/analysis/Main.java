@@ -4,6 +4,7 @@ import com.google.gson.JsonParser;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -11,6 +12,7 @@ import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 public final class Main {
+    private static final int UNSUPPORTED_OFFLINE_INPUT = 4;
     private static final int PACKAGE_NAME_LIMIT = 256;
     private static final int PACKAGE_RULE_LIMIT = 256;
     // Java identifier characters without ignorable characters, as in the index consumers.
@@ -19,33 +21,49 @@ public final class Main {
 
     private Main() { }
     public static void main(String[] args) {
-        try { analyze(parse(args)); }
-        catch (Exception failure) {
+        boolean offline = args.length > 0 && args[0].equals("--offline");
+        try {
+            analyze(parse(offline ? Arrays.copyOfRange(args, 1, args.length) : args), offline);
+        } catch (OfflineInputCheck.UnsupportedInput failure) {
+            System.err.println("unsupported offline input: " + failure.getMessage());
+            System.exit(UNSUPPORTED_OFFLINE_INPUT);
+        } catch (Exception failure) {
             System.err.println("analysis failed: " + failure.getClass().getSimpleName() + ": " + failure.getMessage());
             System.exit(1);
         }
     }
 
     static void analyze(Config config) throws Exception {
+        analyze(config, false);
+    }
+
+    private static void analyze(Config config, boolean offline) throws Exception {
         if (!List.of("17", "21").contains(System.getProperty("java.specification.version"))) throw new IllegalArgumentException("run this experimental adapter on JDK 17 or 21");
         if (!Files.isDirectory(config.sourceRoot()) || !Files.isRegularFile(config.artifact()) || !Files.isRegularFile(config.metadata())) throw new IllegalArgumentException("missing source-root, plain artifact, or metadata input");
         if (config.boot() && !System.getProperty("java.specification.version").equals("21")) throw new IllegalArgumentException("Spring Boot analysis requires JDK 21");
+        if (offline && config.boot()) throw new OfflineInputCheck.UnsupportedInput("offline analysis requires a plain JAR");
         String metadataDigest = Model.sha256(config.metadata());
         var metadata = JsonParser.parseString(Files.readString(config.metadata()));
         if (!metadata.isJsonObject()) throw new IllegalArgumentException("metadata must be a JSON object");
         String artifactDigest = Model.sha256(config.artifact()), sourceDigest = Model.sourceDigest(config.sourceRoot());
         try (var input = AnalysisInput.open(config.artifact(), config.boot())) {
+            if (offline) OfflineInputCheck.validateClasses(input.artifact());
             Config analysisConfig = config.withArtifact(input.artifact());
-            var parserResult = JavaParserAnalysis.run(analysisConfig, input.dependencies());
-            var walaResult = WalaAnalysis.run(analysisConfig, input.dependencies());
+            var parserResult = JavaParserAnalysis.run(analysisConfig, input.dependencies(), offline);
+            var walaResult = WalaAnalysis.run(analysisConfig, input.dependencies(), offline);
             if (!artifactDigest.equals(Model.sha256(config.artifact())) || !sourceDigest.equals(Model.sourceDigest(config.sourceRoot())) || !metadataDigest.equals(Model.sha256(config.metadata()))) throw new IllegalStateException("analysis inputs changed during analysis");
             Map<String, Object> inputEvidence = Model.obj("artifactSha256", artifactDigest, "classInputSha256", input.classInputSha256(), "sourceTreeSha256", sourceDigest, "metadataInputSha256", metadataDigest);
             if (config.boot()) inputEvidence.put("dependencyArtifacts", input.dependencyEvidence());
+            String dependencyMode = config.boot()
+                    ? "boot-nested-libraries-from-exact-artifact" : "published-Maven-Central-binaries";
+            if (offline) dependencyMode = "offline-supplied-runtime-jars";
             Map<String, Object> result = Model.obj(
                 "schema", "jjamtong.methods.v1", "status", "complete-with-limitations", "module", config.module(), "metadata", metadata,
                 "input", inputEvidence,
                 "scope", Model.obj("includePackage", config.includePackage(), "excludedPackages", config.excludedPackages()),
-                "provenance", Model.obj("adapterVersion", "0.2.4", "javaVersion", System.getProperty("java.version"), "javaVendor", System.getProperty("java.vendor"), "maximumBytecodeRelease", config.boot() ? 21 : 17, "dependencyMode", config.boot() ? "boot-nested-libraries-from-exact-artifact" : "published-Maven-Central-binaries"),
+                "provenance", Model.obj("adapterVersion", offline ? "0.2.4-offline.2" : "0.2.4",
+                        "javaVersion", System.getProperty("java.version"), "javaVendor", System.getProperty("java.vendor"),
+                        "maximumBytecodeRelease", config.boot() ? 21 : 17, "dependencyMode", dependencyMode),
                 "tools", Model.obj("javaparser", parserResult, "wala", walaResult),
                 "limitations", List.of("Static declaration resolution and CHA candidates are separate evidence kinds, not observed execution.", config.allMethods() ? "All included concrete methods are synthetic CHA roots; this over-approximates framework dispatch, not actual route reachability." : "CHA edges are reachable from the configured main; method inventory also includes unreachable declarations.", "Reflection targets, native bodies and external library calls are not inferred as application execution.", config.boot() ? "Experimental Java 21 Spring Boot JAR input; application classes only, nested libraries resolve types but are not application graph nodes. Spring proxies, reflection and dependency injection feasibility are not modeled." : "Java 17 plain-JAR fixtures with the included application package and JDK dependencies are supported by this adapter.", "JavaParser explicit source calls do not model implicit constructors, initializers, lambda attribution, generated methods or bridge methods as equivalent to bytecode.", "Matching source and JAR input digests preserve provenance but do not prove that the JAR was built from this source; callers must verify their build manifest."));
             long outputBytes = ResultPublication.publish(config.output(), result);
