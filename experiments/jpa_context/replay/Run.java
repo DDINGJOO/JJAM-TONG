@@ -1,6 +1,7 @@
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.net.JarURLConnection;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,7 +24,12 @@ public final class Run {
         Path jar = Path.of(args[0]);
         for (int index = 1; index < args.length; index++) {
             Class<?> type = Class.forName(args[index]);
-            Path loadedFrom = Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI());
+            var location = type.getProtectionDomain().getCodeSource().getLocation();
+            if (location.openConnection() instanceof JarURLConnection nested) {
+                require(nested.getEntryName().equals("BOOT-INF/classes/"));
+                location = nested.getJarFileURL();
+            }
+            Path loadedFrom = Path.of(location.toURI());
             require(Files.isSameFile(jar, loadedFrom));
             Evidence.methods(type);
         }

@@ -180,7 +180,7 @@ def _declaration_lines(owners):
 def _source_file(record, *, source_paths, allow_groups):
     if "sourceGroup" in record:
         group = record["sourceGroup"]
-        if allow_groups and type(group) is int and group > 0 and not {"source", "line"} & record.keys():
+        if allow_groups and type(group) is int and group > 0 and not {"source", "line", "column"} & record.keys():
             return group
         return None
     source = record.get("source")
@@ -203,7 +203,7 @@ def _call_site_issue(record, declaration, source_file, declaration_lines):
     if line < caller_line:
         return "CALL_SITE_BEFORE_DECLARATION"
     # Top-level callables and members of the same binary owner cannot nest
-    # inside this callable. A shared line gives no ordering without columns.
+    # inside this callable. Declaration start lines cannot order a shared line.
     issue = None
     caller_key = _record_key(declaration)
     for owner in (declaration["class"], None):
@@ -329,6 +329,7 @@ def _direct_calls(index, parser, entry, lookup, declaration, source_file, displa
         reasons.add("INCONSISTENT_METHOD_INVENTORY")
     targets = {entry: declaration}
     calls = []
+    seen_rows = set()
     for record in parser["calls"]:
         caller = _method_key(record.get("caller")) if isinstance(record, dict) else None
         if caller not in known_owners:
@@ -363,9 +364,24 @@ def _direct_calls(index, parser, entry, lookup, declaration, source_file, displa
                 or (target[2] == "<init>") != (kind == "declared-constructor-call")):
             reasons.add("UNSUPPORTED_CALL_KIND")
             continue
+        # The map reports one row per target, kind, file and line. Screened
+        # publications can preserve equality through their index-local groups.
+        has_location = issue in {None, _CALLER_LOCATION_AMBIGUOUS}
+        row_key = None
+        if has_location:
+            row_key = (target, kind, record["source"], record["line"])
+        else:
+            file_group, line_group = source_file(record), record.get("callLineGroup")
+            if (type(file_group) is int and file_group == source_file(owner)
+                    and type(line_group) is int and line_group > 0):
+                row_key = (target, kind, file_group, line_group)
+        if row_key in seen_rows:
+            continue
         if len(calls) == CALL_LIMIT:
             reasons.add("CALL_LIMIT_REACHED")
             continue
+        if row_key is not None:
+            seen_rows.add(row_key)
         if target not in targets:
             targets[target] = _project_declaration(
                 lookup_declaration_from_source(index, target, **lookup)
@@ -375,8 +391,7 @@ def _direct_calls(index, parser, entry, lookup, declaration, source_file, displa
             reasons.add("TARGET_DECLARATION_UNAVAILABLE")
         # A shared declaration boundary leaves attribution uncertain even
         # when the approved publication supplies a usable path and line.
-        if (issue in {None, _CALLER_LOCATION_AMBIGUOUS}
-                and display_paths is not None and record["source"] in display_paths):
+        if has_location and display_paths is not None and record["source"] in display_paths:
             site = {"status": "MATCHED", "source": record["source"], "line": record["line"],
                     "pathBasis": "source-root", "lineKind": "call-site"}
         else:

@@ -334,20 +334,27 @@ def _screen_source_labels(root, sources, labels, language_level):
 
 def _publish_source_locations(parser, paths, source_groups):
     published = dict(parser)
+    group_fields = {"sourceGroup", "callLineGroup"}
+    location_fields = {"source", "line", "column"} | group_fields
+    call_line_groups = {}
     for field in ("methods", "calls", "unresolved", "excluded"):
         if field not in parser:
             continue
         rows = []
         for row in parser[field]:
-            if isinstance(row, dict) and ({"source", "line", "sourceGroup"} & row.keys()):
+            if isinstance(row, dict) and location_fields & row.keys():
                 path = row.get("source")
                 if isinstance(path, str) and path in paths:
-                    row = {key: value for key, value in row.items() if key != "sourceGroup"}
+                    row = {key: value for key, value in row.items() if key not in group_fields}
                 else:
                     group = source_groups.get(path) if isinstance(path, str) else None
-                    row = {key: value for key, value in row.items() if key not in {"source", "line", "sourceGroup"}}
+                    line = row.get("line")
+                    row = {key: value for key, value in row.items() if key not in location_fields}
                     if group is not None:
                         row["sourceGroup"] = group
+                        if field == "calls" and type(line) is int and line > 0:
+                            # Preserve same-line equality without storing the source position.
+                            row["callLineGroup"] = call_line_groups.setdefault((group, line), len(call_line_groups) + 1)
             rows.append(row)
         published[field] = rows
     return published
@@ -413,8 +420,8 @@ def create_index(analysis, manifest, artifact, sources, run_id, *, include_sourc
     for display. The publisher screens paths and provenance labels against
     the verified source. The default index keeps the original analyzer
     evidence. Use approve_source_display for terminal approval of that index.
-    Other JavaParser locations retain only an index-local file group when the
-    source file is verified. A full inventory requires every path to pass.
+    Other JavaParser locations use index-local groups for verified files and
+    for the original lines of resolved calls. A full inventory requires every path to pass.
     """
     if not IDENTIFIER.fullmatch(run_id):
         raise ValueError("Invalid analysis run ID")
@@ -603,7 +610,7 @@ def _diagnostic_pages(records, key, offset, *, inventory=None):
         page = pages[group]
         if offset <= page["count"] < offset + DIAGNOSTIC_PAGE_SIZE:
             site = {"reason": reason, **counts}
-            for name in ("line", "bytecodeIndex"):
+            for name in ("line", "column", "bytecodeIndex"):
                 if name in record:
                     site[name] = record[name]
             if target:
@@ -622,6 +629,9 @@ def _diagnostic_pages(records, key, offset, *, inventory=None):
         for name in ("line", "bytecodeIndex"):
             if name in record and (type(record[name]) is not int or record[name] < -1):
                 return None
+        if "column" in record and (type(record["column"]) is not int or record["column"] <= 0
+                                   or record.get("line", -1) <= 0):
+            return None
         if inventory is None:
             reason = record.get("reason")
             if not isinstance(reason, str) or not reason.strip():

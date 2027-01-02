@@ -50,12 +50,20 @@ class StaticCallMapTest(unittest.TestCase):
         cls.java_version = java.properties["java.version"]
         cls.fixtures = {layout: (publish(java, layout), publish(java, layout, replacement=True))
                         for layout in ("flat", "nested")}
-        shared_boundary = (
+        extra_members = (
             "    static int boundaryCaller() {",
             "        return 1 + start(); } static void boundaryNeighbor() {}",
             "    static int compact(int marker) { return start(); } static void compact() {}",
+            "    static void atCallLimit() {",
+            "        start(); start();",
+            *("        start();" for _ in range(19)),
+            "    }",
+            "    static void distinctTargets() {",
+            "        " + "start(); " * 20 + "idle();",
+            "        start();",
+            "    }",
         )
-        cls.moved = {layout: publish(java, layout, moved=True, extra_members=shared_boundary)
+        cls.moved = {layout: publish(java, layout, moved=True, extra_members=extra_members)
                      for layout in cls.fixtures}
         cls.indexes_without_inventory = {}
 
@@ -1640,17 +1648,75 @@ class StaticCallMapTest(unittest.TestCase):
         fixture = self.fixtures["nested"][0]
         parser = fixture.analysis["tools"]["javaparser"]
         rows = [row for row in parser["calls"] if row["caller"] == fixture.many]
-        self.assertEqual(len(rows), 21)
+        self.assertEqual(len(rows), 22)
+        self.assertEqual(len({(row["source"], row["line"]) for row in rows}), 21)
         first = min(rows, key=lambda row: row["line"])
-        line = (fixture.source_root / first["source"]).read_text(encoding="utf-8").splitlines()[first["line"] - 1]
-        statement, repeated, trailing = line.strip().split(";")
-        self.assertEqual((repeated.strip(), trailing), (statement, ""))
+        repeated = [row for row in rows if row["line"] == first["line"]]
+        self.assertEqual(len(repeated), 2)
+        self.assertEqual(len({row["column"] for row in repeated}), 2)
+        self.assertTrue(all(row["target"] == fixture.target for row in repeated))
         code, result = self.invoke(canonical(fixture.index), fixture.approval, fixture.many)
         self.assertEqual((code, result["status"], result["reasons"], result["provenance"]["indexSha256"]),
                          (0, "PARTIAL", ["CALL_LIMIT_REACHED"], fixture.approval["indexSha256"]))
+        self.assertEqual(len(result["calls"]), 20)
+        self.assertEqual(len({edge["callSite"]["line"] for edge in result["calls"]}), 20)
         (edge,) = (edge for edge in result["calls"] if edge["callSite"]["line"] == first["line"])
         self.assertEqual(edge["target"], fixture.target)
         self.assert_location(edge["callSite"], (first["source"], first["line"]), "call-site")
+
+    def test_call_limit_counts_distinct_rows_in_both_moved_layouts(self):
+        for layout, fixture in self.moved.items():
+            data = canonical(fixture.index)
+            manifest = json.loads(fixture.artifact.with_name("manifest.json").read_bytes())
+            hidden_path = fixture.call_site[0]
+            paths = [row["path"] for row in manifest["sourceFiles"] if row["path"] != hidden_path]
+            hidden = create_index(fixture.analysis, manifest, fixture.artifact, fixture.source_root,
+                                  fixture.approval["analysisRunId"], approved_source_paths=paths)
+            hidden_data = canonical(hidden)
+            hidden_pins = dict(fixture.approval, indexSha256=hidden["indexSha256"])
+            withheld = (os.fsencode(hidden_path), b'"column"', b'"callLineGroup"', b'"sourceGroup"')
+            self.assertNotIn(withheld[0], hidden_data)
+            hidden_rows = hidden["staticEvidence"]["javaparser"]["calls"]
+            unavailable = {"status": "PARTIAL", "reason": "CALL_SITE_LOCATION_UNAVAILABLE"}
+            with self.subTest(layout=layout, method="atCallLimit"):
+                entry = dict(fixture.empty, name="atCallLimit")
+                parser = fixture.analysis["tools"]["javaparser"]
+                rows = [row for row in parser["calls"] if row["caller"] == entry]
+                self.assertEqual(len(rows), 21)
+                expected = list(dict.fromkeys((row["source"], row["line"]) for row in rows))
+                self.assertEqual(len(expected), 20)
+                code, result = self.invoke(data, fixture.approval, entry)
+                self.assertEqual((code, result["status"], result["reasons"]), (0, "FOUND", []))
+                self.assertEqual([(edge["callSite"]["source"], edge["callSite"]["line"])
+                                  for edge in result["calls"]], expected)
+                self.assertTrue(all(edge["target"] == fixture.entry for edge in result["calls"]))
+                code, screened = self.invoke(hidden_data, hidden_pins, entry, bytecode="launcher", withhold=withheld)
+                self.assertEqual((code, screened["status"], len(screened["calls"])), (0, "PARTIAL", 20))
+                self.assertNotIn("CALL_LIMIT_REACHED", screened["reasons"])
+                self.assertTrue(all(edge["callSite"] == unavailable and edge["target"] == fixture.entry
+                                    for edge in screened["calls"]))
+            with self.subTest(layout=layout, method="distinctTargets"):
+                entry = dict(fixture.empty, name="distinctTargets")
+                raw_calls = [row for row in fixture.analysis["tools"]["javaparser"]["calls"] if row["caller"] == entry]
+                self.assertEqual(len(raw_calls), 22)
+                self.assertEqual(len({row["column"] for row in raw_calls}), 21)
+                self.assertEqual({row["source"] for row in raw_calls}, {hidden_path})
+                first_line, second_line = sorted({row["line"] for row in raw_calls})
+                code, result = self.invoke(data, fixture.approval, entry)
+                self.assertEqual((code, result["status"], result["reasons"]), (0, "FOUND", []))
+                expected = [("start", first_line), ("idle", first_line), ("start", second_line)]
+                self.assertCountEqual([(edge["target"]["name"], edge["callSite"]["line"]) for edge in result["calls"]],
+                                      expected)
+                screened_rows = [row for row in hidden_rows if row["caller"] == entry]
+                self.assertEqual(len(screened_rows), len(raw_calls))
+                self.assertTrue(all(not ({"source", "line", "column"} & row.keys()) for row in screened_rows))
+                code, screened = self.invoke(hidden_data, hidden_pins, entry, bytecode="launcher", withhold=withheld)
+                self.assertEqual((code, screened["status"], screened["reasons"]), (0, "PARTIAL", [
+                    "CALL_SITE_LOCATION_UNAVAILABLE", "ENTRY_DECLARATION_UNAVAILABLE", "TARGET_DECLARATION_UNAVAILABLE",
+                ]))
+                self.assertEqual([edge["target"] for edge in screened["calls"]],
+                                 [edge["target"] for edge in result["calls"]])
+                self.assertEqual([edge["callSite"] for edge in screened["calls"]], [unavailable] * 3)
 
     def test_empty_publication_call_inventory_cannot_confirm_a_method_has_no_calls(self):
         for layout, (fixture, _) in self.fixtures.items():

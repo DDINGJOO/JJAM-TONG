@@ -16,10 +16,10 @@ public class Shelf extends RecordKey {
 
     @Override
     public Long getId() {
-        return super.getId();
+        return ((super.getId()));
     }
 
     public String getSection() {
-        return section;
+        return ((this.section));
     }
 }

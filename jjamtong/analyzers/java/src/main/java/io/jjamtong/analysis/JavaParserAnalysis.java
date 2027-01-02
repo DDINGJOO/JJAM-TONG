@@ -108,24 +108,30 @@ final class JavaParserAnalysis {
                 for (MethodCallExpr call : unit.findAll(MethodCallExpr.class)) {
                     var caller = owner(call, owners);
                     if (caller == null) continue;
+                    // Chained calls share the start of their receiver expression.
+                    var position = call.getName();
                     try {
                         var resolved = call.resolve();
                         var target = key(config, resolved);
                         String targetClass = (String) target.get("class");
-                        if (reflection(targetClass, (String) target.get("name"))) unresolved.add(Model.obj("caller", caller, "reason", "reflection-target-not-inferred", "line", line(call), "source", relative));
-                        recordCall(scope, calls, excluded, Model.obj("caller", caller, "target", target,
-                                "source", relative, "line", line(call)), targetClass, "declared-call", resolved, sourceFiles);
+                        if (reflection(targetClass, (String) target.get("name"))) unresolved.add(sourceSite(relative, position,
+                                "caller", caller, "reason", "reflection-target-not-inferred"));
+                        recordCall(scope, calls, excluded, sourceSite(relative, position, "caller", caller, "target", target),
+                                targetClass, "declared-call", resolved, sourceFiles);
                     } catch (RuntimeException failure) {
-                        unresolved.add(Model.obj("caller", caller, "reason", "call-resolution-failed", "failureType", failure.getClass().getSimpleName(), "source", relative, "line", line(call)));
+                        unresolved.add(sourceSite(relative, position, "caller", caller, "reason", "call-resolution-failed",
+                                "failureType", failure.getClass().getSimpleName()));
                     }
                 }
                 for (LambdaExpr lambda : unit.findAll(LambdaExpr.class)) {
                     var caller = owner(lambda, owners);
-                    if (caller != null) unresolved.add(Model.obj("caller", caller, "reason", "lambda-body-not-attributed-to-enclosing-method", "source", relative, "line", line(lambda)));
+                    if (caller != null) unresolved.add(sourceSite(relative, lambda,
+                            "caller", caller, "reason", "lambda-body-not-attributed-to-enclosing-method"));
                 }
                 for (MethodReferenceExpr reference : unit.findAll(MethodReferenceExpr.class)) {
                     var caller = owner(reference, owners);
-                    if (caller != null) unresolved.add(Model.obj("caller", caller, "reason", "method-reference-not-expanded", "source", relative, "line", line(reference)));
+                    if (caller != null) unresolved.add(sourceSite(relative, reference,
+                            "caller", caller, "reason", "method-reference-not-expanded"));
                 }
                 for (ObjectCreationExpr creation : unit.findAll(ObjectCreationExpr.class)) {
                     var caller = owner(creation, owners);
@@ -133,11 +139,12 @@ final class JavaParserAnalysis {
                     try {
                         var resolved = creation.resolve();
                         var target = key(config, resolved);
-                        recordCall(scope, calls, excluded, Model.obj("caller", caller, "target", target,
-                                "source", relative, "line", line(creation)), (String) target.get("class"),
+                        recordCall(scope, calls, excluded, sourceSite(relative, creation, "caller", caller, "target", target),
+                                (String) target.get("class"),
                                 "declared-constructor-call", resolved, sourceFiles);
                     } catch (RuntimeException failure) {
-                        unresolved.add(Model.obj("caller", caller, "reason", "constructor-resolution-failed", "failureType", failure.getClass().getSimpleName(), "source", relative, "line", line(creation)));
+                        unresolved.add(sourceSite(relative, creation, "caller", caller, "reason", "constructor-resolution-failed",
+                                "failureType", failure.getClass().getSimpleName()));
                     }
                 }
             }
@@ -192,6 +199,14 @@ final class JavaParserAnalysis {
         return (prefix.isEmpty() ? "" : prefix + ".") + declaration.getClassName().replace('.', '$');
     }
     private static int line(Node node) { return node.getBegin().map(p -> p.line).orElse(-1); }
+    private static Map<String, Object> sourceSite(String source, Node node, Object... fields) {
+        var site = Model.obj(fields);
+        var begin = node.getBegin();
+        site.put("source", source);
+        site.put("line", begin.map(p -> p.line).orElse(-1));
+        begin.filter(p -> p.line > 0 && p.column > 0).ifPresent(p -> site.put("column", p.column));
+        return site;
+    }
     private static Map<String, Object> owner(Node node, Map<Node, Map<String, Object>> owners) {
         Node current = node;
         while (current.getParentNode().isPresent()) {
