@@ -65,6 +65,7 @@ def _json(raw):
 
 def _name(value):
     if (not isinstance(value, str) or not value or value != value.strip() or "\\" in value
+            or "\x00" in value
             or PurePosixPath(value).is_absolute()
             or any(part in ("", ".", "..") for part in value.split("/"))
             or PurePosixPath(value).as_posix() != value):
@@ -82,9 +83,12 @@ def _entry_shape(entry):
 
 class _Capture:
     """One bounded byte/hash snapshot for each unique publication path."""
-    def __init__(self, base):
+    def __init__(self, base, *, read_file=None):
         self.base = base
         self.values = {}
+        self.read_file = read_file
+        if read_file is not None:
+            return  # The caller supplies a reader confined to its open publication directory.
         # These OS-owned macOS compatibility aliases are also accepted by the
         # legacy input loader. Custom links, including publication parents, fail.
         for part in (base, *base.parents):
@@ -93,6 +97,17 @@ class _Capture:
 
     def read(self, name, limit):
         name = _name(name)
+        reader = self.read_file
+        path = self._input_path(name) if reader is None else None
+        if name not in self.values:
+            raw = _read(path, limit) if reader is None else reader(name, limit)
+            self.values[name] = (raw, hashlib.sha256(raw).hexdigest())
+        raw, digest = self.values[name]
+        if len(raw) > limit:
+            raise ValueError("Workspace input exceeds byte budget")
+        return raw, digest
+
+    def _input_path(self, name):
         path = self.base / name
         if path.is_symlink():
             raise ValueError("Workspace symlinks are not supported")
@@ -103,13 +118,7 @@ class _Capture:
             part = part.parent
         if not path.resolve().is_relative_to(self.base.resolve()):
             raise ValueError("Workspace input escaped publication directory")
-        if name not in self.values:
-            raw = _read(path, limit)
-            self.values[name] = (raw, hashlib.sha256(raw).hexdigest())
-        raw, digest = self.values[name]
-        if len(raw) > limit:
-            raise ValueError("Workspace input exceeds byte budget")
-        return raw, digest
+        return path
 
     def entry(self, path, limit):
         if path is None:
@@ -182,6 +191,13 @@ def _v2_workspace(base, value, store=None, capture=None):
                                              evidence_config_payload=config, input_bytes=inputs)
 
 
+def _pointer_bytes(value):
+    raw = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    if len(raw) > MAX_POINTER_BYTES:
+        raise ValueError("Workspace pointer exceeds byte budget")
+    return raw
+
+
 def publish_workspace(pointer, *, generation, current, baseline=None, runtime=None, schema=SCHEMA,
                       evidence_inputs=None):
     """Publish validated immutable local inputs; this is not remote provenance."""
@@ -226,9 +242,7 @@ def publish_workspace(pointer, *, generation, current, baseline=None, runtime=No
         _v2_workspace(base, value, capture=capture)
     else:
         SourceRuntimeWorkspace(SourceWorkspace(current, baseline), runtime)
-    raw = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
-    if len(raw) > MAX_POINTER_BYTES:
-        raise ValueError("Workspace pointer exceeds byte budget")
+    raw = _pointer_bytes(value)
     if pointer.exists():
         try:
             prior = _pointer_value(_read(pointer, MAX_POINTER_BYTES))
