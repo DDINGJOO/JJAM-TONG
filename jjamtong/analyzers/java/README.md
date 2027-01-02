@@ -101,7 +101,7 @@ PY
 - `artifactSha256`에 실제 JAR의 SHA-256 지문을 기록한다. `sourceState`는 빌드 소스가 깨끗한 상태임을 확인한 뒤 `clean`으로 기록한다.
 - `sourceFiles`에는 지정한 소스 루트 아래의 모든 `.java` 파일을 나열한다. 각 항목의 `path`는 소스 루트 기준 상대 경로, `sha256`은 해당 파일의 지문이다.
 
-`--output-dir`은 미리 만들고 입력, 배포본, JDK와 분리한다. 아래 예는 `code`를 소스 루트로 쓰고 `dispatch.entry.Terminal`의 `main`을 진입점으로 선택한다. `--exclude-package`로 제외 범위를 반복 지정할 수 있다. 생략하면 Java 플랫폼 패키지인 `java`를 제외한다.
+`--output-dir`로 지정할 디렉터리는 미리 만들고 입력·배포본·JDK 경로와 분리한다. 아래 예는 `code`를 소스 루트로 쓰고 `dispatch.entry.Terminal`의 `main`을 진입점으로 선택한다. `--exclude-package`로 제외 범위를 반복 지정할 수 있다. 생략하면 Java 플랫폼 패키지인 `java`를 제외한다.
 
 ```sh
 python3 -I -S -B "$bundle/analyze.py" --offline \
@@ -131,7 +131,7 @@ python3 -I -S -B "$bundle/analyze.py" --offline \
 | `rejected` | 5 | 승인 지문이 일치하지 않거나 경로가 겹친다. 허용하지 않는 결과 경로나 소스 트리 안에서 발견한 심볼릭 링크도 여기에 해당한다. |
 | `failed` | 1 또는 124 | 읽기·쓰기 거절, Java 분석 실패, 결과 JSON 검사 실패, 출력 상한 초과는 1이다. Java 프로세스가 60초를 넘기면 124로 종료한다. |
 
-분석기는 Java 17 소스와 미리보기 기능을 쓰지 않은 Java 17 이하 클래스 파일(주 버전 45~61)을 지원한다. 일반 JAR은 암호화 없이 저장하거나 DEFLATE로 압축한 단일 릴리스여야 한다. ZIP 플래그 값에 관계없이 중앙 디렉터리의 항목 이름과 주석은 UTF-8로 읽을 수 있어야 한다. 항목 이름이 중복되거나 클래스 압축 데이터, 내부 이름, 파일 구조 또는 명령어 검사에 실패하면 `unsupported`를 반환한다.
+분석기는 Java 17 소스와 미리보기 기능을 쓰지 않은 Java 17 이하 클래스 파일(주 버전 45~61)을 지원한다. 일반 JAR은 단일 릴리스만 지원한다. JAR 항목은 암호화하지 않아야 하며, 무압축 저장과 DEFLATE 압축을 허용한다. ZIP 플래그 값에 관계없이 중앙 디렉터리의 항목 이름과 주석은 UTF-8로 읽을 수 있어야 한다. 항목 이름이 중복되거나 클래스 압축 데이터, 내부 이름, 파일 구조 또는 명령어 검사에 실패하면 `unsupported`를 반환한다.
 
 승인 목록의 크기 상한은 1 MiB다. 고객 JAR은 256 MiB와 항목 20,000개까지 받으며, 압축을 푼 클래스 데이터는 파일당 4 MiB와 합계 32 MiB로 제한한다. Java 프로세스의 힙 상한은 1 GiB이며 최종 JSON은 마지막 줄바꿈까지 포함해 10 MiB 이하여야 한다. [실행기 설정](analyze.py)
 
@@ -225,7 +225,7 @@ python3 -B -m unittest discover -s tests -p test_analyzer_offline_run.py -v \
 JJAMTONG_TEST_OFFLINE_TIMEOUT=1 python3 -B -m unittest discover -s tests -p test_analyzer_offline_run.py -v
 ```
 
-격리 정책을 적용할 수 있는 macOS 호스트에서는 같은 명령에 격리 검증을 켠다. 이 검증은 빌드와 분석을 각각 제한하고, 체크아웃과 캐시를 읽을 수 없으며 네트워크 정책이 적용됐는지 확인한다.
+격리 정책을 적용할 수 있는 macOS 호스트에서는 같은 명령에 격리 검증을 켠다. 빌드와 분석을 각각 격리한 뒤, 두 작업에서 체크아웃과 캐시를 읽을 수 없는지, 네트워크 정책이 적용됐는지 확인한다.
 
 ```sh
 JJAMTONG_TEST_OFFLINE_ISOLATION=1 JJAMTONG_TEST_OFFLINE_TIMEOUT=1 \
