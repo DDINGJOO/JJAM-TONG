@@ -35,7 +35,8 @@ flowchart LR
 | [ADR 0012: 근거의 식별자와 시간 모델](../decisions/0012-evidence-identity-time-model.md) | 타입·버전·유효 시간과 지식 기준 시점의 작은 계약 실험. 기존 분석의 메타데이터를 정확하게 연결 | 자동 발견·실제 수집·전체 도메인 저장·운영 권한·물리 DB 선택 |
 | [ADR 0014: OpenTelemetry API 문맥 연동](../decisions/0014-otel-api-runtime-boundary.md) | 사용자 선택에 따라 런타임 인터페이스를 OTel API로 정하고, 유효한 문맥과 명시적 분석·빌드·계측 설정을 연결하는 첫 어댑터를 검증 | SDK·Exporter·자동 계측 범위, Reactor·메시지 전파, 지속 수집·저장·화면 갱신 |
 | [ADR 0015: 소스와 실행 근거의 빌드 연결](../decisions/0015-source-runtime-build-link.md) | 소스·산출물·색인을 대조한 뒤 API 핸들러 또는 메서드의 저장 Trace 후보를 같은 빌드에서 조회 | 직접 경로 관측·지속 갱신의 로컬 검증을 확장하며, 모든 신호의 저장소·운영 수용량은 미결 |
-| [ADR 0016: 선택한 Trace의 무결성 보고서 조회](../decisions/0016-trace-integrity-query.md) | 전체 입력 검사 뒤 선택한 Trace만 대조한 v2 보고서를 정확한 실행 범위에 연결하고 읽기 전용으로 조회 | 영구 보고서 이력·보존·삭제·명시적 채택과 운영 수용량 |
+| [ADR 0016: 선택한 Trace의 무결성 보고서 조회](../decisions/0016-trace-integrity-query.md) | 전체 입력을 검사한 뒤 선택한 Trace만 대조한 v2 보고서를 정확한 실행 범위에 연결한다. 기본 경로는 시작할 때 고정한 파일을 읽는다. | 보고서 이력 저장은 ADR 0018에서 이어서 다룬다. |
+| [ADR 0018: Trace 무결성 보고서 이력 인덱스](../decisions/0018-trace-history-index.md) | 별도 PostgreSQL 인덱스에서 수집원별 권한으로 이력을 조회한다. 지원하지 않는 버전이 섞여도 같은 실행 범위의 검증된 보고서와 대조 중단 사유를 읽을 수 있다. | [#192](https://github.com/DDINGJOO/JJAM-TONG/issues/192)의 [Unix 소켓 재생](../experiments/TRACE-INTEGRITY-HISTORY-COMPARISON.md#전용-unix-소켓에서-재실행한다)은 합성 보고서를 비교한다. 별도 통합 시험에서는 로컬 합성 앱의 실제 요청을 수집해 이력을 조회했다. 운영 수집의 완전성, 출처의 독립 인증, 보관·복구와 성능은 검증하지 않았다. 후보 채택과 화면의 중단 사유 표시는 후속 범위다. |
 
 [논리 모델과 관계도](../requirements/EVIDENCE-MODEL.md)는 저장소·모듈·빌드·서비스·배포·실행·인프라·자산·보안을 구분한다. [#76](https://github.com/DDINGJOO/JJAM-TONG/issues/76)은 [#65](https://github.com/DDINGJOO/JJAM-TONG/issues/65)의 첫 하위 작업으로, DB를 추가하기 전에 재빌드·롤링 배포·공유 자원·지연 수집의 오연결을 검증한다. 이 관계도 전체가 수집·저장된다는 의미는 아니다.
 
